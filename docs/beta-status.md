@@ -38,7 +38,8 @@ project first.
 - **Play Integrity** fails, so DRM drops to Widevine L3 (Netflix and other streaming apps play in
   low resolution). To be looked at.
 - **Android Auto**: not available, because the HyperOS base is the China ROM, not the global one.
-- **Mobile data on the eSIM**: voice works, data still fails.
+- **eSIM**: loses the network every now and then, and mobile data on it still fails (voice works
+  while it is registered). To be debugged.
 - **IMS**: no VoLTE, VoWiFi or video calls (the HyperOS IMS is Qualcomm-only).
 - **Software codecs removed with the LineageOS vendor**: APE, QCELP, WMA, WMV, Dolby AC-4 and
   E-AC-3 audio/video formats.

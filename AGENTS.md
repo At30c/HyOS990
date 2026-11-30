@@ -5299,3 +5299,5 @@ User request: continue the OTA project (ShitStockMod model).
   - Second user report (30/11): mobile data on the physical SIM, hotspot and wired headphones work;
     Play Integrity fails, so DRM falls to Widevine L3 (to be looked at); Android Auto is missing on the CN
     base; camera lenses not tested yet.
+  - eSIM (user, 30/11): loses the network every now and then (seen as "emergency calls only" in the
+    0.2.2 check); debugging postponed, together with the eSIM data issue.
