@@ -53,12 +53,14 @@ on the Samsung firmware, keep it online for a while and check again.
 
 1. Power off, enter Download mode again (Volume up + Volume down while connecting the cable, then a
    short press of Volume up to continue).
-2. Odin: put `OrangeFox_<device>_recovery.tar` in the **AP** slot, **untick Auto Reboot** in
-   Options, press Start. Heimdall/odin4 users: flash `recovery.img` to `RECOVERY` and
-   `vbmeta.img` to `VBMETA`, without rebooting.
-3. When it says PASS, leave Download mode straight into the recovery: hold **Volume down + Side
-   button** until the screen goes black, then immediately switch to **Volume up + Side button**
-   (keep the cable connected) until OrangeFox appears.
+2. Odin: put `OrangeFox_<device>_recovery.tar` in the **AP** slot, **keep Auto Reboot enabled**,
+   press Start. The package holds `recovery.img`, `vbmeta.img` and a small `cache.img` with a
+   recovery command, so the phone reboots straight into OrangeFox after the flash.
+   Heimdall/odin4 users: flash `recovery.img` to `RECOVERY`, `vbmeta.img` to `VBMETA` and
+   `cache.img` to `CACHE`, then reboot.
+3. Wait for OrangeFox to appear. If the phone shows the Samsung boot instead, hold **Volume down +
+   Side button** until the screen goes black, then immediately **Volume up + Side button** (keep
+   the cable connected) until OrangeFox appears.
 
 If the phone boots the Samsung system instead, the stock firmware replaces the custom recovery on
 its first boot: flash the recovery again and go straight into it.

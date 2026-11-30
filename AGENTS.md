@@ -5301,3 +5301,12 @@ User request: continue the OTA project (ShitStockMod model).
     base; camera lenses not tested yet.
   - eSIM (user, 30/11): loses the network every now and then (seen as "emergency calls only" in the
     0.2.2 check); debugging postponed, together with the eSIM data issue.
+  - Odin recovery package for the beta: `out/package/y2slte-lineage/orangefox/OrangeFox_y2slte_recovery.tar`
+    (ustar, `recovery.img` from OrangeFox_y2s CI run 46321837046 with the TEEGRIS keymaster, HIDL
+    gatekeeper and the slot-suffix fix in its ramdisk, plus the vbmeta of the 0.2.2 ROM ZIP, flags 3;
+    SHA256SUMS next to it). Not flashed yet; the OrangeFox_y2s repository has no release.
+  - The Odin recovery package now also holds `cache.img` (from `out/cache.img`, user request): an Android
+    sparse ext4 of the CACHE size (600 MiB) with only `/recovery/command` (`--data_resizing`,
+    `--delete_apn_changes`), so after the Odin flash with Auto Reboot the bootloader goes straight to
+    the recovery (OrangeFox ignores those options). `docs/install.md` now says to keep Auto Reboot on.
+    New tar SHA-256 `67dacfe3...7fc1`.
