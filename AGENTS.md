@@ -5293,3 +5293,6 @@ User request: continue the OTA project (ShitStockMod model).
     hosts it outside GitHub (over the 2 GiB asset limit).
   - SPDX `GPL-3.0-or-later` headers added to the 154 own source files without a license header
     (AOSP-derived headers in `modules/exynos990/graphics_aidl/include/` and `patches/` left as they are).
+  - Beta status updated with the user report (30/11): camera works in third-party apps (WhatsApp),
+    the Xiaomi camera app does not (Qualcomm post-processing; to be looked at), GPS and banking apps
+    work, NFC does not.

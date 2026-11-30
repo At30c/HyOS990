@@ -25,9 +25,15 @@ project first.
 - HyperOS app freezer (Greeze) and performance boost.
 - Hardware video decoding (Exynos OMX).
 - Root through KernelSU-Next (only for apps you allow in its Manager).
+- Camera in third-party apps (WhatsApp and others).
+- GPS.
+- Banking apps.
 
 ## Does not work or is incomplete
 
+- **Xiaomi camera app**: does not work, because its post-processing is Qualcomm-only. Use another
+  camera app for now; this is being looked at.
+- **NFC**: not working.
 - **Mobile data on the eSIM**: voice works, data still fails.
 - **IMS**: no VoLTE, VoWiFi or video calls (the HyperOS IMS is Qualcomm-only).
 - **Software codecs removed with the LineageOS vendor**: APE, QCELP, WMA, WMV, Dolby AC-4 and
@@ -41,9 +47,9 @@ project first.
 
 ## Not checked yet
 
-Please report how these behave on your phone: cameras (all lenses, video recording), GPS, NFC,
-mobile data on a physical SIM, hotspot, wired headphones, Android Auto, banking apps and Play
-Integrity, DRM video (Netflix and others).
+Please report how these behave on your phone: all camera lenses and video recording in
+third-party camera apps, mobile data on a physical SIM, hotspot, wired headphones, Android Auto,
+Play Integrity, DRM video (Netflix and others).
 
 ## Before you install
 
