@@ -5296,3 +5296,6 @@ User request: continue the OTA project (ShitStockMod model).
   - Beta status updated with the user report (30/11): camera works in third-party apps (WhatsApp),
     the Xiaomi camera app does not (Qualcomm post-processing; to be looked at), GPS and banking apps
     work, NFC does not.
+  - Second user report (30/11): mobile data on the physical SIM, hotspot and wired headphones work;
+    Play Integrity fails, so DRM falls to Widevine L3 (to be looked at); Android Auto is missing on the CN
+    base; camera lenses not tested yet.
