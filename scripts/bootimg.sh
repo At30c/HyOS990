@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: packing of the S20+ boot images without Python.
 #   dt-table  : Android device tree table (magic 0xd7b7ab1e), used in the
 #               boot.img dtb and in the Samsung dtbo.img.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: cancels the A2DP start/suspend timer on the HIDL path (apps stage).
 #
 # In the HyperOS OS4.0.5.0 libbluetooth_jni.so (com.android.bt APEX),

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Integrates At30c's graphics chain without replacing Mali, HWC2 or the camera mapper.
 set -Eeuo pipefail
 root=$(cd -- "$HYOS_MODULE_DIR/../../.." && pwd)

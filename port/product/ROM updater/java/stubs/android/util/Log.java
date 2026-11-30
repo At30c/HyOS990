@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package android.util;
 /** Compilation stub (not included in the APK). */
 public final class Log {

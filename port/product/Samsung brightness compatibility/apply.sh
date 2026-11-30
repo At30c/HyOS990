@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Generates DisplayDeviceConfig from the tables of the SM-G986B stock overlay.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }

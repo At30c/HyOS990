@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Test of the port/product/Xiaomi eSIM LPA module and of the scripts/lpa_global.sh check, with
 # synthetic files (without the global ROM).
 set -Eeuo pipefail

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # LineageOS vendor base (27/11/2026): the FOD properties declared by vendor/Samsung fingerprint on
 # HyperOS (ro.hardware.fp.fod, persist.vendor.sys.fp.fod.location.X_Y/size, fp.vendor) stayed
 # vendor_default_prop, which system_server, SystemUI and the Settings apps may not read, so the

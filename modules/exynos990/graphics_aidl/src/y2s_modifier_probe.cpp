@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "exynos990/y2s_modifier.h"
 
 #include <cstdio>

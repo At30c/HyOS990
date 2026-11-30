@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Builds src/dap_hyos.c for ARM32 (the effects HAL is 32-bit) and ARM64, with the NDK
 # pinned in the catalog (audio group), and installs it into vendor/lib{,64}/soundfx.
 set -Eeuo pipefail

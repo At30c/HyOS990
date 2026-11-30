@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: builds the AOSP/LineageOS audio HAL, preserving sources and authorship.
 # Does not run Android binaries on the host; optional installation only into the local port.
 set -Eeuo pipefail

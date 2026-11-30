@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: extraction of the downloaded HyperOS firmware (the Samsung source was removed on
 # 29/11/2026; the LineageOS vendor is extracted by scripts/lineage_vendor.sh).
 # Level 1: unpacks the package into package/. Level 2: splits the super partitions.

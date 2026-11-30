@@ -970,8 +970,10 @@ and TEEGRIS working still need to be validated on the next boot.
 
 ## License
 
-HyOS990's own scripts and modules are released under the GNU General Public License v3.0 or later
+HyOS990's own scripts and modules (the builder) are released under the GNU General Public License v3.0 or later
 (`LICENSE`), which several scripts derived from UN1CA (GPL-3.0-or-later) already require. Third-party
 code keeps its own license and attribution, stated in each file header or module README: the kernel
 patches are GPL-2.0, and the Android sources and patches are Apache-2.0. `security/` only holds the
 public AOSP test keys; release builds are signed with private keys that are not in this repository.
+Own source files carry `SPDX-License-Identifier: GPL-3.0-or-later`; files without that line and with no
+other license header are covered by the same license.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Exynos 990 AIDL graphics chain, applied in dependency order:
 #   1. AIDL allocator v2 + Stable-C mapper over the native Gralloc1
 #   2. Composer3 AIDL V5 bridge over the stock HWC2 (imports buffers through

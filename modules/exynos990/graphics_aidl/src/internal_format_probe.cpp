@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "exynos990/graphics_backend.h"
 
 #include <hardware/hardware.h>

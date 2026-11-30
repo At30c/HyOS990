@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Fetches the pinned LineageOS 19.1 vendor and extracts the ARM32 Bluetooth files listed in
 # the module manifest, checking every file by SHA-256.
 set -Eeuo pipefail

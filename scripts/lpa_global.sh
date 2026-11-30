@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: prepares the Xiaomi eSIM LPA (MIUIEsimLPA, package com.miui.euicc) from the nezha
 # global ROM, for the port/product/Xiaomi eSIM LPA module.
 #

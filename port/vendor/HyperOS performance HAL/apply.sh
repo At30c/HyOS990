@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # hyos_perf SELinux domain for the perf HAL (LineageOS 24.0 vendor policy) and the device node:
 # - transition from init; binder through servicemanager; its own service type for the two
 #   instances (vendor_service_contexts), added by the service;

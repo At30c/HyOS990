@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Read-only audit of the y2s and S26+ graphics contracts. The report is
 # written to stdout so it can be archived without touching work_dir or the vendor.

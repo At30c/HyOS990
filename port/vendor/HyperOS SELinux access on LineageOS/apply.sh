@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: SELinux grants between the HyperOS system and the LineageOS vendor (30/11/2026).
 # The rules (rules.cil) come from a full AVC sweep of one boot plus use of the device
 # (docs/selinux-sweep-20261130.md); each one covers an object that exists (a property with a

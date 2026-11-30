@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # Static gate for removing the y2s graphics HIDL services.  It deliberately
 # does not modify the work directory; it reports every ELF that would keep the

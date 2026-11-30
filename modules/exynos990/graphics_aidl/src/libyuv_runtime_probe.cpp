@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Test-only probe for the camera preview conversion path.  It is deliberately
 // kept out of the production Composer library: run it from a vendor linker
 // namespace before deciding whether libyuv can be a production dependency.

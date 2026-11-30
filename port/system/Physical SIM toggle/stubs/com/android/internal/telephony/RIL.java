@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package com.android.internal.telephony;
 public class RIL extends BaseCommands {
     public static final HalVersion RADIO_HAL_VERSION_1_5 = null;

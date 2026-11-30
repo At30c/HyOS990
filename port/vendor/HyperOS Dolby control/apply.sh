@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # audio_effects.xml of the LineageOS 24.0 vendor: the Samsung DAX3 (lib64/soundfx/libswdap.so) is
 # declared as library "dap" with the software effect 6ab06da4-... and no proxy; the effects HAL is
 # 64-bit. The library is pointed to the libswdap_hyos.so wrapper, which also serves the Dolby proxy

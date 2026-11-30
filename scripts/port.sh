@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: port stage. Assembles the port partitions from the extractions (HyperOS and the
 # LineageOS 24.0 vendor, per scripts/port.conf) and applies the modules in port/<partition>/<module>/
 # in the order defined by priority and dependencies (AFTER/BEFORE).

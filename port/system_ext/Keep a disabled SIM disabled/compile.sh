@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: a physical SIM disabled by the user stays disabled after a reboot (30/11/2026).
 #
 # The SIM toggle itself works (the LineageOS AIDL radio HAL accepts ENABLE_UICC_APPLICATIONS false

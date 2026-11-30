@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Builds modules/exynos990/sehradio_raw/sehradio_aidl.cpp for ARM64 (vendor/bin/hyos_esim) with the
 # NDK of the catalog audio group. The LineageOS 24.0 RIL publishes the Samsung OEM interface as AIDL
 # (ISehRadioBridge), so the binary is built against the LLNDK libbinder_ndk/liblog of the port

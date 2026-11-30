@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the HyosIslandOverlay RRO (target miui.systemui.plugin, static) from
 # overlay/. MIUISystemUIPlugin sizes the compact island only by the
 # island_height and small_island_width resources (34 dp in the donor); the real cutout

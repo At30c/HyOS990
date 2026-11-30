@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # LineageOS vendor base: init loads odm/etc/build.prop as vendor_init, which may only set vendor
 # property types. The HyperOS ODM properties copied by "HyperOS ODM properties" include 31 whose
 # context is a platform type (exported_system_prop, system_prop, default_prop, nfc_prop), refused

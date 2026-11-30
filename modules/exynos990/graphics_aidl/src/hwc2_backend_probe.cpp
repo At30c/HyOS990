@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "hwc2_backend.h"
 
 #include <cstdio>

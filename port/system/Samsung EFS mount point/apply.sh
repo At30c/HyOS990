@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # /efs must be a real directory at the root of system (sec_efs mount point).
 set -Eeuo pipefail
 efs="$HYOS_PARTITION_DIR/efs"

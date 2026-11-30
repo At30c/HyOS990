@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # ServicetrackerQcom (miui-services.jar) reports every service start, bind, unbind, destroy and
 # process kill to the Qualcomm servicetracker HAL (AIDL servicetrackeraidl or HIDL
 # servicetracker@1.0). The HAL does not exist on Exynos: each call looked it up again, and the

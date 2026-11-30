@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include <android/binder_ibinder.h>
 #include <android/log.h>
 

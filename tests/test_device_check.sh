@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Test of scripts/device_check.sh with a simulated adb (no phone): a healthy device passes, a
 # missing HAL and a missing 120 Hz mode fail, and the second run is diffed against the first.
 set -Eeuo pipefail

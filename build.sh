@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: builder entry point. Runs the stages in order, one at a time,
 # delegating the work to the scripts in scripts/. Implemented stages: deps, download,
 # extract, kernel, base, patches, apps, images and package.

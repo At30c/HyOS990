@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # update_engine (Android) verifies the payload signatures with the certificates of
 # /system/etc/security/otacerts.zip. The HyperOS one only has the Xiaomi release key, so a
 # payload signed by scripts/ota_payload.sh would be refused. This adds the HyOS990 OTA

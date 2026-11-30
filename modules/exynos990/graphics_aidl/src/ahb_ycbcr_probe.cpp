@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Reproduces the YUV lock done by framework clients (Motion Photo, ImageReader):
 // AHardwareBuffer_lockPlanes -> GraphicBufferMapper::lockYCbCr -> Gralloc5 ->
 // mapper.exynos990_compat.so. Gralloc5 builds android_ycbcr from

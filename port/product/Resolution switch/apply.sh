@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Declares in the nezha device_features the widths supported by the HyperOS
 # resolution switch. Settings, SystemUI and miui-services read
 # screen_resolution_supported via FeatureParser.getIntArray: the first item is

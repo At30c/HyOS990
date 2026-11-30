@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The HyperOS build.prop sets media.settings.xml=/vendor/etc/media_profiles_vendor.xml; the
 # LineageOS vendor ships media_profiles_V1_0.xml only, so zygote aborts in the CamcorderProfile
 # preload (MediaProfiles.cpp CHECK fopen; 27/11/2026, out/logs/lineage-boot-20261127T0147).

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # LineageOS components that the LineageOS 24.0 vendor base lacks. Each part keeps its own script
 # in a subdirectory and runs with the same environment:
 #   bootctl/   AOSP boot control HAL from the LineageOS trees (scripts/bootctl_build.sh), for

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: HyperOS TeleService fixes for the Samsung RIL (Exynos 990).
 #
 # 1. Voicemail notification re-posted on every subscription change (mwi.pl): NotificationMgr.updateMwi

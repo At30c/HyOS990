@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The HyperOS memory extension (system_ext system_perf_init, "Extm Version 4.0") sets up zram
 # with a loop backing file and works on the S20+ (27/11/2026: "Adding 8388604k swap on
 # /dev/block/zram0"), but the LineageOS vendor labels differ from nezha's: /dev/block/zram0 is

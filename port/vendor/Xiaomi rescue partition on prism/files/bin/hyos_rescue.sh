@@ -1,4 +1,5 @@
 #!/vendor/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: prepares the Samsung prism partition as the Xiaomi /mnt/rescue (30/11/2026).
 # Run by init (init.exynos990.rc, "on fs") before it mounts prism on /mnt/rescue. When the ext4
 # volume label at superblock offset 1144 is not "hyos_rescue" (Samsung CSC content, an old boot

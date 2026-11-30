@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: Surface::disconnect no longer clears the cached generation number (30/11/2026).
 #
 # Pinterest froze for ~2.5 s every time a video left the screen (and when the post-download menu

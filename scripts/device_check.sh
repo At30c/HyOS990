@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: read-only health check of an installed ROM over ADB, so every build is checked the
 # same way and two runs can be compared. Nothing is written to the phone.
 #

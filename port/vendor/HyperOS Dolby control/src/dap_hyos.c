@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // HyOS990: translator between the HyperOS Dolby control and the Samsung DAX3.
 //
 // MiSound (DolbyAudioEffect, type ec7178ec-..., implementation 9d4921da-...) speaks

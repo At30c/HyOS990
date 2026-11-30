@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # QtiSubscriptionManagerService.setUiccApplicationsEnabled only takes the AOSP path on IRadio
 # 1.5+; below that it calls the Qualcomm QtiUiccCardProvisioner (activate/deactivateUiccCard),
 # which has no backend on the Exynos modem, so the SIM toggle did nothing. The HAL check is

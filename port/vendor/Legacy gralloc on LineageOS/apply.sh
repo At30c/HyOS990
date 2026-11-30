@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # LineageOS vendor base (27/11/2026, out/logs/lineage-boot-20261127T0110): the vendor only has the
 # HIDL graphics allocator 2.0 and the passthrough mapper 2.1 (gralloc.universal990). The HyperOS
 # libui (Android 17) still contains Gralloc2Mapper/Gralloc3Mapper, but GraphicBufferMapper and

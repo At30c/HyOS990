@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # hyos_touchfeature SELinux domain for the ITouchFeature HAL (LineageOS 24.0 vendor policy):
 # - transition from init; binder through servicemanager, with its own service type for the
 #   instance (vendor_service_contexts) that the service adds;

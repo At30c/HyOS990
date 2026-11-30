@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 set -Eeuo pipefail
 export HYOS_DEPS_FORCE=1 HYOS_LOG_DISABLE=1
 ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)

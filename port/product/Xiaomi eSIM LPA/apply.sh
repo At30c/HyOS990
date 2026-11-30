@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: Xiaomi eSIM LPA (MIUIEsimLPA) taken from the nezha global ROM.
 #
 # The CN ROM does not ship the LPA; without it the telephony EuiccController has nobody to

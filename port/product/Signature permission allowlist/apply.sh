@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: signature permission allowlist for the Xiaomi apps in product/data-app (30/11/2026).
 #
 # The HyperOS apps preinstalled in product/data-app (MIUISoundRecorderTargetSdk30, MIUIScreenRecorder,

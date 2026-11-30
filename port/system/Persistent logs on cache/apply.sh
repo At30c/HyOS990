@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # /cache must be a real directory, independent of /data and encryption.
 set -Eeuo pipefail
 cache="$HYOS_PARTITION_DIR/cache"

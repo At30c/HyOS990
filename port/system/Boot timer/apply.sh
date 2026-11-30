@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Reuses the type of the panic control interfaces, already writable by init.
 set -Eeuo pipefail
 policy="$HYOS_PARTITION_DIR/system/etc/selinux/plat_sepolicy.cil"

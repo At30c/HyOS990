@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Virtual A/B on the vendor: rewrites the fstab for slots. The boot control HAL comes from the
 # bootctl/ part of vendor/LineageOS (every LineageOS component lives in that single module). The
 # packager sees slotselect and builds the _a layout and hyos.ab=1.

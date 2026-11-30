@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # LineageOS vendor base: init adds system/etc/selinux/plat_sepolicy_genfs_<genfs_labels_version>.cil
 # to the on-device secilc build. The HyperOS 202604 file labels /class/powercap and
 # /devices/virtual/powercap as sysfs_powercap, while the LineageOS vendor labels them

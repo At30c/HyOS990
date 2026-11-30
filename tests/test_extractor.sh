@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Extractor tests with small synthetic packages (no network and no real firmware).
 # They also need lpmake (AOSP) to build the test super images.
 set -Eeuo pipefail

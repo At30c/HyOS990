@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # build.sh tests with mocked dependencies, downloader, extractor and stage scripts: no network,
 # apt, download, extraction or build. Since 29/11/2026 the build only knows the HyperOS donor and
 # the LineageOS 24.0 vendor base (the Samsung firmware is no longer used).

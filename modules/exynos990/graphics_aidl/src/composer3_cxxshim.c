@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * Android 17's generated Composer3 NDK runtime references this libc++ helper,
  * while the y2s vendor namespace uses the older VNDK 30 libc++.  The helper is

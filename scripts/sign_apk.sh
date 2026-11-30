@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: packaging and signing of APK/JAR with the key chosen by the project, and
 # single source of that key for the services.jar signature patch (module
 # "system/Platform signature"). The key is the private release key in HYOS_KEYS_DIR

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Lets the HyperOS SIM toggle disable/enable a physical SIM on the Samsung IRadio 1.4 RIL.
 # The toggle ends in RIL.enableUiccApplications (IRadio 1.5 only); on older HALs the hooks
 # below route it to HyosSimPower (setSimCardPower), answer areUiccApplicationsEnabled and

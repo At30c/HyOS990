@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # hyos_esim SELinux domain for /vendor/bin/hyos_esim, with only what the service uses: transition
 # from init, an AIDL client over /dev/binder (sehradio_aidl.cpp): binder and servicemanager, the
 # find on the Samsung radio service type and binder calls to rild (libril_sem hosts

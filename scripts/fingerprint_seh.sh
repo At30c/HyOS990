@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: diagnostic tool for the Samsung ultrasonic fingerprint on HyperOS.
 # Builds a jar with configs/fingerprint/SehTest.smali and runs it on the device as
 # root via app_process. The program sends sehRequest(cmd, param, empty vec) to the HAL

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990 central dependency catalog. Can also be loaded with source.
 
 # Pinned reference of the HIDL 6.0 audio binaries; manual import for analysis,

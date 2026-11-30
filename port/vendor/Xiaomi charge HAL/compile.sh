@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Builds modules/exynos990/micharge for ARM64 with the catalog NDK (audio group) and the
 # Binder NDK headers of the audio sources, linking against the LLNDK libbinder_ndk/liblog of the
 # port system and checking the symbols against them and Bionic.

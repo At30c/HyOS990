@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Installs the AOSP default boot control HAL built by scripts/bootctl_build.sh from the LineageOS
 # trees (AIDL android.hardware.boot V1). It runs in hal_bootctl_default, a domain the Samsung
 # policy already has, with misc access. Used by virtual A/B (vendor/Virtual A-B).

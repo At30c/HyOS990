@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Log of each run, keeping stdout and stderr separately.
 hyos_log_run() {
     local entry=$1 label=$2; shift 2

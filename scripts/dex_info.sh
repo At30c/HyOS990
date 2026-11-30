@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: versions and class count of the dex files of an APK/JAR (or of a loose .dex),
 # reading the headers. Handles the DEX 041 format (Android 15+), in which a classesN.dex
 # may be a container with several dex files in sequence: each inner dex is counted.

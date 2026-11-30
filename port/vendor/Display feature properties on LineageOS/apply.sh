@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # LineageOS vendor base (29/11/2026): the HyperOS display/refresh-rate properties
 # (ro.vendor.fps.switch.default, persist.vendor.dfps.level, ro.vendor.mi_sf.*...) stayed
 # vendor_default_prop, which system_server may not read ("avc: denied { read } ...

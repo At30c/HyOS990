@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: Xiaomi rescue partition on the Samsung prism partition (30/11/2026).
 #
 # HyperOS keeps persistent logs on /mnt/rescue: the nezha vendor fstab mounts

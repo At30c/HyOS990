@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 set -Eeuo pipefail
 
 source_file="$HYOS_EXTRACT_HYPEROS/fs/vendor/build.prop"

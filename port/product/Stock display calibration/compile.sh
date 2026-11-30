@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 set -Eeuo pipefail
 root=$(cd -- "$HYOS_MODULE_DIR/../../.." && pwd)
 source "$root/scripts/dependencies.sh"

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * HyOS990: HyperOS "enable eSIM" switch on the Samsung RIL (Exynos 990 S20+).
  *

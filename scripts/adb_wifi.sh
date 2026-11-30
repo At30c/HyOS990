@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: ADB without the cable through the native Android "Wireless debugging" (Settings >
 # Additional settings > Developer options > Wireless debugging), so logs and live tests work while
 # the device charges from a wall charger. Nothing is enabled from the host and no cable is needed:

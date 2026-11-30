@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # User decision (26/11/2026): init fatal routes reboot into recovery (the kernel also
 # converts bootloader/fastboot requests to recovery). Keeps the reasons.
 set -Eeuo pipefail

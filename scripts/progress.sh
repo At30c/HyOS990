@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: generic progress bar for long commands. Load with source.
 #
 # hyos_progress LABEL TOTAL MODE TARGET -- COMMAND...
