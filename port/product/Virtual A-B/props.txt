@@ -1,0 +1,2 @@
+# pvmfw is a static partition that the S20+ does not have.
+-ro.product.ab_ota_partitions

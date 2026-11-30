@@ -1,0 +1,1 @@
+# Filled in by the images stage (scripts/stamp_rom.sh).

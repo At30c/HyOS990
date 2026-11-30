@@ -1,0 +1,267 @@
+# AIDL graphics chain in HyOS990
+
+Update from 16/11/2026. Original source: At30c, import recorded in
+`modules/exynos990/README.md`; GPL-3.0-or-later, with AOSP interfaces and headers under
+Apache-2.0. The legacy UN1CA scripts are kept as reference; the integration uses
+`scripts/graphics_build.sh` and `configs/graphics/CMakeLists.txt`.
+
+## Build and integrate
+
+```bash
+bash scripts/graphics_build.sh y2slte --install
+```
+
+It also accepts `y2s`, `--jobs N`, `--port-dir FOLDER` and `--output FOLDER`. Without
+`--install`, it only builds/publishes. `--stage install` installs the existing publication.
+Direct installation calls go through the patches stage to register files, modes and contexts
+in the images, without sudo or flash.
+
+The module `vendor/AIDL graphics`, enabled for both targets, runs in the patches stage after
+VNDK. It builds if the result is missing or if the sources/recipes/headers recorded in
+BUILD-INPUTS.sha256 change. A new publication takes part in the module's incremental hash.
+Everything generated lives in `out/graphics/<target>/`:
+
+- `generated/`: NDK sources/headers generated for the allocator and Composer;
+- `arm64-api33/`: reusable CMake/Ninja objects;
+- `runtime/`: libraries extracted from the APEXes for static checking;
+- `resultado.XXXXXX/`: completed publication with vendor, origin, licenses and hashes;
+- `current`: pointer to the last approved publication;
+- `logs/`: output per step and symbol reports; general log in out/logs/graphics_build.
+
+Generation reuses inputs with the same hash and source count. CMake/Ninja keep the objects;
+generation is redone when the AIDL files or parameters change.
+
+## Components
+
+Built for ELF64/AArch64:
+
+| Artifact | Role |
+|---|---|
+| android.hardware.graphics.allocator-V2-service.exynos990 | AIDL V2 allocator |
+| mapper.exynos990_compat.so | Stable-C mapper on top of Gralloc1 |
+| libexynos990_graphics_compat.so | Shared Gralloc backend |
+| android.hardware.graphics.composer3-service.exynos990 | AIDL V5 Composer service |
+| libexynos990_composer3_contract.so | Composer contract and HWC2 backend |
+| libcomposer3_cxxshim.so | libc++ fatal helper required by the new runtime with the old VNDK |
+
+Four AIDL NDK runtimes come from the HyperOS base itself: Composer3 V5, graphics common V7,
+hardware common V2 and DRM common V1. The private copy of the Composer runtime receives a
+DT_NEEDED on the helper; no original runtime is changed. Our own binaries use the NDK's
+static libc++, without replacing the global libc++. There are checks for architecture,
+absence of RPATH/RUNPATH/libc++_shared and linking with --no-undefined. The V5 hash matches
+the one present in the runtime of the selected base; the allocator keeps the V2 hash of the
+original module.
+
+NDK r25c and AIDL33, already pinned in the catalog, are reused. The Binder headers come from
+the pinned Lineage20/AOSP13 sources cataloged for audio; they are checked and protected by the
+same shared lock. The native target is API 33 because these headers use Parcel operations
+introduced in 31; this does not change the vendor's VNDK30 nor require changing the kernel.
+The generated Binder code receives BINDER_STABILITY_SUPPORT and __ANDROID_VENDOR__ to mark
+VINTF stability. The only warning disabled is the combination of anonymous enums in the flags
+of the AIDL33-generated code in C++20. In hwc2_backend.cpp, the loop goes by const reference
+to avoid a copy and the Clang 14 warning; the behavior of the queries is kept.
+
+## Selection and SELinux
+
+Installs the RC and VINTF fragments of the V2 allocator, native mapper and V5 Composer. The
+HIDL Composer stays installed, with its RC disabled so it does not open another HWC. The HIDL
+allocator and libGrallocMapperCamera.so remain available to the camera; the Samsung Mali,
+Gralloc1 and HWC2 drivers are kept. The trace is installed disabled. The property
+camera_mpp=1 keeps the module's original selection.
+
+The executables use the existing Samsung graphics domains. The mapper/shared backend receive
+same_process_hal_file; the vendor_service_contexts table registers mapper/exynos990_compat and
+provides a fallback for the AIDL services when they are not in the platform table. The module
+declares the image contexts and updates vendor_file_contexts. No broad allow rules nor
+permissive domains are added. New AVCs on the device still need analysis.
+
+## Checks and limits
+
+Real build of the whole ARM64 chain. The static audit reads ro.vndk.version, opens the
+matching VNDK APEX and the base Bionic runtime, supporting ext4 and EROFS payloads without
+mounting/root. It checks DT_NEEDED and compares the strong symbols imported by the ten
+published ELFs with the exports of the artifacts and the selected libraries. It does not
+verify the resolution of linker namespaces at runtime, all transitive system dependencies or
+the behavior of the HWC on the device.
+
+The symbol listings use `LC_ALL=C` in both `sort` and `comm`. Without that, a rebuild of the
+module failed with `comm: file 1 is not in sorted order` (localized message) during the `patches` stage. The
+stabilized tool was rebuilt in `out/graphics/y2slte/resultado.VThw9w` and the chain completed
+up to `images` in the routine `./build.sh y2slte --from base --to images --fast`.
+
+`tests/test_graphics_install.sh` uses real artifacts in an isolated tree and checks
+installation, context, Stable-C symbols/Binder stability, preservation of the camera and the
+HIDL allocator, Composer/trace disabled, reapplication and rejection of corruption. Validation
+of display groups remains in `tests/test_display_config_groups.sh`.
+
+After integrating into the port, generate images and package with:
+
+```bash
+./build.sh y2slte images package
+```
+
+Build and integration do not prove boot, camera, rendering, refresh rates or the absence of
+AVCs on the device. There is no automatic flash.
+
+In this delivery the chain was built and installed in the real y2slte port. Contexts and
+modes were checked; the camera mapper and the HIDL allocator RC stayed identical to the
+Samsung originals. y2s is selectable, but did not have a separate full build. No
+image/package or flash to the device was done. The apps stage was recomposed after patches
+(signature/BPF). The resume kept the 16 modules; hashes of the 17 installed graphics files
+were checked.
+
+## Black screen with GPU composition (19/11/2026)
+
+User report: the screen goes completely black when rendering certain things, and is entirely
+black with "disable HW overlays" until the option is turned off.
+
+**Capture** (read only via ADB) in `out/diagnostics/composer-preto.20261119T035953/`: full
+logcat, `dumpsys SurfaceFlinger` and properties. In the running Composer (PID 7006):
+
+- 360× `configureOverlay:: ExynosCompositionInfo(1) has invalid data, handle(0x0)`: the client
+  composition (GPU, type 1) reaches `present` without a buffer;
+- 296× `WIN_CONFIG error: has no buffer window` and `presentDisplay:: fail to deliver
+  win_config (-22)`: the display driver rejects the frame, which does not appear;
+- the errors come in bursts; in `dumpsys` all layers were `CLIENT`
+  (`usesClientComposition=true`, color matrix active, composition prediction `DISABLED`).
+  With HW overlays disabled everything is composed by the GPU, which is why the whole screen
+  goes black;
+- no `Composer3Bridge` message: the HWC2 `present` returns success even with the frame
+  rejected, and resolution of the client target slot did not fail.
+
+**Cause in the Exynos HWC2** (vendor `libexynosdisplay.so`, disassembled):
+`ExynosDisplay::setClientTarget` (`0x41e2c`) tests `[display+0x74c]` and, if it is zero, only
+closes the fence and returns **without storing the buffer**. That field is the client
+composition's `mHasCompositionLayer`, set by `ExynosDisplay::addClientCompositionLayer`
+(`0x4415c`) inside `validate`, and `validate` resets the composition information. So the HWC2
+only accepts the client target between a `validate` that chose the GPU and the next
+`validate` — the order already recorded in this module: `validate -> clientTarget ->
+acceptDisplayChanges -> present`.
+
+**Defect in the bridge:** `applyDisplayCommand` delivered the client target at the start of
+the command, before a `validate` of the same command, and did not redeliver it if a later
+`validate` (same command or the next one) erased it. `MiSurfaceFlinger` logs
+`privacy mode changed: -1 -> 0` before each rejected frame (the `IMiHwcExtension` extension
+is missing, so the change repeats on every frame); the relation to an extra `validate` is a
+hypothesis, not proven.
+
+**Fix** in `src/composer3_contract.cpp`: the received client target is kept (slot handle,
+dataspace and a copy of the fence) and `flushClientTarget()` delivers it right before each
+`acceptDisplayChanges` and each `present`, if it has not yet been delivered after the last
+`validate` (`noteValidate()`). The fence is duplicated on each delivery because the HWC2
+takes ownership; the target is discarded after `present` and in the destructor. A
+`setClientTarget` failure is now logged (`Composer3Bridge: setClientTarget status=...`).
+
+**Checks:** `bash scripts/graphics_build.sh y2slte --output out/tmp/graphics-clienttarget`
+built the artifacts without warnings, with the new message in `libcomposer3_cxxshim.so`.
+**Not tested on the device**: the new vendor has to be generated and installed. The fix does
+not address the missing Xiaomi extension (`IMiHwcExtension`, see
+`docs/mihwcextension-passblur.md`).
+
+### HDR10 and HDR10+ validation on y2s/y2slte
+
+The port declares the Samsung HEVC decoder `OMX.Exynos.hevc.dec` and keeps
+`SEC_FLOATING_FEATURE_MMFW_SUPPORT_HDR10PLUS_PLAYBACK`. Composer3 queries the capabilities of
+the Exynos HWC2 and forwards the static and dynamic metadata per frame. The Samsung library
+contains HDR10+ paths and conversion to HDR10. The bridge code tolerates rejection of the
+metadata by the HWC2, so error-free playback alone does not prove HDR10+.
+
+The earlier `dumpsys display` in `out/diagnostics/brilho.9t8rMs/display.txt` lists the
+general types `[1, 2, 3, 4]`, but the physical modes show the list empty. There is no proof
+yet of the path used during playback.
+
+With the device connected, play in the same player a HEVC Main10 HDR10 clip and another
+HDR10+ clip with SMPTE ST 2094-40 metadata. During each playback, collect
+`adb shell dumpsys display`, `adb shell dumpsys SurfaceFlinger`,
+`adb shell dumpsys media.codec` and `adb logcat -d -b all`. Check the instantiated codec, the
+BT.2020/PQ layer and, for HDR10+, the acceptance of the dynamic metadata by the
+Composer/HWC2. If the capture cannot distinguish acceptance from the fallback to HDR10,
+instrument the metadata call before concluding.
+
+ADB test completed in `out/diagnostics/hdr-y2s.31SviV/`, with both clips in the local Xiaomi
+player. Both used `OMX.Exynos.hevc.dec`. SurfaceFlinger logged BT.2020/PQ with metadata mask 3
+for HDR10 and 7 for HDR10+. In the second clip, the decoder logged
+`setHDR10PlusInfoForFramework`; the file was checked with ffprobe for SMPTE ST 2094-40. The
+HWC reported `hdr10plus=true hdr10=true hlg=true dv=false metadata=7`. The capture proves that
+the dynamic metadata reaches SurfaceFlinger. The final effect of this metadata on the panel is
+still pending instrumentation or measurement.
+
+After the visual report, analysis of the first 24 frames of the original HDR10+ clip found an
+average luma of 64, black level in limited-range 10-bit HEVC. The original HDR10 was a
+synthetic color pattern. The repetition used four identical neutral bands in both formats,
+with identical pixels in the first 12 frames checked. On the device, both clips were composed
+as `DEVICE` in BT.2020/PQ. The masks stayed at 3 and 7. The visual comparison of the bands on
+the panel is pending.
+
+In the attempt to verify the LUT in hardware, the DPP code confirmed that `CONFIG_HDR10P` is
+only triggered on a compatible channel and that MCD L5 is the block that writes the dynamic
+table. The DECON dump with the HDR10 clip showed DPP5, but the MCD dump is disabled in the
+code of that path. The USB connection dropped before the second capture. The evidence still
+does not distinguish HDR10+ applied in hardware from a fallback to HDR10.
+
+After ADB came back, `dmesg-ramoops-0` confirmed a kernel panic in the context of the `cat`
+process during the test. The preserved record starts at the process listing and does not
+contain the initial exception or the stack. The DECON dump is the main suspect and was removed
+from the test procedure. The pstore capture is in `out/diagnostics/hdr-y2s.31SviV/`.
+
+In the retest, temporary uprobes on the Samsung function `hdr10plus_meta2lut` recorded 100
+complete calls from the Exynos Composer with the HDR10+ clip and zero with the HDR10 control.
+The HDR10+ layer stayed in `DEVICE` composition, in BT.2020/PQ, with mask 7. The device stayed
+up and the probes were removed. This confirms that the Composer processes the dynamic metadata
+through the LUT conversion path. The writing of the MCD L5 registers still lacks
+confirmation. Captures `m2l-*.trace` and `reteste-*-sf.txt` in the same folder.
+
+The installed kernel does not provide kprobes, the function tracer or `/dev/mem`. To measure
+the missing step, `out/diagnostics/hdr-y2s.31SviV/hdr10plus-mcd-l5.patch` was prepared,
+outside the normal series. The probe logs the completion of the 40 MMIO writes of the dynamic
+LUT to MCD L5, rate-limited and without any additional read. `git apply --check` passed on
+the selected ExtremeKRNL tree. Running the probe requires booting a diagnostic kernel and
+repeating HDR10 as the control followed by HDR10+. The message expected only for the second
+clip is `HyOS990: HDR10+ LUT gravada no MCD L5`. That record confirms that the driver
+programmed the block, without measuring the panel's luminance.
+
+### Second round: lost client target handles (19/11/2026)
+
+The user reported that the first fix was not enough. With root in `shell`, the new bridge was
+tested live without generating an image: a temporary `mount --bind` (gone on reboot) of a
+recompiled `libexynos990_composer3_contract.so` over the vendor one, followed by
+`setprop ctl.restart vendor.graphics.composer3-exynos990`. Captures in
+`out/diagnostics/composer-preto2.20261119T191431/`.
+
+- The installed vendor was already the one with the first fix (SHA-256 `e9321f89…` equal to
+  the port). What remained was `clientTarget unresolved` + `apply display failed status=4` +
+  `present failed BAD_PARAMETER` in SurfaceFlinger.
+- Disassembly: `ExynosCompositionInfo::initializeInfos` (`0x3884c`) zeroes `+0x684`
+  (`mHasCompositionLayer`, `display+0x74c`) and `+0x690` (where `setTargetBuffer` stores the
+  buffer): every `validate` erases the client target, confirmed.
+- Temporary tracing showed SurfaceFlinger sending the handle only for slot 0; slots 2 and 1
+  always arrived without a handle (`cached=1`), from their first appearance. The first two
+  GPU frames reached the HWC with no client target at all.
+- **Cause:** in `presentOrValidate`, when `validate` reported no *changes*, the bridge
+  presented right away, even with `CLIENT` layers requested by SurfaceFlinger itself (HW
+  overlays disabled, blur, panels). SurfaceFlinger received `Presented`, composed anyway and
+  wrote the client target with a handle into a queue that would only be sent on the next
+  frame, where it was overwritten: the slot handle was lost forever. Result: two out of three
+  GPU frames failed (artifacts in everything that uses overlays).
+
+**Fixes** in `src/composer3_contract.cpp`:
+1. `presentOrValidate` also answers `Validated` when some layer has a requested `CLIENT`
+   composition (record `requested_composition_`, written in `setLayerCompositionType` and
+   cleared in `destroyLayer`), as AOSP does;
+2. the client target is resolved and stored before the layers (a layer error in the same
+   command no longer loses the handle);
+3. the last client target is kept between frames and redelivered, without a fence, when a
+   `validate` erases it and SurfaceFlinger does not send another (reused composition); the
+   redelivery looks up the current handle of the slot in the cache, never a retired pointer;
+4. dedicated logging of the unresolved slot (`clientTarget unresolved ... cached=N`, up to
+   256).
+
+**Live check:** with the final version, no `unresolved`, no `present failed` and no
+`invalid data` in the tests with forced GPU and gestures; the user confirmed that the black
+screen and the artifacts were gone. Animations remained slow: the SurfaceFlinger counters
+showed 18 dropped frames (HWC and GPU) in a horizontal swipe of the home screen and none in
+the notification shade, and the GPU stayed almost all the time at 156 MHz (max 800 MHz)
+during the animation. This is a GPU boosting issue (performance hints rejected by the power
+HAL), separate from the Composer; not handled yet. The Exynos HWC does not apply a full-screen
+color matrix (`setColorTransform` only stores the type and forces GPU in `validate`), so the
+bridge still does not forward it.

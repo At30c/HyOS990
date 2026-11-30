@@ -1,0 +1,7 @@
+# mkdtimg tables for the LineageOS kernel
+
+- `exynos990.cfg` and `y2s.cfg`: LineageOS `android_device_samsung_universal9830-common`
+  (`lineage-24.0`, `f8db0251…`), `configs/kernel/`, Apache-2.0 (The LineageOS Project).
+- `y2slte.cfg`: the LineageOS device tree has no LTE table; copied from the ExtremeKRNL tree
+  (`build/dtconfigs/y2slte.cfg`, ExtremeXT), whose overlay names match the DTBOs the LineageOS
+  kernel builds for y2slte (`exynos990-y2slte_eur_open_00/21.dtbo`).

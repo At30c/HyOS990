@@ -1,0 +1,22 @@
+# com.qualcomm.location (Qualcomm IZat): with no Qualcomm GNSS HAL on the Exynos it crashed
+# ~2 times per second ("gnssService is null!", 905 crashes in 7 minutes on 26/11/2026),
+# forking a new process each time.
+priv-app/com.qualcomm.location
+etc/permissions/privapp-permissions-com.qualcomm.location.xml
+etc/permissions/com.qualcomm.location.xml
+# Qualcomm components with no hardware on the Exynos 990 (27/11/2026, LineageOS base audit; load
+# average 20 and 148 MB free): QCC (com.qti.qcc and the qccsyshal services, restarting in a
+# loop), XPAN (Qualcomm Bluetooth/Wi-Fi XPAN), the Qualcomm power-off alarm and the Data Port
+# Manager daemon. The dpm shared libraries (com.qti.dpmframework, dpmapi) stay for telephony.
+app/QCC
+etc/permissions/com.qti.qcc.vendor_qcc.xml
+bin/qccsyshal@1.2-service
+bin/qccsyshal_aidl-service
+etc/init/vendor.qti.hardware.qccsyshal@1.2-service.rc
+etc/init/vendor.qti.qccsyshal_aidl-service.rc
+etc/vintf/manifest/vendor.qti.qccsyshal_aidl-service.xml
+priv-app/Xpan
+etc/permissions/privapp-permission-xpan.xml
+app/PowerOffAlarm
+bin/dpmd
+etc/init/dpmd.rc

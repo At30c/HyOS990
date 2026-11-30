@@ -1,0 +1,6 @@
+# HyOS990: vendor.xiaomi.hardware.micharge.IMiCharge/default (see port/vendor/Xiaomi charge HAL).
+service vendor.hyos-micharge /vendor/bin/hw/vendor.xiaomi.hardware.micharge-service.hyos990
+    interface aidl vendor.xiaomi.hardware.micharge.IMiCharge/default
+    class hal
+    user system
+    group system

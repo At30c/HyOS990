@@ -1,0 +1,58 @@
+; Grants from the AVC sweep of 30/11/2026 (out/diagnostics/selinux-sweep-20261130, 1117 denials,
+; 207 unique). Only accesses whose object exists on the device are granted: properties with a
+; value (getprop -Z), sysfs nodes and registered services. Denials for unset properties, absent
+; Qualcomm/Xiaomi services and platform-only rules that also exist on the nezha donor are left
+; alone (see docs/selinux-sweep-20261130.md). @V@ is the platform policy version (202604).
+;
+; TeleService (radio) reads ro.vendor.multisim.simslotcount / ro.vendor.radio.* (vendor_radio_prop).
+(allow radio_@V@ vendor_radio_prop (file (read getattr map open)))
+; vendor.hwc.display.w/h and vendor.hwc.exynos.vsync_mode, read by the HyperOS framework in
+; system_server, SystemUI, apps and the boot animation.
+(allow system_server_@V@ vendor_hwc_prop (file (read getattr map open)))
+(allow appdomain vendor_hwc_prop (file (read getattr map open)))
+(allow bootanim_@V@ vendor_hwc_prop (file (read getattr map open)))
+; Display feature properties (port/vendor/Display feature properties on LineageOS) read while
+; preloading in zygote and by the HyperOS apps; FOD properties read by zygote.
+(allow zygote_@V@ vendor_displayfeature_prop (file (read getattr map open)))
+(allow appdomain vendor_displayfeature_prop (file (read getattr map open)))
+(allow radio_@V@ vendor_displayfeature_prop (file (read getattr map open)))
+(allow zygote_@V@ vendor_fp_prop (file (read getattr map open)))
+; audioserver uses the Xiaomi IUniperf boost (port/vendor/HyperOS performance HAL).
+(allow audioserver_@V@ hyos_perf_service (service_manager (find)))
+(allow audioserver_@V@ hyos_perf (binder (call transfer)))
+(allow hyos_perf audioserver_@V@ (binder (call transfer)))
+; Battery information pages (Security center, Settings) and BatteryStats read
+; /sys/class/power_supply directly (charge_counter, ...).
+(allow system_app_@V@ sysfs_battery (dir (search read open getattr)))
+(allow system_app_@V@ sysfs_battery (file (read open getattr)))
+(allow platform_app_@V@ sysfs_battery (dir (search read open getattr)))
+(allow platform_app_@V@ sysfs_battery (file (read open getattr)))
+(allow system_server_@V@ sysfs_battery (dir (search read open getattr)))
+(allow system_server_@V@ sysfs_battery (file (read open getattr)))
+; init.exynos990.rc "on boot": chown/chmod /dev/block/zram0 from vendor_init.
+(allow vendor_init_@V@ zram_device_@V@ (blk_file (setattr getattr)))
+; Samsung HALs and vendor_init read HyperOS properties that only exist as default_prop.
+(allow vendor_init_@V@ default_prop_@V@ (file (read getattr map open)))
+(allow gpsd default_prop_@V@ (file (read getattr map open)))
+(allow hal_bluetooth_default default_prop_@V@ (file (read getattr map open)))
+(allow hal_sensors_default default_prop_@V@ (file (read getattr map open)))
+; Platform properties with a value, read by HyperOS code (wifi.active.interface,
+; keyguard.no_require_sim, qemu.hw.mainkeys, ro.incremental.enable, service.bootanim.exit).
+(allow system_server_@V@ wifi_hal_prop_@V@ (file (read getattr map open)))
+(allow netd_@V@ wifi_hal_prop_@V@ (file (read getattr map open)))
+(allow system_app_@V@ keyguard_config_prop_@V@ (file (read getattr map open)))
+(allow system_app_@V@ qemu_hw_prop_@V@ (file (read getattr map open)))
+(allow radio_@V@ qemu_hw_prop_@V@ (file (read getattr map open)))
+(allow system_app_@V@ incremental_prop_@V@ (file (read getattr map open)))
+(allow platform_app_36_@V@ incremental_prop_@V@ (file (read getattr map open)))
+(allow audioserver_@V@ bootanim_system_prop_@V@ (file (read getattr map open)))
+; /sys/devices/soc0 (family "Samsung Exynos", machine, soc_id, revision): read by every app
+; process at start (zygote, 76 denials per boot) to identify the SoC; it is plain information.
+(type hyos_sysfs_soc)
+(roletype object_r hyos_sysfs_soc)
+(typeattributeset fs_type (hyos_sysfs_soc))
+(typeattributeset sysfs_type (hyos_sysfs_soc))
+(genfscon sysfs "/devices/soc0" (u object_r hyos_sysfs_soc ((s0) (s0))))
+(allow domain hyos_sysfs_soc (dir (search read open getattr)))
+(allow domain hyos_sysfs_soc (file (read open getattr)))
+(allow domain hyos_sysfs_soc (lnk_file (read getattr)))

@@ -1,0 +1,116 @@
+From: HyOS990 <hyos990@hyos990>
+Date: Sat, 28 Nov 2026 06:30:00 -0300
+Subject: [PATCH 19/19] cachelog: boot id and boot timer state in each CACHE slot
+
+The ShitBootloader judged the previous boot from /proc/last_kmsg (the boot timer message), which
+the 2 MiB ring drops in a long session and which a forced reset after a good boot cannot prove.
+The CACHE log collector (patch 0008) already copies the kernel log every 30 s until the boot is
+confirmed; each slot now also gets:
+- boot_id: a copy of /proc/sys/kernel/random/boot_id, so the ShitBootloader finds the slot of the
+  boot it handed over (it records that boot_id) and never mixes it with an older one;
+- in snapshot.txt, boot=waiting|confirmed|timeout (the boot timer state at that copy) and
+  boot_seconds (time since the kernel started).
+When Android confirms the boot through /proc/hyos_boot_watchdog, the collector is asked for one
+more copy (not waited for), so boot=confirmed reaches CACHE even if the device is reset later.
+
+--- a/drivers/samsung/debug/sec_debug_last_kmsg.c
++++ b/drivers/samsung/debug/sec_debug_last_kmsg.c
+@@ -418,18 +418,23 @@
+ 	return hyos_cache_write(dst, buf, pos);
+ }
+ 
++/* State of the boot timer, defined further down in this file. */
++static atomic_t hyos_boot_state;
++
+ static void hyos_cachelog_destination(const char *reason, const char *root, int target)
+ {
+ 	static const char * const sources[] = {
+ 		"/proc/last_kmsg", "/proc/first_kmsg", "/proc/sec_log",
+ 		"/proc/reset_reason", "/proc/cmdline",
++		/* HyOS990 0019: the ShitBootloader finds the slot of the previous boot by its boot_id. */
++		"/proc/sys/kernel/random/boot_id",
+ 		HYOS_PSTORE_ROOT "/console-ramoops", HYOS_PSTORE_ROOT "/console-ramoops-0",
+ 		HYOS_PSTORE_ROOT "/dmesg-ramoops-0", HYOS_PSTORE_ROOT "/dmesg-ramoops-1",
+ 		HYOS_PSTORE_ROOT "/pmsg-ramoops-0",
+ 	};
+ 	struct kmsg_dumper dump = { .active = true };
+ 	struct file *counter;
+-	char *buf, path[160], slotdir[96], text[128];
++	char *buf, path[160], slotdir[96], text[256];
+ 	loff_t pos = 0;
+ 	size_t len = 0;
+ 	unsigned int slot = 0;
+@@ -503,9 +508,17 @@
+ 	}
+ 	vfree(buf);
+ 	snprintf(path, sizeof(path), "%s/snapshot.txt", slotdir);
+-	n = scnprintf(text, sizeof(text), "motivo=%.48s\nsegundos=%lld\nslot=%u\nausentes=%d\nfalhas=%d\n",
++	/*
++	 * HyOS990 0019: boot= is the boot timer state at this copy (waiting, confirmed by Android,
++	 * or timeout), read by the ShitBootloader on the next start to judge this boot.
++	 */
++	n = scnprintf(text, sizeof(text), "motivo=%.48s\nsegundos=%lld\nslot=%u\nausentes=%d\nfalhas=%d\n"
++		      "boot=%s\nboot_seconds=%lld\n",
+ 		      reason ? reason : "sem-comando", (long long)ktime_get_real_seconds(), slot,
+-		      absent, failed);
++		      absent, failed,
++		      atomic_read(&hyos_boot_state) == 1 ? "confirmed" :
++		      atomic_read(&hyos_boot_state) == 2 ? "timeout" : "waiting",
++		      (long long)ktime_get_boottime_seconds());
+ 	ret = hyos_cache_write(path, text, n);
+ 	if (ret)
+ 		goto out;
+@@ -577,21 +590,30 @@
+ 	 */
+ }
+ 
+-/* O chamador do reboot nunca executa I/O nem espera indefinidamente pelo mutex. */
+-void hyos_cachelog_save(const char *reason)
++/* HyOS990 0019: queues a copy without waiting for it; returns the request number. */
++static unsigned long hyos_cachelog_request(const char *reason)
+ {
+ 	unsigned long flags, request;
+ 
+-	if (!READ_ONCE(hyos_worker_ready)) {
+-		pr_warn("HyOS990 cachelog: reboot antes do coletor ficar disponível\n");
+-		return;
+-	}
+ 	spin_lock_irqsave(&hyos_request_lock, flags);
+ 	strlcpy(hyos_request_reason, reason ? reason : "sem-comando",
+ 		sizeof(hyos_request_reason));
+ 	request = ++hyos_requested;
+ 	spin_unlock_irqrestore(&hyos_request_lock, flags);
+ 	wake_up(&hyos_requests);
++	return request;
++}
++
++/* O chamador do reboot nunca executa I/O nem espera indefinidamente pelo mutex. */
++void hyos_cachelog_save(const char *reason)
++{
++	unsigned long request;
++
++	if (!READ_ONCE(hyos_worker_ready)) {
++		pr_warn("HyOS990 cachelog: reboot antes do coletor ficar disponível\n");
++		return;
++	}
++	request = hyos_cachelog_request(reason);
+ 	if (!wait_event_timeout(hyos_finished,
+ 		    (long)(READ_ONCE(hyos_completed) - request) >= 0,
+ 		    msecs_to_jiffies(3000)))
+@@ -774,8 +796,15 @@
+ 	old = atomic_cmpxchg(&hyos_boot_state, 0, 1);
+ 	if (old == 2)
+ 		return -ETIMEDOUT;
+-	if (!old)
++	if (!old) {
+ 		pr_info("HyOS990 boot timer: boot confirmado, temporizador cancelado\n");
++		/*
++		 * HyOS990 0019: one last copy with boot=confirmed, so the ShitBootloader sees the
++		 * confirmation even after a later reset; not waited for (the writer is init).
++		 */
++		if (READ_ONCE(hyos_worker_ready))
++			hyos_cachelog_request("boot-confirmed");
++	}
+ 	wake_up_all(&hyos_boot_events);
+ 	return count;
+ }

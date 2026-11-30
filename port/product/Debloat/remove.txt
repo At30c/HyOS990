@@ -1,0 +1,2 @@
+# com.xiaomi.finddevice, including the APK build artifacts.
+priv-app/MIUIFindDeviceCN

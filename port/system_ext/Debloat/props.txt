@@ -1,0 +1,5 @@
+# Xiaomi's GPS_GpsRemove switch of loc_sys_service.rc: the service is started only while this
+# property is empty. It is the Qualcomm location daemon and waited for
+# vendor.qti.gnss.ILocAidlGnss/default, which does not exist on Exynos (two failed
+# ctl.interface_start requests per second, 29/11/2026).
+ro.gps.loc_sys_service.skip=true

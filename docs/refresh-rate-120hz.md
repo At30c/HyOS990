@@ -1,0 +1,94 @@
+# 120 Hz on the LineageOS vendor base (29/11/2026)
+
+## Symptom
+
+The user reported that the panel stays at 60 Hz, even at FHD+ with 120 Hz chosen in Settings.
+
+## What the device showed
+
+- The Exynos HWC announces these modes (SurfaceFlinger ids):
+
+  | id | Resolution | Refresh rate |
+  |---|---|---|
+  | 0 | 1440x3200 | 60 Hz |
+  | 1 | 1080x2400 | 120 Hz |
+  | 2 | 1080x2400 | 96 Hz |
+  | 3 | 1080x2400 | 60 Hz |
+
+  All modes are in group 0. 120 Hz exists only at FHD+, which is a Samsung panel limit, as on
+  One UI.
+- DisplayModeDirector produced the right policy at FHD+ with 120 chosen: size vote 1080x2400,
+  `baseModeId=4`, render 0–120.
+- SurfaceFlinger logged `setDesiredDisplayModeSpecs` but kept the policy `defaultModeId=0`, 0–60.
+  The panel stayed at 1440x3200 60 Hz, because the dump showed
+  `mode override by MisfDebugEnhance: yes, 2736`.
+- `service call SurfaceFlinger 1035 i32 1` (the AOSP debug "set active mode") switched the panel
+  to 1080x2400 120 Hz. So the HWC and panel path works.
+- `service call SurfaceFlinger 1035 i32 -1` cleared the override. From then on SurfaceFlinger
+  followed DisplayManager again: `setDesiredMode … 120.00 Hz`.
+
+## Cause
+
+- In `libmisurfaceflinger.so`, `MiSurfaceFlingerImpl::enableSmartDfps(int)` stores line `2736`
+  and sets the "display mode set by debug enhance" flag. That flag makes SurfaceFlinger ignore the
+  DisplayManager policies.
+- Its only entry point is Xiaomi SurfaceFlinger transaction **31037** (0x793d). It is gated only
+  by `persist.sys.miui_optimization`, which defaults to true. This was decoded from the
+  `onTransact` jump table (`code - 31023`, half-word entries at 0x2ef74).
+- `miui-services.jar` `DisplayFeatureManagerService` sends 31037 in two cases:
+  - in `onBootPhase(1000)` when `FPS_SWITCH_DEFAULT` is false, with `getScreenDpiMode()`
+    (`persist.vendor.dfps.level`, or else the default fps);
+  - on the IDisplayFeature callback 10037. Our HAL sends no callbacks.
+- `FPS_SWITCH_DEFAULT` is `SystemProperties.getBoolean("ro.vendor.fps.switch.default", false)`.
+  The property is `true` on the device, but on the LineageOS vendor it was labeled
+  `vendor_default_prop`. system_server may not read that type:
+  `avc: denied { read } … scontext=u:r:system_server:s0 tcontext=u:object_r:vendor_default_prop:s0`.
+  So system_server read false, and at boot completed it pinned the current mode, 1440x3200 60 Hz.
+- On the HyperOS donor these properties are `vendor_displayfeature_prop`, a public vendor
+  property type that system_server, SurfaceFlinger, platform_app and system_app may read.
+
+## Fix
+
+The module `port/vendor/Display feature properties on LineageOS` applies to the LineageOS base
+only, at priority 893, after `vendor/Xiaomi display feature HAL`. It does three things:
+
+1. Declares `vendor_displayfeature_prop` with the `property_type`, `vendor_property_type` and
+   `vendor_public_property_type` attributes.
+2. Copies the donor's 163 context entries (`property_contexts.txt`), without `ro.boot.*` and
+   `init.svc.*`.
+3. Grants the donor's permissions that exist in this policy:
+   - read: system_server, platform_app, priv_app, system_app, surfaceflinger, shell, mediacodec and
+     hal_light_default;
+   - read and set: vendor_init, hal_graphics_composer_default and hyos_displayfeature.
+
+It refuses a second application, a type that is already declared and a context that is already
+present.
+
+Checks:
+- applied once to a copy of the port policy; the second application was refused;
+- `secilc -N` compiles the full policy;
+- the neverallow failures without `-N` are the same with and without the module, all from
+  earlier modules and the LineageOS vendor.
+
+## Pending
+
+- Device validation after installing the new ROM:
+  - the dump must show `mode override by MisfDebugEnhance: no`;
+  - switching to FHD+ and 120 Hz in Settings must put the panel at 1080x2400 120 Hz.
+- After the override was cleared, choosing 60 Hz at FHD+ produced
+  `applyRefreshRateSelectorPolicy: Preferred mode 0 is disallowed` and the mode did not change.
+  The scheduler prefers the 1440x3200 60 Hz mode, which the FHD+ policy disallows. This matches the
+  group/resolution comparison described in `docs/surfaceflinger-refresh-rates.md`. It still has
+  to be checked on the new ROM.
+
+## Device validation (29/11/2026)
+
+After installing the 03:06 build (`HyOS990_y2slte_20261129.zip`, SHA-256 `5afa96f7…e33f`), the
+first boot showed:
+- `ro.vendor.fps.switch.default` with context `vendor_displayfeature_prop`;
+- the SurfaceFlinger dump with `mode override by MisfDebugEnhance: no, 0`;
+- the active mode 1080x2400 at 120 Hz, with `peak_refresh_rate=120`.
+
+`scripts/device_check.sh` reported 36 PASS, 3 WARN and 0 FAIL
+(`out/device-check/20261129T061549Z`). Still to check: choosing 60 Hz at FHD+, which earlier gave
+`Preferred mode 0 is disallowed`.

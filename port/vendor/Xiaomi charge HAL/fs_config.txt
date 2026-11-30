@@ -1,0 +1,3 @@
+vendor/bin/hw/vendor.xiaomi.hardware.micharge-service.hyos990 0 2000 755 capabilities=0x0
+vendor/etc/init/hyos990-micharge.rc 0 0 644 capabilities=0x0
+vendor/etc/vintf/manifest/vendor.xiaomi.hardware.micharge-hyos990.xml 0 0 644 capabilities=0x0

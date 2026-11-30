@@ -1,0 +1,11 @@
+# qti-telephony-common.jar is replaced by the apps stage; its AOT files and fs-verity metadata
+# belong to the original jar.
+framework/qti-telephony-common.jar.fsv_meta
+framework/oat/arm64/qti-telephony-common.odex
+framework/oat/arm64/qti-telephony-common.odex.fsv_meta
+framework/oat/arm64/qti-telephony-common.vdex
+framework/oat/arm64/qti-telephony-common.vdex.fsv_meta
+framework/oat/arm/qti-telephony-common.odex
+framework/oat/arm/qti-telephony-common.odex.fsv_meta
+framework/oat/arm/qti-telephony-common.vdex
+framework/oat/arm/qti-telephony-common.vdex.fsv_meta

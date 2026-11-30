@@ -1,0 +1,11 @@
+/vendor/bin/hw/android\.hardware\.graphics\.allocator-V2-service\.exynos990 u:object_r:hal_graphics_allocator_default_exec:s0
+/vendor/bin/hw/android\.hardware\.graphics\.composer3-service\.exynos990 u:object_r:hal_graphics_composer_default_exec:s0
+/vendor/lib64/libexynos990_graphics_compat\.so u:object_r:same_process_hal_file:s0
+/vendor/lib64/hw/mapper\.exynos990_compat\.so u:object_r:same_process_hal_file:s0
+/vendor/lib64/libexynos990_composer3_contract\.so u:object_r:vendor_file:s0
+/vendor/lib64/libcomposer3_cxxshim\.so u:object_r:vendor_file:s0
+/vendor/lib64/android\.hardware\.graphics\.composer3-V5-ndk\.so u:object_r:vendor_file:s0
+/vendor/lib64/android\.hardware\.graphics\.common-V7-ndk\.so u:object_r:same_process_hal_file:s0
+/vendor/lib64/android\.hardware\.common-V2-ndk\.so u:object_r:same_process_hal_file:s0
+/vendor/lib64/android\.hardware\.drm\.common-V1-ndk\.so u:object_r:same_process_hal_file:s0
+/vendor/bin/graphics_allocator_trace u:object_r:vendor_shell_exec:s0

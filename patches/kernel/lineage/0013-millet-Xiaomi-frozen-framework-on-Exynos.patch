@@ -1,0 +1,1387 @@
+From: At30c
+Subject: [PATCH] millet: Xiaomi frozen framework for the HyperOS GreezeManager
+
+Port of the Xiaomi Millet frozen framework (sm8250 kernel sources, drivers/mihw/millet,
+Copyright (c) Xiaomi Technologies Co., Ltd. 2019-2020, guchao1@xiaomi.com, GPL-2.0) to the
+Exynos 990 LineageOS 4.19 kernel. HyperOS OS4 freezes background apps from GreezeManager and
+thaws them on the netlink events of this framework (millet_monitor, libmillet_comm.so): binder
+transactions to frozen apps, fatal signals and incoming TCP traffic.
+
+- drivers/xiaomi/millet: core (netlink CONFIG_MILLET_NETLINK, 29; 31 is NETLINK_HDCP and
+  BCM_NL_USER here), binder, signal, handshake and netfilter (pkg) subsystems;
+- binder.c/binder_alloc.c/signal.c call the hooks of <linux/millet_hooks.h> directly, next to
+  the Samsung FREECESS reports (that header avoids the freecess.h name clashes)
+  (no GKI vendor hooks on this kernel); frozen also covers the cgroup v2 freezer;
+- protocol structs kept byte for byte (144/80 bytes, checked at build time); task pointers are
+  zeroed before leaving the kernel.
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index 0b28ac479..913f2db51 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -86,6 +86,7 @@
+ #ifdef CONFIG_SAMSUNG_FREECESS
+ #include <linux/freecess.h>
+ #endif
++#include <linux/millet_hooks.h>
+ 
+ int system_server_pid = 0;
+ 
+@@ -3278,6 +3279,9 @@ static void binder_transaction(struct binder_proc *proc,
+ 		target_proc = target_thread->proc;
+ 		target_proc->tmp_ref++;
+ 		binder_inner_proc_unlock(target_thread->proc);
++		if (IS_ENABLED(CONFIG_MILLET) && target_proc->tsk)
++			millet_binder_reply_hook(target_proc->tsk, proc->tsk, thread->pid,
++						 tr->flags & TF_ONE_WAY, tr->code);
+ 	} else {
+ 		if (tr->target.handle) {
+ 			struct binder_ref *ref;
+@@ -3330,6 +3334,9 @@ static void binder_transaction(struct binder_proc *proc,
+ 			goto err_dead_binder;
+ 		}
+ 		e->to_node = target_node->debug_id;
++		if (IS_ENABLED(CONFIG_MILLET) && target_proc && target_proc->tsk)
++			millet_binder_trans_hook(target_proc->tsk, proc->tsk, thread->pid,
++						 tr->flags & TF_ONE_WAY, tr->code);
+ 
+ #ifdef CONFIG_SAMSUNG_FREECESS
+ 		freecess_sync_binder_report(proc, target_proc, tr);
+@@ -4447,6 +4454,94 @@ static int binder_put_node_cmd(struct binder_proc *proc,
+ 	return 0;
+ }
+ 
++#ifdef CONFIG_MILLET
++/*
++ * HyOS990 millet (drivers/xiaomi/millet): the thread is about to wait while the top of its
++ * transaction stack targets another process; reported when that process is frozen (the
++ * android_vh_binder_wait_for_work hook of the Xiaomi GKI driver).
++ */
++static void binder_millet_wait4(struct binder_thread *thread)
++{
++	struct binder_proc *proc = thread->proc;
++	struct binder_transaction *t;
++	struct task_struct *dst = NULL;
++	bool oneway = false;
++	unsigned int code = 0;
++
++	binder_inner_proc_lock(proc);
++	t = thread->transaction_stack;
++	if (t && !thread->is_dead) {
++		spin_lock(&t->lock);
++		if (t->to_proc && t->to_proc != proc && t->to_proc->tsk) {
++			dst = t->to_proc->tsk;
++			get_task_struct(dst);
++			oneway = t->flags & TF_ONE_WAY;
++			code = t->code;
++		}
++		spin_unlock(&t->lock);
++	}
++	binder_inner_proc_unlock(proc);
++	if (dst) {
++		millet_binder_wait4_hook(dst, current, thread->pid, oneway, code);
++		put_task_struct(dst);
++	}
++}
++
++static int binder_millet_proc_stat(struct binder_proc *proc, int *pid, int *tid)
++{
++	struct rb_node *n;
++	struct binder_thread *thread;
++	int stat = MILLET_BINDER_IN_IDLE;
++
++	binder_inner_proc_lock(proc);
++	if (!binder_worklist_empty_ilocked(&proc->todo)) {
++		*pid = *tid = proc->pid;
++		stat = MILLET_BINDER_PROC_IN_BUSY;
++		goto out;
++	}
++	for (n = rb_first(&proc->threads); n; n = rb_next(n)) {
++		thread = rb_entry(n, struct binder_thread, rb_node);
++		if (!binder_worklist_empty_ilocked(&thread->todo)) {
++			*pid = proc->pid;
++			*tid = thread->pid;
++			stat = MILLET_BINDER_THREAD_IN_BUSY;
++			goto out;
++		}
++		if (thread->transaction_stack && thread->transaction_stack->to_thread == thread) {
++			*pid = proc->pid;
++			*tid = thread->pid;
++			stat = MILLET_BINDER_IN_TRANSACTION;
++			goto out;
++		}
++	}
++out:
++	binder_inner_proc_unlock(proc);
++	return stat;
++}
++
++/* Answer to a BINDER_STAT query of GreezeManager: is any binder work pending for @uid? */
++void millet_query_binder_app_stat(int uid)
++{
++	struct binder_proc *proc;
++	int stat = MILLET_BINDER_IN_IDLE;
++	int pid = 0, tid = 0;
++
++	mutex_lock(&binder_procs_lock);
++	hlist_for_each_entry(proc, &binder_procs, proc_node) {
++		if (!proc->tsk || task_uid(proc->tsk).val != uid)
++			continue;
++		if (binder_millet_proc_stat(proc, &pid, &tid) != MILLET_BINDER_IN_IDLE) {
++			stat = MILLET_BINDER_IN_BUSY;
++			break;
++		}
++	}
++	mutex_unlock(&binder_procs_lock);
++	millet_binder_stat_hook(uid, current, tid, pid, stat);
++}
++#else
++static inline void binder_millet_wait4(struct binder_thread *thread) { }
++#endif
++
+ static int binder_wait_for_work(struct binder_thread *thread,
+ 				bool do_proc_work)
+ {
+@@ -4454,6 +4549,7 @@ static int binder_wait_for_work(struct binder_thread *thread,
+ 	struct binder_proc *proc = thread->proc;
+ 	int ret = 0;
+ 
++	binder_millet_wait4(thread);
+ 	freezer_do_not_count();
+ 	binder_inner_proc_lock(proc);
+ 	for (;;) {
+diff --git a/drivers/android/binder_alloc.c b/drivers/android/binder_alloc.c
+index a91338ead..603ab83f3 100644
+--- a/drivers/android/binder_alloc.c
++++ b/drivers/android/binder_alloc.c
+@@ -38,6 +38,8 @@
+ #ifdef CONFIG_SAMSUNG_FREECESS
+ #include <linux/freecess.h>
+ #endif
++#include <linux/millet_hooks.h>
++#include <linux/sched/task.h>
+ 
+ #define MAX_ALLOCATION_SIZE (1024 * 1024)
+ #define MAX_ASYNC_ALLOCATION_SIZE (512 * 1024)
+@@ -455,6 +457,25 @@ static struct binder_buffer *binder_alloc_new_buf_locked(
+ 	}
+ #endif
+ 
++#ifdef CONFIG_MILLET
++	/* HyOS990 millet: the async space of a (frozen) process is about to run out. */
++	if (is_async && (alloc->free_async_space < MILLET_WARN_AHEAD_MSGS * (size + sizeof(struct binder_buffer)) ||
++			 alloc->free_async_space < MILLET_WARN_AHEAD_SPACE)) {
++		struct task_struct *owner;
++
++		rcu_read_lock();
++		owner = find_task_by_vpid(alloc->pid);
++		if (owner)
++			get_task_struct(owner);
++		rcu_read_unlock();
++		if (owner) {
++			if (millet_task_frozen(owner))
++				millet_binder_overflow_hook(owner, current, current->pid, false, 0);
++			put_task_struct(owner);
++		}
++	}
++#endif
++
+ 	/* Pad 0-size buffers so they get assigned unique addresses */
+ 	size = max(size, sizeof(void *));
+ 
+diff --git a/kernel/signal.c b/kernel/signal.c
+index a6c03b17c..1f5a180d6 100644
+--- a/kernel/signal.c
++++ b/kernel/signal.c
+@@ -58,6 +58,7 @@
+ #ifdef CONFIG_SAMSUNG_FREECESS
+ #include <linux/freecess.h>
+ #endif
++#include <linux/millet_hooks.h>
+ 
+ /*
+  * SLAB caches for signal bits.
+@@ -1282,6 +1283,7 @@ int do_send_sig_info(int sig, struct siginfo *info, struct task_struct *p,
+ 		sig_report(p, sig != SIGIO);
+   	}
+ #endif
++	millet_sig_hook(sig, current, p);
+ 
+ 	if (lock_task_sighand(p, &flags)) {
+ 		ret = send_signal(sig, info, p, type);
+diff --git a/drivers/xiaomi/Kconfig b/drivers/xiaomi/Kconfig
+index 92230ebcf..438f251f5 100644
+--- a/drivers/xiaomi/Kconfig
++++ b/drivers/xiaomi/Kconfig
+@@ -3,5 +3,6 @@
+ menu "Drivers da Xiaomi (HyperOS)"
+ 
+ source "drivers/xiaomi/hypsys_netlink/Kconfig"
++source "drivers/xiaomi/millet/Kconfig"
+ 
+ endmenu
+diff --git a/drivers/xiaomi/Makefile b/drivers/xiaomi/Makefile
+index c5d62e9ef..a6ea1b140 100644
+--- a/drivers/xiaomi/Makefile
++++ b/drivers/xiaomi/Makefile
+@@ -1,2 +1,3 @@
+ # SPDX-License-Identifier: GPL-2.0
+ obj-y += hypsys_netlink/
++obj-y += millet/
+diff --git a/arch/arm64/configs/hyos990.config b/arch/arm64/configs/hyos990.config
+index 43399715e..9c1806a16 100644
+--- a/arch/arm64/configs/hyos990.config
++++ b/arch/arm64/configs/hyos990.config
+@@ -5,3 +5,5 @@ CONFIG_KSU_MANUAL_HOOK=y
+ CONFIG_KSU_ALLOWLIST_WORKAROUND=y
+ CONFIG_MI_HYPSYS_NETLINK=y
+ CONFIG_HYOS_PERF=y
++CONFIG_MILLET=y
++CONFIG_MILLET_NETLINK=29
+diff --git a/include/uapi/linux/millet.h b/include/uapi/linux/millet.h
+new file mode 100644
+index 000000000..fbd1b15f2
+--- /dev/null
++++ b/include/uapi/linux/millet.h
+@@ -0,0 +1,161 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/*
++ * Millet frozen framework: netlink protocol between the kernel and the HyperOS millet_monitor
++ * (libmillet_comm.so) / GreezeManager.
++ *
++ * Copyright (c) Xiaomi Technologies Co., Ltd. 2019-2020 (guchao1@xiaomi.com), GPL-2.0, from the
++ * Xiaomi kernel sources published for sm8250 (drivers/mihw/millet, uapi/millet.h). HyOS990: kept
++ * byte for byte (struct millet_data is 144 bytes and struct millet_userconf 80 bytes on arm64,
++ * the sizes libmillet_comm.so of HyperOS OS4 checks), only re-indented.
++ */
++#ifndef _UAPI_LINUX_MILLET_H
++#define _UAPI_LINUX_MILLET_H
++
++#define MILLET_KERNEL_ID	0x12341234
++#define MILLET_USER_ID		0xabcddcba
++#define UID_MIN_VALUE		10000
++#define NAME_MAXLEN		32
++#define EXT_LEN			6
++
++enum BINDER_STAT {
++	BINDER_IN_IDLE,
++	BINDER_IN_BUSY,
++	BINDER_THREAD_IN_BUSY,
++	BINDER_PROC_IN_BUSY,
++	BINDER_IN_TRANSACTION,
++	BINDER_ST_NUM,
++};
++
++enum MILLET_VERSION {
++	VERSION_1_0 = 1,
++	VERSION_2_0,
++};
++
++enum SIG_STAT {
++	KILLED_BY_PRO,
++	KILLED_BY_LMK,
++};
++
++enum MSG_TYPE {
++	O_MSG,
++	LOOPBACK_MSG,
++	MSG_TO_USER,
++	MSG_TO_KERN,
++	MSG_END,
++};
++
++#define MSG_VALID(x) ((x > O_MSG) && (x < MSG_END))
++
++enum MILLET_TYPE {
++	O_TYPE,
++	SIG_TYPE,
++	BINDER_TYPE,
++	BINDER_ST_TYPE,
++	MEM_TYPE,
++	PKG_TYPE,
++	HANDSHK_TYPE,
++	MILLET_TYPES_NUM,
++};
++
++#define TYPE_VALID(x) ((x > O_TYPE) && (x < MILLET_TYPES_NUM))
++
++enum BINDER_EXTRA_MSG {
++	BINDER_BUFF_WARN,
++	BINDER_REPLY,
++	BINDER_TRANS,
++	BINDER_THREAD_HAS_WORK,
++};
++
++enum PKG_CMD {
++	CMD_NOP,
++	ADD_UID,
++	DEL_UID,
++	CLEAR_ALL_UID,
++	CMD_END,
++};
++
++struct time_stamp {
++	unsigned long long sec;
++	long nsec;
++};
++
++struct millet_data {
++	enum MILLET_TYPE owner;
++	enum MILLET_TYPE monitor;
++	enum MSG_TYPE msg_type;
++	unsigned long src_port;
++	unsigned long dst_port;
++	int uid;
++	struct time_stamp tm;
++	unsigned long pri[EXT_LEN];
++	union {
++		union {
++			struct sig_s {
++				void *caller_task;
++				void *killed_task;
++				int killed_pid;
++				enum SIG_STAT reason;
++			} sig;
++
++			union {
++				struct stat_s {
++					void *task;
++					int pid;
++					int tid;
++					enum BINDER_STAT reason;
++				} stat;
++				struct trans_s {
++					void *src_task;
++					void *dst_task;
++					int caller_uid;
++					int caller_pid;
++					int caller_tid;
++					int dst_pid;
++					_Bool tf_oneway;
++					unsigned int code;
++				} trans;
++			} binder;
++
++			struct pkg_s {
++				int pkg_owner;
++				int owner_pid;
++			} pkg;
++
++			struct mem_s {
++			} mem;
++
++			struct game_s {
++			} game;
++		} k_priv;
++
++		union {
++			unsigned long data;
++		} comm;
++	} mod;
++};
++
++struct millet_userconf {
++	enum MILLET_TYPE owner;
++	enum MSG_TYPE msg_type;
++	unsigned long src_port;
++	unsigned long dst_port;
++	unsigned long pri[EXT_LEN];
++	union {
++		union {
++			unsigned long data;
++		} comm;
++
++		union {
++			struct pkg_user {
++				enum PKG_CMD cmd;
++				int uid;
++			} pkg;
++
++			struct binder_st_user {
++				int uid;
++			} binder_st;
++		} u_priv;
++	} mod;
++};
++
++#endif /* _UAPI_LINUX_MILLET_H */
+diff --git a/include/linux/millet_hooks.h b/include/linux/millet_hooks.h
+new file mode 100644
+index 000000000..2e533cc96
+--- /dev/null
++++ b/include/linux/millet_hooks.h
+@@ -0,0 +1,62 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Millet frozen framework: the hooks called from binder.c, binder_alloc.c and signal.c.
++ *
++ * HyOS990 (At30c): kept apart from <linux/millet.h> because those files also include the
++ * Samsung <linux/freecess.h>, whose LOOPBACK_MSG/MSG_TO_USER/MSG_TO_KERN macros and
++ * ADD_UID/DEL_UID/CLEAR_ALL_UID enumerators clash (with other values) with the Millet protocol
++ * names of <uapi/linux/millet.h>.
++ */
++#ifndef _LINUX_MILLET_HOOKS_H
++#define _LINUX_MILLET_HOOKS_H
++
++#include <linux/cgroup.h>
++#include <linux/freezer.h>
++#include <linux/sched.h>
++#include <linux/sched/jobctl.h>
++
++/* enum BINDER_STAT of the protocol. */
++#define MILLET_BINDER_IN_IDLE		0
++#define MILLET_BINDER_IN_BUSY		1
++#define MILLET_BINDER_THREAD_IN_BUSY	2
++#define MILLET_BINDER_PROC_IN_BUSY	3
++#define MILLET_BINDER_IN_TRANSACTION	4
++
++/* Async buffer warning: fewer than 3 messages or 128 KiB left. */
++#define MILLET_WARN_AHEAD_MSGS		3
++#define MILLET_WARN_AHEAD_SPACE		(1 << 17)
++
++/* Frozen by the legacy freezer, by the cgroup v2 freezer, or on the way into it. */
++static inline bool millet_task_frozen(struct task_struct *task)
++{
++	return freezing(task) || frozen(task) || cgroup_task_frozen(task) ||
++	       (READ_ONCE(task->jobctl) & JOBCTL_TRAP_FREEZE);
++}
++
++#ifdef CONFIG_MILLET
++void millet_binder_trans_hook(struct task_struct *dst, struct task_struct *src,
++			      int caller_tid, bool oneway, unsigned int code);
++void millet_binder_reply_hook(struct task_struct *dst, struct task_struct *src,
++			      int caller_tid, bool oneway, unsigned int code);
++void millet_binder_wait4_hook(struct task_struct *dst, struct task_struct *src,
++			      int caller_tid, bool oneway, unsigned int code);
++void millet_binder_overflow_hook(struct task_struct *dst, struct task_struct *src,
++				 int caller_tid, bool oneway, unsigned int code);
++void millet_binder_stat_hook(int uid, struct task_struct *tsk, int tid, int pid, int reason);
++/* Implemented in binder.c (it owns binder_procs): reports one BINDER_ST message for @uid. */
++void millet_query_binder_app_stat(int uid);
++void millet_sig_hook(int sig, struct task_struct *killer, struct task_struct *dst);
++#else
++static inline void millet_binder_trans_hook(struct task_struct *dst, struct task_struct *src,
++		int caller_tid, bool oneway, unsigned int code) { }
++static inline void millet_binder_reply_hook(struct task_struct *dst, struct task_struct *src,
++		int caller_tid, bool oneway, unsigned int code) { }
++static inline void millet_binder_wait4_hook(struct task_struct *dst, struct task_struct *src,
++		int caller_tid, bool oneway, unsigned int code) { }
++static inline void millet_binder_overflow_hook(struct task_struct *dst, struct task_struct *src,
++		int caller_tid, bool oneway, unsigned int code) { }
++static inline void millet_sig_hook(int sig, struct task_struct *killer,
++		struct task_struct *dst) { }
++#endif
++
++#endif /* _LINUX_MILLET_HOOKS_H */
+diff --git a/include/linux/millet.h b/include/linux/millet.h
+new file mode 100644
+index 000000000..ed8a93b0c
+--- /dev/null
++++ b/include/linux/millet.h
+@@ -0,0 +1,58 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Millet frozen framework (kernel side).
++ *
++ * Copyright (c) Xiaomi Technologies Co., Ltd. 2019-2020 (guchao1@xiaomi.com), GPL-2.0, from the
++ * Xiaomi sm8250 kernel sources (include/linux/millet.h, drivers/mihw/millet/millet.h).
++ * HyOS990 (At30c): built into the Exynos 990 LineageOS 4.19 kernel without the GKI vendor hooks:
++ * binder.c, binder_alloc.c and signal.c call the hooks of <linux/millet_hooks.h> directly;
++ * millet_task_frozen() also sees the cgroup v2 freezer that HyperOS GreezeManager uses.
++ */
++#ifndef _LINUX_MILLET_H
++#define _LINUX_MILLET_H
++
++#include <linux/millet_hooks.h>
++#include <uapi/linux/millet.h>
++
++#define RET_OK 0
++#define RET_ERR -1
++
++struct millet_sock;
++typedef void (*recv_hook)(void *data, unsigned int len);
++typedef int (*send_hook)(struct task_struct *tsk, struct millet_data *data,
++			 struct millet_sock *sk);
++typedef void (*init_hook)(struct millet_sock *sk);
++
++struct millet_sock {
++	atomic_t has_init;
++	struct sock *sock;
++
++	struct mod_info {
++		int id;
++		enum MILLET_TYPE monitor;
++		atomic_t port;
++		recv_hook recv_from;
++		send_hook send_to;
++		init_hook init;
++		spinlock_t lock;
++		struct {
++			u64 send_suc;
++			u64 send_fail;
++			u64 runtime;
++		} stat;
++		char name[NAME_MAXLEN];
++		void *priv;
++	} mod[MILLET_TYPES_NUM];
++};
++
++#ifdef CONFIG_MILLET
++int millet_sendmsg(enum MILLET_TYPE type, struct task_struct *t, struct millet_data *data);
++int millet_sendto_user(struct task_struct *tsk, struct millet_data *data,
++		       struct millet_sock *sk);
++int register_millet_hook(int type, recv_hook recv_from, send_hook send_to, init_hook init);
++int unregister_millet_hook(int type);
++int init_millet_subsystem(int type);
++extern int frozen_uid_min;
++#endif
++
++#endif /* _LINUX_MILLET_H */
+diff --git a/drivers/xiaomi/millet/Kconfig b/drivers/xiaomi/millet/Kconfig
+new file mode 100644
+index 000000000..f8db70987
+--- /dev/null
++++ b/drivers/xiaomi/millet/Kconfig
+@@ -0,0 +1,17 @@
++# SPDX-License-Identifier: GPL-2.0
++config MILLET
++	bool "Xiaomi Millet frozen framework (HyperOS GreezeManager)"
++	depends on NET && NETFILTER && ANDROID_BINDER_IPC && CGROUPS
++	help
++	  Netlink events used by the HyperOS millet_monitor and GreezeManager to thaw frozen apps:
++	  binder transactions, fatal signals and incoming TCP traffic for frozen tasks. Port of the
++	  Xiaomi sm8250 sources (GPL-2.0) to the Exynos 990 4.19 kernel.
++
++config MILLET_NETLINK
++	int "Millet netlink protocol number"
++	depends on MILLET
++	range 23 31
++	default 29
++	help
++	  Must match ro.millet.netlink in the ROM. 31 (nezha) is NETLINK_HDCP/BCM_NL_USER on the
++	  Exynos 990 kernel.
+diff --git a/drivers/xiaomi/millet/Makefile b/drivers/xiaomi/millet/Makefile
+new file mode 100644
+index 000000000..77094bb3a
+--- /dev/null
++++ b/drivers/xiaomi/millet/Makefile
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0
++obj-$(CONFIG_MILLET) += millet_core.o millet_binder.o millet_sig.o millet_hs.o millet_pkg.o
+diff --git a/drivers/xiaomi/millet/millet_core.c b/drivers/xiaomi/millet/millet_core.c
+new file mode 100644
+index 000000000..2e6089064
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet_core.c
+@@ -0,0 +1,355 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Millet frozen framework: netlink core.
++ *
++ * Copyright (c) Xiaomi Technologies Co., Ltd. 2019. All rights reserved.
++ * Author: guchao1@xiaomi.com (millet.c, "smart frozen control", version 1.0, 2019/11/27), from
++ * the Xiaomi sm8250 kernel sources (drivers/mihw/millet/millet_core.c), GPL-2.0.
++ *
++ * HyOS990 (At30c) changes for the Exynos 990 LineageOS kernel:
++ * - protocol number from CONFIG_MILLET_NETLINK (29: 31, the nezha ro.millet.netlink, belongs to
++ *   NETLINK_HDCP/BCM_NL_USER on this kernel); the product build.prop is changed to match;
++ * - the task pointers of struct millet_data are zeroed before the message leaves the kernel;
++ * - proc writes parsed with kstrtoint_from_user; printk formats fixed for unsigned long;
++ * - struct sizes checked at build time against what libmillet_comm.so expects.
++ */
++#define pr_fmt(fmt) "millet: " fmt
++
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/netlink.h>
++#include <linux/skbuff.h>
++#include <linux/millet.h>
++#include <linux/freezer.h>
++#include <net/sock.h>
++#include <linux/ktime.h>
++#include <linux/proc_fs.h>
++#include <linux/seq_file.h>
++#include <linux/uaccess.h>
++
++static const char *const millet_names[MILLET_TYPES_NUM + 1] = {
++	"NULL", "SIG", "BINDER", "BINDER_STAT", "MEM", "PKG", "HANDSHK", "invalid",
++};
++
++int frozen_uid_min = 10000;
++static struct millet_sock millet_sk;
++struct proc_dir_entry *millet_rootdir;
++static unsigned int millet_debug;
++static int millet_freeze_switch;
++module_param(millet_debug, uint, 0644);
++module_param(frozen_uid_min, int, 0644);
++module_param(millet_freeze_switch, int, 0660);
++static enum MILLET_VERSION millet_v = VERSION_1_0;
++
++static void dump_send_msg(struct millet_data *msg)
++{
++	if (!millet_debug)
++		return;
++	pr_info("up msg %d type %d src 0x%lx dst 0x%lx uid %d\n", msg->msg_type, msg->owner,
++		msg->src_port, msg->dst_port, msg->uid);
++}
++
++static void dump_recv_msg(struct millet_userconf *msg)
++{
++	if (!millet_debug)
++		return;
++	pr_info("down msg %d type %d src 0x%lx dst 0x%lx\n", msg->msg_type, msg->owner,
++		msg->src_port, msg->dst_port);
++}
++
++bool judge_millet_freeze_switch(void)
++{
++	return millet_freeze_switch == 1;
++}
++
++/* Kernel addresses never go to user space. */
++static void millet_scrub(struct millet_data *payload)
++{
++	switch (payload->owner) {
++	case SIG_TYPE:
++		payload->mod.k_priv.sig.caller_task = NULL;
++		payload->mod.k_priv.sig.killed_task = NULL;
++		break;
++	case BINDER_TYPE:
++		payload->mod.k_priv.binder.trans.src_task = NULL;
++		payload->mod.k_priv.binder.trans.dst_task = NULL;
++		break;
++	case BINDER_ST_TYPE:
++		payload->mod.k_priv.binder.stat.task = NULL;
++		break;
++	default:
++		break;
++	}
++}
++
++int millet_sendto_user(struct task_struct *tsk, struct millet_data *data,
++		       struct millet_sock *sk)
++{
++	int ret, monitor, monitor_port;
++	const int msg_len = sizeof(struct millet_data);
++	struct sk_buff *skb;
++	struct nlmsghdr *nlh;
++	struct millet_data *payload;
++	struct timespec64 ts;
++
++	if (!atomic_read(&sk->has_init))
++		return RET_ERR;
++	if (!data || !MSG_VALID(data->msg_type) || !TYPE_VALID(data->owner))
++		return RET_ERR;
++
++	skb = nlmsg_new(msg_len, GFP_ATOMIC);
++	if (!skb)
++		return RET_ERR;
++	nlh = nlmsg_put(skb, 0, 0, 0, msg_len, 0);
++	if (!nlh) {
++		kfree_skb(skb);
++		return RET_ERR;
++	}
++
++	payload = nlmsg_data(nlh);
++	memcpy(payload, data, msg_len);
++	millet_scrub(payload);
++	payload->src_port = MILLET_KERNEL_ID;
++	payload->dst_port = MILLET_USER_ID;
++	monitor = sk->mod[payload->owner].monitor;
++	if (!TYPE_VALID(monitor))
++		monitor = payload->owner;
++	payload->monitor = monitor;
++	ktime_get_ts64(&ts);
++	payload->tm.sec = ts.tv_sec;
++	payload->tm.nsec = ts.tv_nsec;
++	monitor_port = atomic_read(&sk->mod[monitor].port);
++	dump_send_msg(payload);
++
++	if (!monitor_port) {
++		kfree_skb(skb);
++		return RET_ERR;
++	}
++	ret = nlmsg_unicast(sk->sock, skb, monitor_port);
++	if (ret < 0) {
++		if (millet_debug)
++			pr_err("nlmsg_unicast to %d failed: %d\n", monitor_port, ret);
++		return RET_ERR;
++	}
++	return 1;
++}
++EXPORT_SYMBOL_GPL(millet_sendto_user);
++
++int millet_sendmsg(enum MILLET_TYPE type, struct task_struct *tsk, struct millet_data *data)
++{
++	u64 walltime;
++	unsigned long flags;
++	int ret;
++
++	if (!TYPE_VALID(type) || !millet_sk.mod[type].send_to)
++		return RET_ERR;
++
++	walltime = ktime_to_us(ktime_get());
++	ret = millet_sk.mod[type].send_to(tsk, data, &millet_sk);
++	spin_lock_irqsave(&millet_sk.mod[type].lock, flags);
++	if (ret < 0)
++		millet_sk.mod[type].stat.send_fail++;
++	else if (ret > 0)
++		millet_sk.mod[type].stat.send_suc++;
++	millet_sk.mod[type].stat.runtime += ktime_to_us(ktime_get()) - walltime;
++	spin_unlock_irqrestore(&millet_sk.mod[type].lock, flags);
++	return ret;
++}
++EXPORT_SYMBOL_GPL(millet_sendmsg);
++
++static void recv_handler(struct sk_buff *skb)
++{
++	struct millet_userconf *payload;
++	struct nlmsghdr *nlh;
++	const unsigned int msglen = sizeof(struct millet_userconf);
++	u32 from;
++
++	if (!skb || skb->len < NLMSG_SPACE(0))
++		return;
++	if (NETLINK_CREDS(skb)->uid.val > 1000) {
++		pr_err("uid %u: permission denied\n", NETLINK_CREDS(skb)->uid.val);
++		return;
++	}
++
++	nlh = nlmsg_hdr(skb);
++	if (nlh->nlmsg_len < NLMSG_SPACE(msglen) || skb->len < NLMSG_SPACE(msglen))
++		return;
++
++	from = nlh->nlmsg_pid;
++	payload = (struct millet_userconf *)NLMSG_DATA(nlh);
++	if (payload->src_port != MILLET_USER_ID || payload->dst_port != MILLET_KERNEL_ID ||
++	    !TYPE_VALID(payload->owner)) {
++		pr_err("invalid message from %u\n", from);
++		return;
++	}
++	dump_recv_msg(payload);
++
++	switch (payload->msg_type) {
++	case LOOPBACK_MSG: {
++		struct millet_data data;
++
++		memset(&data, 0, sizeof(data));
++		data.msg_type = LOOPBACK_MSG;
++		data.owner = payload->owner;
++		atomic_set(&millet_sk.mod[payload->owner].port, from);
++		millet_sendto_user(current, &data, &millet_sk);
++		break;
++	}
++	case MSG_TO_KERN:
++		if (millet_sk.mod[payload->owner].recv_from)
++			millet_sk.mod[payload->owner].recv_from(payload, msglen);
++		break;
++	default:
++		pr_err("invalid message type %d\n", payload->msg_type);
++		break;
++	}
++}
++
++static int millet_sock_show(struct seq_file *m, void *v)
++{
++	int i;
++	unsigned long flags;
++	u64 suc, fail, run, total_suc = 0, total_fail = 0, total_run = 0;
++
++	seq_puts(m, "-----------------------------\n\n");
++	for (i = O_TYPE + 1; i < MILLET_TYPES_NUM; i++) {
++		spin_lock_irqsave(&millet_sk.mod[i].lock, flags);
++		suc = millet_sk.mod[i].stat.send_suc;
++		fail = millet_sk.mod[i].stat.send_fail;
++		run = millet_sk.mod[i].stat.runtime;
++		spin_unlock_irqrestore(&millet_sk.mod[i].lock, flags);
++		seq_printf(m, "name: %s mod id %d port %d:\n", millet_sk.mod[i].name, i,
++			   atomic_read(&millet_sk.mod[i].port));
++		seq_printf(m, "send suc: %llu\nsend fail: %llu\nruntime: %llu us\n\n",
++			   suc, fail, run);
++		total_suc += suc;
++		total_fail += fail;
++		total_run += run;
++	}
++	seq_puts(m, "---------total info--------------------\n");
++	seq_printf(m, "send_suc: %llu\nsend_fail: %llu\nruntime: %llu us\n",
++		   total_suc, total_fail, total_run);
++	return 0;
++}
++
++static int millet_stat_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, millet_sock_show, NULL);
++}
++
++static ssize_t millet_stat_write(struct file *filp, const char __user *buf, size_t count,
++				 loff_t *f_ops)
++{
++	int i, value;
++	unsigned long flags;
++
++	if (kstrtoint_from_user(buf, count, 10, &value))
++		return -EINVAL;
++	if (value == 1) {
++		for (i = O_TYPE + 1; i < MILLET_TYPES_NUM; i++) {
++			spin_lock_irqsave(&millet_sk.mod[i].lock, flags);
++			memset(&millet_sk.mod[i].stat, 0, sizeof(millet_sk.mod[i].stat));
++			spin_unlock_irqrestore(&millet_sk.mod[i].lock, flags);
++		}
++	}
++	return count;
++}
++
++static const struct file_operations millet_proc_fops = {
++	.open = millet_stat_open,
++	.read = seq_read,
++	.write = millet_stat_write,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++
++static int millet_version_show(struct seq_file *m, void *v)
++{
++	seq_printf(m, "%d\n", millet_v);
++	return 0;
++}
++
++static int millet_version_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, millet_version_show, NULL);
++}
++
++static const struct file_operations millet_version_fops = {
++	.open = millet_version_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++
++int register_millet_hook(int type, recv_hook recv_from, send_hook send_to, init_hook init)
++{
++	if (!TYPE_VALID(type))
++		return RET_ERR;
++	if (millet_sk.mod[type].init || millet_sk.mod[type].recv_from ||
++	    millet_sk.mod[type].send_to) {
++		pr_err("type %d registered twice\n", type);
++		return RET_ERR;
++	}
++	millet_sk.mod[type].init = init;
++	millet_sk.mod[type].recv_from = recv_from;
++	millet_sk.mod[type].send_to = send_to;
++	return RET_OK;
++}
++EXPORT_SYMBOL_GPL(register_millet_hook);
++
++int unregister_millet_hook(int type)
++{
++	if (!TYPE_VALID(type))
++		return RET_ERR;
++	millet_sk.mod[type].recv_from = NULL;
++	millet_sk.mod[type].send_to = NULL;
++	millet_sk.mod[type].init = NULL;
++	return RET_OK;
++}
++EXPORT_SYMBOL_GPL(unregister_millet_hook);
++
++int init_millet_subsystem(int type)
++{
++	if (!TYPE_VALID(type))
++		return RET_ERR;
++	if (millet_sk.mod[type].init)
++		millet_sk.mod[type].init(&millet_sk);
++	return RET_OK;
++}
++EXPORT_SYMBOL_GPL(init_millet_subsystem);
++
++/* After netlink (core_initcall) and before the subsystems (device_initcall) register their hooks. */
++static int __init millet_init(void)
++{
++	int i;
++	struct netlink_kernel_cfg cfg = {
++		.input = recv_handler,
++	};
++
++	BUILD_BUG_ON(sizeof(struct millet_data) != 144);
++	BUILD_BUG_ON(sizeof(struct millet_userconf) != 80);
++
++	for (i = O_TYPE + 1; i < MILLET_TYPES_NUM; i++) {
++		millet_sk.mod[i].id = i;
++		atomic_set(&millet_sk.mod[i].port, 0);
++		spin_lock_init(&millet_sk.mod[i].lock);
++		strlcpy(millet_sk.mod[i].name, millet_names[i], NAME_MAXLEN);
++	}
++
++	millet_sk.sock = netlink_kernel_create(&init_net, CONFIG_MILLET_NETLINK, &cfg);
++	if (!millet_sk.sock) {
++		pr_err("netlink %d unavailable\n", CONFIG_MILLET_NETLINK);
++		return -ENOMEM;
++	}
++
++	millet_rootdir = proc_mkdir("millet", NULL);
++	if (millet_rootdir) {
++		proc_create("millet_stat", 0640, millet_rootdir, &millet_proc_fops);
++		proc_create("version", 0444, millet_rootdir, &millet_version_fops);
++	}
++
++	atomic_set(&millet_sk.has_init, 1);
++	pr_info("netlink %d ready\n", CONFIG_MILLET_NETLINK);
++	return 0;
++}
++subsys_initcall(millet_init);
+diff --git a/drivers/xiaomi/millet/millet_binder.c b/drivers/xiaomi/millet/millet_binder.c
+new file mode 100644
+index 000000000..51bcbdf88
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet_binder.c
+@@ -0,0 +1,146 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Millet frozen framework: binder events.
++ *
++ * Copyright (c) Xiaomi Technologies Co., Ltd. 2020. All rights reserved.
++ * Author: guchao1@xiaomi.com (oem_binder.c, "millet-binder-driver", version 1.0, 2020/9/9),
++ * from the Xiaomi sm8250 kernel sources (drivers/mihw/millet/millet_binder.c and binder_gki.c),
++ * GPL-2.0.
++ *
++ * HyOS990 (At30c): the GKI vendor hooks are replaced by direct calls from binder.c and
++ * binder_alloc.c (next to the Samsung FREECESS reports); the binder_proc walk of
++ * query_binder_app_stat() lives in binder.c, which owns binder_procs. Senders hold a reference
++ * on the tasks for the duration of the call; frozen means millet_task_frozen().
++ */
++#define pr_fmt(fmt) "millet-binder: " fmt
++
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/sched/task.h>
++#include <linux/cred.h>
++#include <linux/millet.h>
++
++static void binder_sendto(enum BINDER_EXTRA_MSG what, struct task_struct *dst,
++			  struct task_struct *src, int caller_tid, bool oneway,
++			  unsigned int code)
++{
++	struct millet_data data;
++
++	memset(&data, 0, sizeof(data));
++	data.pri[0] = what;
++	data.mod.k_priv.binder.trans.src_task = src;
++	data.mod.k_priv.binder.trans.dst_task = dst;
++	data.mod.k_priv.binder.trans.caller_tid = caller_tid;
++	data.mod.k_priv.binder.trans.tf_oneway = oneway;
++	data.mod.k_priv.binder.trans.code = code;
++	millet_sendmsg(BINDER_TYPE, dst, &data);
++}
++
++/* A system process replies to a frozen caller (uid <= frozen_uid_min is the original filter). */
++void millet_binder_reply_hook(struct task_struct *dst, struct task_struct *src,
++			      int caller_tid, bool oneway, unsigned int code)
++{
++	if (unlikely(!dst || !src) || task_uid(dst).val > frozen_uid_min)
++		return;
++	binder_sendto(BINDER_REPLY, dst, src, caller_tid, oneway, code);
++}
++
++/* Somebody calls into a (possibly frozen) app. */
++void millet_binder_trans_hook(struct task_struct *dst, struct task_struct *src,
++			      int caller_tid, bool oneway, unsigned int code)
++{
++	if (unlikely(!dst || !src) || task_uid(dst).val <= frozen_uid_min ||
++	    dst->tgid == src->tgid)
++		return;
++	binder_sendto(BINDER_TRANS, dst, src, caller_tid, oneway, code);
++}
++
++/* A thread waits for a reply from a frozen system-side process. */
++void millet_binder_wait4_hook(struct task_struct *dst, struct task_struct *src,
++			      int caller_tid, bool oneway, unsigned int code)
++{
++	if (unlikely(!dst || !src) || task_uid(dst).val > frozen_uid_min ||
++	    dst->tgid == src->tgid)
++		return;
++	binder_sendto(BINDER_THREAD_HAS_WORK, dst, src, caller_tid, oneway, code);
++}
++
++/* The async buffer of a frozen process is about to fill up. */
++void millet_binder_overflow_hook(struct task_struct *dst, struct task_struct *src,
++				 int caller_tid, bool oneway, unsigned int code)
++{
++	if (unlikely(!dst || !src))
++		return;
++	binder_sendto(BINDER_BUFF_WARN, dst, src, caller_tid, oneway, code);
++}
++
++void millet_binder_stat_hook(int uid, struct task_struct *tsk, int tid, int pid, int reason)
++{
++	struct millet_data data;
++
++	memset(&data, 0, sizeof(data));
++	data.uid = uid;
++	data.mod.k_priv.binder.stat.task = tsk;
++	data.mod.k_priv.binder.stat.tid = tid;
++	data.mod.k_priv.binder.stat.pid = pid;
++	data.mod.k_priv.binder.stat.reason = reason;
++	millet_sendmsg(BINDER_ST_TYPE, tsk, &data);
++}
++
++static int binder_sendmsg(struct task_struct *tsk, struct millet_data *data,
++			  struct millet_sock *sk)
++{
++	struct task_struct *src = data->mod.k_priv.binder.trans.src_task;
++	struct task_struct *dst = data->mod.k_priv.binder.trans.dst_task;
++
++	if (!sk || !tsk || !src || !dst)
++		return RET_ERR;
++	if (!millet_task_frozen(tsk))
++		return RET_OK;
++
++	data->msg_type = MSG_TO_USER;
++	data->owner = BINDER_TYPE;
++	data->mod.k_priv.binder.trans.caller_pid = task_tgid_nr(src);
++	data->mod.k_priv.binder.trans.caller_uid = task_uid(src).val;
++	data->mod.k_priv.binder.trans.dst_pid = task_tgid_nr(dst);
++	data->uid = task_uid(dst).val;
++	return millet_sendto_user(tsk, data, sk);
++}
++
++static void binder_init_millet(struct millet_sock *sk)
++{
++	sk->mod[BINDER_TYPE].monitor = BINDER_TYPE;
++}
++
++static int binder_st_sendmsg(struct task_struct *tsk, struct millet_data *data,
++			     struct millet_sock *sk)
++{
++	if (!sk || !tsk)
++		return RET_ERR;
++	data->msg_type = MSG_TO_USER;
++	data->owner = BINDER_ST_TYPE;
++	return millet_sendto_user(tsk, data, sk);
++}
++
++static void binder_st_init_millet(struct millet_sock *sk)
++{
++	sk->mod[BINDER_ST_TYPE].monitor = BINDER_TYPE;
++}
++
++static void binder_recv_hook(void *data, unsigned int len)
++{
++	struct millet_userconf *payload = data;
++
++	millet_query_binder_app_stat(payload->mod.u_priv.binder_st.uid);
++}
++
++static int __init init_millet_binder_drv(void)
++{
++	register_millet_hook(BINDER_TYPE, NULL, binder_sendmsg, binder_init_millet);
++	register_millet_hook(BINDER_ST_TYPE, binder_recv_hook, binder_st_sendmsg,
++			     binder_st_init_millet);
++	init_millet_subsystem(BINDER_TYPE);
++	init_millet_subsystem(BINDER_ST_TYPE);
++	return 0;
++}
++device_initcall(init_millet_binder_drv);
+diff --git a/drivers/xiaomi/millet/millet_sig.c b/drivers/xiaomi/millet/millet_sig.c
+new file mode 100644
+index 000000000..2ceebdabc
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet_sig.c
+@@ -0,0 +1,66 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Millet frozen framework: fatal signals sent to frozen processes.
++ *
++ * Copyright (c) Xiaomi Technologies Co., Ltd. 2020, from the Xiaomi sm8250 kernel sources
++ * (drivers/mihw/millet/millet_sig.c), GPL-2.0.
++ *
++ * HyOS990 (At30c): called directly from do_send_sig_info() (no GKI vendor hook); the data is
++ * zeroed; the "last reported" pid is updated atomically.
++ */
++#define pr_fmt(fmt) "millet-sig: " fmt
++
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/signal.h>
++#include <linux/cred.h>
++#include <linux/millet.h>
++
++static atomic_t last_report_task = ATOMIC_INIT(0);
++
++void millet_sig_hook(int sig, struct task_struct *killer, struct task_struct *dst)
++{
++	struct millet_data data;
++
++	if (sig != SIGKILL && sig != SIGTERM && sig != SIGABRT && sig != SIGQUIT)
++		return;
++	if (!dst || !millet_task_frozen(dst))
++		return;
++
++	memset(&data, 0, sizeof(data));
++	data.mod.k_priv.sig.caller_task = killer;
++	data.mod.k_priv.sig.killed_task = dst;
++	data.mod.k_priv.sig.reason = KILLED_BY_PRO;
++	millet_sendmsg(SIG_TYPE, dst, &data);
++}
++
++static int signals_sendmsg(struct task_struct *tsk, struct millet_data *data,
++			   struct millet_sock *sk)
++{
++	int pid;
++
++	if (!sk || !tsk)
++		return RET_ERR;
++
++	pid = task_tgid_nr(tsk);
++	data->mod.k_priv.sig.killed_pid = pid;
++	data->uid = task_uid(tsk).val;
++	data->msg_type = MSG_TO_USER;
++	data->owner = SIG_TYPE;
++	if (atomic_xchg(&last_report_task, pid) == pid)
++		return RET_OK;
++	return millet_sendto_user(tsk, data, sk);
++}
++
++static void signals_init_millet(struct millet_sock *sk)
++{
++	sk->mod[SIG_TYPE].monitor = SIG_TYPE;
++}
++
++static int __init sig_mod_init(void)
++{
++	register_millet_hook(SIG_TYPE, NULL, signals_sendmsg, signals_init_millet);
++	init_millet_subsystem(SIG_TYPE);
++	return 0;
++}
++device_initcall(sig_mod_init);
+diff --git a/drivers/xiaomi/millet/millet_hs.c b/drivers/xiaomi/millet/millet_hs.c
+new file mode 100644
+index 000000000..e9da32696
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet_hs.c
+@@ -0,0 +1,43 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Millet frozen framework: handshake.
++ *
++ * Copyright (c) Xiaomi Technologies Co., Ltd. 2020, from the Xiaomi sm8250 kernel sources
++ * (drivers/mihw/millet/millet_hs.c), GPL-2.0. HyOS990 (At30c): the reply is zeroed.
++ */
++#define pr_fmt(fmt) "millet-hs: " fmt
++
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/millet.h>
++
++static int hs_sendmsg(struct task_struct *tsk, struct millet_data *data, struct millet_sock *sk)
++{
++	if (!sk || !data)
++		return RET_ERR;
++	data->msg_type = MSG_TO_USER;
++	data->owner = HANDSHK_TYPE;
++	return millet_sendto_user(tsk, data, sk);
++}
++
++static void hs_recv_hook(void *nouse, unsigned int len)
++{
++	struct millet_data data;
++
++	memset(&data, 0, sizeof(data));
++	millet_sendmsg(HANDSHK_TYPE, current, &data);
++}
++
++/* The original answers the handshake on the SIG monitor port. */
++static void hs_init_millet(struct millet_sock *sk)
++{
++	sk->mod[HANDSHK_TYPE].monitor = SIG_TYPE;
++}
++
++static int __init millet_hs_init(void)
++{
++	register_millet_hook(HANDSHK_TYPE, hs_recv_hook, hs_sendmsg, hs_init_millet);
++	init_millet_subsystem(HANDSHK_TYPE);
++	return 0;
++}
++device_initcall(millet_hs_init);
+diff --git a/drivers/xiaomi/millet/millet_pkg.c b/drivers/xiaomi/millet/millet_pkg.c
+new file mode 100644
+index 000000000..e30a9f891
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet_pkg.c
+@@ -0,0 +1,178 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Millet frozen framework: incoming TCP traffic for frozen apps.
++ *
++ * Copyright (c) Xiaomi Technologies Co., Ltd. 2020, from the Xiaomi sm8250 kernel sources
++ * (drivers/mihw/millet/millet_pkg.c), GPL-2.0.
++ *
++ * GreezeManager registers the uids it froze (ADD_UID/DEL_UID/CLEAR_ALL_UID); the first TCP
++ * packet delivered locally to a socket of one of them is reported once (the uid is cleared).
++ * HyOS990 (At30c): unchanged logic; the no-op LOCAL_OUT hooks are dropped and the message is
++ * zeroed.
++ */
++#define pr_fmt(fmt) "millet-pkg: " fmt
++
++#include <linux/module.h>
++#include <linux/kernel.h>
++#include <linux/skbuff.h>
++#include <linux/netfilter.h>
++#include <linux/netfilter_ipv4.h>
++#include <linux/netfilter_ipv6.h>
++#include <linux/millet.h>
++#include <net/sock.h>
++#include <net/ip.h>
++#include <net/ipv6.h>
++
++#define MAX_REC_UID 64
++static atomic_t uid_rec[MAX_REC_UID];
++
++static void pkg_add_uid(uid_t uid)
++{
++	int i, j;
++	uid_t inner_uid;
++
++	for (i = 0, j = MAX_REC_UID; i < MAX_REC_UID; i++) {
++		inner_uid = atomic_read(&uid_rec[i]);
++		if (inner_uid == 0 && j == MAX_REC_UID)
++			j = i;
++		else if (inner_uid == uid)
++			return;
++	}
++	if (j < MAX_REC_UID)
++		atomic_set(&uid_rec[j], uid);
++	else
++		pr_err("add uid %u failed (full)\n", uid);
++}
++
++static void pkg_del_uid(uid_t uid)
++{
++	int i;
++
++	for (i = 0; i < MAX_REC_UID; i++) {
++		if ((uid_t)atomic_read(&uid_rec[i]) == uid) {
++			atomic_set(&uid_rec[i], 0);
++			break;
++		}
++	}
++}
++
++static void pkg_clear_all(void)
++{
++	int i;
++
++	for (i = 0; i < MAX_REC_UID; i++)
++		atomic_set(&uid_rec[i], 0);
++}
++
++static int find_and_clear_uid(uid_t uid)
++{
++	int i;
++
++	for (i = 0; i < MAX_REC_UID; i++) {
++		if (unlikely((uid_t)atomic_read(&uid_rec[i]) == uid))
++			return atomic_cmpxchg(&uid_rec[i], uid, 0) == uid;
++	}
++	return 0;
++}
++
++static int pkg_sendmsg(struct task_struct *tsk, struct millet_data *data, struct millet_sock *sk)
++{
++	if (!sk || !data || !tsk)
++		return RET_ERR;
++	data->msg_type = MSG_TO_USER;
++	data->owner = PKG_TYPE;
++	data->uid = data->mod.k_priv.pkg.pkg_owner;
++	return millet_sendto_user(tsk, data, sk);
++}
++
++static void pkg_recv_hook(void *data, unsigned int len)
++{
++	struct millet_userconf *payload = data;
++
++	switch (payload->mod.u_priv.pkg.cmd) {
++	case ADD_UID:
++		pkg_add_uid(payload->mod.u_priv.pkg.uid);
++		break;
++	case DEL_UID:
++		pkg_del_uid(payload->mod.u_priv.pkg.uid);
++		break;
++	case CLEAR_ALL_UID:
++		pkg_clear_all();
++		break;
++	default:
++		break;
++	}
++}
++
++static void pkg_init_millet(struct millet_sock *sk)
++{
++	sk->mod[PKG_TYPE].monitor = PKG_TYPE;
++}
++
++static void pkg_report(struct sk_buff *skb)
++{
++	struct sock *sk = skb_to_full_sk(skb);
++	struct millet_data data;
++	uid_t uid;
++
++	if (!sk || !sk_fullsock(sk) || !sk->sk_socket)
++		return;
++	uid = SOCK_INODE(sk->sk_socket)->i_uid.val;
++	if (uid < UID_MIN_VALUE || !find_and_clear_uid(uid))
++		return;
++
++	memset(&data, 0, sizeof(data));
++	data.mod.k_priv.pkg.pkg_owner = (int)uid;
++	if (millet_sendmsg(PKG_TYPE, current, &data) < 0)
++		pr_err("report for uid %u failed\n", uid);
++}
++
++static unsigned int pkg_ip4_in(void *priv, struct sk_buff *skb,
++			       const struct nf_hook_state *state)
++{
++	if (ip_hdr(skb)->protocol == IPPROTO_TCP)
++		pkg_report(skb);
++	return NF_ACCEPT;
++}
++
++static unsigned int pkg_ip6_in(void *priv, struct sk_buff *skb,
++			       const struct nf_hook_state *state)
++{
++	unsigned int thoff = 0;
++	unsigned short frag_off = 0;
++
++	if (ipv6_find_hdr(skb, &thoff, -1, &frag_off, NULL) == IPPROTO_TCP)
++		pkg_report(skb);
++	return NF_ACCEPT;
++}
++
++static struct nf_hook_ops pkg_nf_ops[] = {
++	{
++		.hook = pkg_ip4_in,
++		.pf = NFPROTO_IPV4,
++		.hooknum = NF_INET_LOCAL_IN,
++		.priority = NF_IP_PRI_SELINUX_LAST + 1,
++	},
++	{
++		.hook = pkg_ip6_in,
++		.pf = NFPROTO_IPV6,
++		.hooknum = NF_INET_LOCAL_IN,
++		.priority = NF_IP6_PRI_SELINUX_LAST + 1,
++	},
++};
++
++static int __init millet_pkg_init(void)
++{
++	int ret;
++
++	pkg_clear_all();
++	ret = nf_register_net_hooks(&init_net, pkg_nf_ops, ARRAY_SIZE(pkg_nf_ops));
++	if (ret < 0) {
++		pr_err("nf_register_net_hooks failed: %d\n", ret);
++		return ret;
++	}
++	register_millet_hook(PKG_TYPE, pkg_recv_hook, pkg_sendmsg, pkg_init_millet);
++	init_millet_subsystem(PKG_TYPE);
++	return 0;
++}
++late_initcall(millet_pkg_init);

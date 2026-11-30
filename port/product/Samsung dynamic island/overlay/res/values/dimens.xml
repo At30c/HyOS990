@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- HyOS990: compact island of MIUISystemUIPlugin sized for the S20+ hole at the port
+         density (588 dpi, 3.675 px/dp; the hole is ~59 px). The phone values (34 dp high, 125 px
+         at 588) are replaced by the coherent "_pad" set Xiaomi ships for tablets: the outline
+         and its content shrink together. 34 dp x 480/588 = 27.8 dp, the size nezha draws.
+         Shrinking only the outline (the earlier 26 dp RRO) cut the battery percentage. -->
+    <dimen name="island_height">28.0dp</dimen>
+    <dimen name="small_island_width">28.0dp</dimen>
+    <dimen name="island_app_icon_size">16.0dp</dimen>
+    <dimen name="island_fix_icon_size">16.0dp</dimen>
+    <dimen name="island_big_icon_size">18.0dp</dimen>
+    <dimen name="island_flash_icon_size">26.0dp</dimen>
+    <dimen name="island_title_height">16.0dp</dimen>
+    <dimen name="island_title_size">12.0dp</dimen>
+    <dimen name="island_area_left_fixed_width">52.0dp</dimen>
+    <dimen name="island_fixed_width">28.0dp</dimen>
+    <dimen name="island_icon_margin">1.0dp</dimen>
+    <dimen name="island_text_content_margin">0.5dp</dimen>
+</resources>

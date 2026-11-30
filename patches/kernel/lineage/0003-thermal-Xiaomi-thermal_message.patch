@@ -1,0 +1,242 @@
+From bd2deaed1e6b94e2048a84d5d94edd0da0b53ba7 Mon Sep 17 00:00:00 2001
+From: HyOS990 <hyos990@hyos990>
+Date: Wed, 25 Nov 2026 07:04:20 -0300
+Subject: [PATCH 03/10] thermal: Xiaomi thermal_message
+
+From the CIP series (0010): thermal_message with the Samsung battery and ac zones.
+---
+ drivers/thermal/thermal_core.c | 214 +++++++++++++++++++++++++++++++++
+ 1 file changed, 214 insertions(+)
+
+diff --git a/drivers/thermal/thermal_core.c b/drivers/thermal/thermal_core.c
+index 59852aeb9..0fed7e3bd 100644
+--- a/drivers/thermal/thermal_core.c
++++ b/drivers/thermal/thermal_core.c
+@@ -1648,6 +1648,218 @@ static struct notifier_block thermal_pm_nb = {
+ 	.notifier_call = thermal_pm_notify,
+ };
+ 
++/*
++ * HyOS990: interface thermal_message da Xiaomi (/sys/class/thermal/thermal_message).
++ * Derivada de drivers/thermal/thermal_core.c do kernel Xiaomi alioth-r-oss (também
++ * 4.19), MiCode/Xiaomi_Kernel_OpenSource, GPL-2.0, com os mesmos nós e permissões.
++ *
++ * A HyperOS lê board_sensor_temp (temperatura da carcaça traseira) e
++ * ambient_sensor_temp em milésimos de grau: ThermalResourceMonitor (MIRIM),
++ * SceneContextCollector.isHwFreqThrottled e PowerInsight. Sem o nó, cada leitura
++ * falhava a cada ~10 s com a pilha inteira no log.
++ *
++ * No kernel Xiaomi esses dois nós são só armazenamento: o mi_thermald calcula as
++ * temperaturas e escreve. O port não tem esse daemon, então, enquanto ninguém
++ * escrever, a leitura vem direto de uma zona térmica Samsung: a bateria, colada na
++ * tampa, para a carcaça, e a zona "ac" para o ambiente (com a bateria como reserva).
++ * Uma escrita continua valendo, como na Xiaomi. sconfig, boost, temp_state e
++ * cpu_limits são guardados ou aceitos sem efeito: cpu_limits_set_level é
++ * Qualcomm/Xiaomi, e o thermal Samsung segue com o controle de frequência.
++ */
++#define HYOS_TM_BOARD_ZONE "battery"
++#define HYOS_TM_AMBIENT_ZONE "ac"
++
++static struct device thermal_message_dev;
++static atomic_t thermal_message_sconfig = ATOMIC_INIT(-1);
++static atomic_t thermal_message_temp_state = ATOMIC_INIT(0);
++static char thermal_message_boost[128];
++static char board_sensor_temp[16];
++static char ambient_sensor_temp[16];
++static DEFINE_MUTEX(thermal_message_lock);
++
++static int thermal_message_zone_temp(const char *zone, const char *reserva, int *temp)
++{
++	struct thermal_zone_device *tz = thermal_zone_get_zone_by_name(zone);
++
++	if (IS_ERR(tz) && reserva)
++		tz = thermal_zone_get_zone_by_name(reserva);
++	if (IS_ERR(tz))
++		return PTR_ERR(tz);
++	return thermal_zone_get_temp(tz, temp);
++}
++
++static ssize_t thermal_message_temp_show(char *escrito, const char *zone,
++					 const char *reserva, char *buf)
++{
++	int temp, ret;
++
++	mutex_lock(&thermal_message_lock);
++	if (escrito[0]) {
++		ret = scnprintf(buf, PAGE_SIZE, "%s\n", escrito);
++		mutex_unlock(&thermal_message_lock);
++		return ret;
++	}
++	mutex_unlock(&thermal_message_lock);
++	ret = thermal_message_zone_temp(zone, reserva, &temp);
++	if (ret)
++		return ret;
++	return scnprintf(buf, PAGE_SIZE, "%d\n", temp);
++}
++
++static ssize_t thermal_message_temp_store(char *destino, const char *buf, size_t len)
++{
++	mutex_lock(&thermal_message_lock);
++	strscpy(destino, buf, sizeof(board_sensor_temp));
++	strim(destino);
++	mutex_unlock(&thermal_message_lock);
++	return len;
++}
++
++static ssize_t board_sensor_temp_show(struct device *dev,
++				      struct device_attribute *attr, char *buf)
++{
++	return thermal_message_temp_show(board_sensor_temp, HYOS_TM_BOARD_ZONE, NULL, buf);
++}
++
++static ssize_t board_sensor_temp_store(struct device *dev,
++				       struct device_attribute *attr,
++				       const char *buf, size_t len)
++{
++	return thermal_message_temp_store(board_sensor_temp, buf, len);
++}
++static DEVICE_ATTR_RW(board_sensor_temp);
++
++static ssize_t ambient_sensor_temp_show(struct device *dev,
++					struct device_attribute *attr, char *buf)
++{
++	return thermal_message_temp_show(ambient_sensor_temp, HYOS_TM_AMBIENT_ZONE,
++					 HYOS_TM_BOARD_ZONE, buf);
++}
++
++static ssize_t ambient_sensor_temp_store(struct device *dev,
++					 struct device_attribute *attr,
++					 const char *buf, size_t len)
++{
++	return thermal_message_temp_store(ambient_sensor_temp, buf, len);
++}
++static DEVICE_ATTR_RW(ambient_sensor_temp);
++
++static ssize_t board_sensor_show(struct device *dev,
++				 struct device_attribute *attr, char *buf)
++{
++	return scnprintf(buf, PAGE_SIZE, "%s", HYOS_TM_BOARD_ZONE);
++}
++static DEVICE_ATTR_RO(board_sensor);
++
++static ssize_t ambient_sensor_show(struct device *dev,
++				   struct device_attribute *attr, char *buf)
++{
++	return scnprintf(buf, PAGE_SIZE, "%s", HYOS_TM_AMBIENT_ZONE);
++}
++static DEVICE_ATTR_RO(ambient_sensor);
++
++static ssize_t sconfig_show(struct device *dev,
++			    struct device_attribute *attr, char *buf)
++{
++	return scnprintf(buf, PAGE_SIZE, "%d\n", atomic_read(&thermal_message_sconfig));
++}
++
++static ssize_t sconfig_store(struct device *dev, struct device_attribute *attr,
++			     const char *buf, size_t len)
++{
++	int val;
++
++	if (kstrtoint(strim((char *)buf), 10, &val))
++		return -EINVAL;
++	atomic_set(&thermal_message_sconfig, val);
++	return len;
++}
++static DEVICE_ATTR_RW(sconfig);
++
++static ssize_t boost_show(struct device *dev,
++			  struct device_attribute *attr, char *buf)
++{
++	ssize_t ret;
++
++	mutex_lock(&thermal_message_lock);
++	ret = scnprintf(buf, PAGE_SIZE, "%s", thermal_message_boost);
++	mutex_unlock(&thermal_message_lock);
++	return ret;
++}
++
++static ssize_t boost_store(struct device *dev, struct device_attribute *attr,
++			   const char *buf, size_t len)
++{
++	mutex_lock(&thermal_message_lock);
++	strscpy(thermal_message_boost, buf, sizeof(thermal_message_boost));
++	mutex_unlock(&thermal_message_lock);
++	return len;
++}
++static DEVICE_ATTR_RW(boost);
++
++static ssize_t temp_state_show(struct device *dev,
++			       struct device_attribute *attr, char *buf)
++{
++	return scnprintf(buf, PAGE_SIZE, "%d\n", atomic_read(&thermal_message_temp_state));
++}
++
++static ssize_t temp_state_store(struct device *dev, struct device_attribute *attr,
++				const char *buf, size_t len)
++{
++	int val;
++
++	if (kstrtoint(strim((char *)buf), 10, &val))
++		return -EINVAL;
++	atomic_set(&thermal_message_temp_state, val);
++	return len;
++}
++static DEVICE_ATTR_RW(temp_state);
++
++static ssize_t cpu_limits_show(struct device *dev,
++			       struct device_attribute *attr, char *buf)
++{
++	return 0;
++}
++
++static ssize_t cpu_limits_store(struct device *dev, struct device_attribute *attr,
++				const char *buf, size_t len)
++{
++	return len;
++}
++static DEVICE_ATTR_RW(cpu_limits);
++
++static struct attribute *thermal_message_attrs[] = {
++	&dev_attr_board_sensor_temp.attr,
++	&dev_attr_ambient_sensor_temp.attr,
++	&dev_attr_board_sensor.attr,
++	&dev_attr_ambient_sensor.attr,
++	&dev_attr_sconfig.attr,
++	&dev_attr_boost.attr,
++	&dev_attr_temp_state.attr,
++	&dev_attr_cpu_limits.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(thermal_message);
++
++static void thermal_message_release(struct device *dev)
++{
++}
++
++static void thermal_message_init(void)
++{
++	int ret;
++
++	thermal_message_dev.class = &thermal_class;
++	thermal_message_dev.groups = thermal_message_groups;
++	thermal_message_dev.release = thermal_message_release;
++	dev_set_name(&thermal_message_dev, "thermal_message");
++	ret = device_register(&thermal_message_dev);
++	if (ret) {
++		put_device(&thermal_message_dev);
++		pr_warn("Thermal: thermal_message não criado (%d)\n", ret);
++	}
++}
++
+ static int __init thermal_init(void)
+ {
+ 	int result;
+@@ -1685,6 +1897,8 @@ static int __init thermal_init(void)
+ 		pr_warn("Thermal: Can not register suspend notifier, return %d\n",
+ 			result);
+ 
++	thermal_message_init();
++
+ 	return 0;
+ 
+ exit_netlink:

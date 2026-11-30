@@ -1,0 +1,10 @@
+# The original compressed APEX goes away: the apps stage (compile.sh) installs in its place
+# the rebuilt com.android.tethering.apex (uncompressed, accepted by apexd).
+system/apex/com.android.tethering.capex
+# AOT compilation of the original service-connectivity.jar, which no longer applies.
+system/framework/oat/arm64/apex@com.android.tethering@javalib@service-connectivity.jar@classes.odex
+system/framework/oat/arm64/apex@com.android.tethering@javalib@service-connectivity.jar@classes.odex.fsv_meta
+system/framework/oat/arm64/apex@com.android.tethering@javalib@service-connectivity.jar@classes.vdex
+system/framework/oat/arm64/apex@com.android.tethering@javalib@service-connectivity.jar@classes.vdex.fsv_meta
+system/framework/oat/arm64/apex@com.android.tethering@javalib@service-connectivity.jar@classes.art
+system/framework/oat/arm64/apex@com.android.tethering@javalib@service-connectivity.jar@classes.art.fsv_meta

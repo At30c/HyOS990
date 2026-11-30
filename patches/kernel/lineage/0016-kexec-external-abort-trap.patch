@@ -1,0 +1,60 @@
+From: HyOS990 <hyos990@hyos990>
+Date: Sat, 28 Nov 2026 04:00:00 -0300
+Subject: [PATCH 16/16] kexec: park the CPU with the fault in its registers on an external abort
+
+ShitBootloader diagnosis (28/11/2026). The register dumps of the earlier tests show that kexec does
+reach the new kernel (the purgatory and the head.S/setup_arch checkpoints stop at their own loops,
+because the PSCI SYSTEM_RESET through hvc returns instead of resetting). The new kernel then takes
+a synchronous external abort (ESR 0x96000010) with current = init_task and die() spins on die_lock
+until the watchdog. With diagnostic stage 240 (x1 = "HYOS" + 0xf0 at entry, patch 0009), a
+kernel-mode external abort parks the CPU in wfe with FAR, ESR, ELR, LR and SP in x0-x4 and the
+physical page of FAR (PAR_EL1) in x6, which the Samsung reset summary prints after the watchdog.
+Without that stage nothing changes.
+
+--- a/arch/arm64/mm/fault.c
++++ b/arch/arm64/mm/fault.c
+@@ -833,12 +833,44 @@
+ 	return ghes_notify_sea();
+ }
+ 
++/*
++ * HyOS990 kexec diagnosis (ShitBootloader, 28/11/2026). The kernel started by kexec takes a
++ * synchronous external abort early in boot (current = init_task, ESR 0x96000010) and die() then
++ * spins on die_lock until the watchdog, so the fault never reaches a log that survives. With stage
++ * 240 in x1 at entry (patch 0009, hyos_kexec_diag), a kernel-mode external abort parks the CPU with
++ * the fault in its registers instead, which the Samsung reset summary shows after the watchdog:
++ * x0 = FAR, x1 = ESR, x2 = ELR (faulting PC), x3 = LR, x4 = SP, x5 = "HYOSABRT",
++ * x6 = PAR_EL1 of FAR (AT S1E1R: the physical page of the faulting address).
++ */
++extern u64 hyos_kexec_diag;
++
++static void __noreturn hyos_kexec_abort_trap(unsigned long addr, unsigned int esr,
++					     struct pt_regs *regs)
++{
++	register unsigned long x0 asm("x0") = addr;
++	register unsigned long x1 asm("x1") = esr;
++	register unsigned long x2 asm("x2") = regs->pc;
++	register unsigned long x3 asm("x3") = regs->regs[30];
++	register unsigned long x4 asm("x4") = regs->sp;
++	register unsigned long x5 asm("x5") = 0x48594f5341425254UL; /* "HYOSABRT" */
++	register unsigned long x6 asm("x6");
++
++	asm volatile("at s1e1r, %1\n\tisb\n\tmrs %0, par_el1" : "=r"(x6) : "r"(addr));
++
++	for (;;)
++		asm volatile("wfe" : : "r"(x0), "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x6));
++}
++
+ asmlinkage void __exception do_mem_abort(unsigned long addr, unsigned int esr,
+ 					 struct pt_regs *regs)
+ {
+ 	const struct fault_info *inf = esr_to_fault_info(esr);
+ 	struct siginfo info;
+ 
++	if (unlikely(hyos_kexec_diag == 0x48594f53000000f0ULL) && inf->fn == do_sea &&
++	    !user_mode(regs))
++		hyos_kexec_abort_trap(addr, esr, regs);
++
+ 	if (!inf->fn(addr, esr, regs))
+ 		return;
+ 

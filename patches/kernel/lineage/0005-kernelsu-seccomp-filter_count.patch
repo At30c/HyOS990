@@ -1,0 +1,30 @@
+From afaa1e81470c8773adfb131c639a99eed8250ba0 Mon Sep 17 00:00:00 2001
+From: HyOS990 <hyos990@hyos990>
+Date: Wed, 25 Nov 2026 07:04:21 -0300
+Subject: [PATCH 05/10] kernelsu: seccomp filter_count
+
+Part of CIP 0002 the LineageOS tree lacks; it already has selinux_inode() and selinux_cred().
+---
+ include/linux/seccomp.h | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/include/linux/seccomp.h b/include/linux/seccomp.h
+index e5320f6c8..e77f7b4f3 100644
+--- a/include/linux/seccomp.h
++++ b/include/linux/seccomp.h
+@@ -11,6 +11,7 @@
+ #ifdef CONFIG_SECCOMP
+ 
+ #include <linux/thread_info.h>
++#include <linux/atomic.h>
+ #include <asm/seccomp.h>
+ 
+ struct seccomp_filter;
+@@ -27,6 +28,7 @@ struct seccomp_filter;
+  */
+ struct seccomp {
+ 	int mode;
++	atomic_t filter_count;
+ 	struct seccomp_filter *filter;
+ };
+ 

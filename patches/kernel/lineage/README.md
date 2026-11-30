@@ -1,0 +1,44 @@
+# HyOS990 series for the LineageOS kernel
+
+Own and imported patches applied in order by `scripts/lineage_kernel.sh` (`git apply`) on top of
+`android_kernel_samsung_universal9830` `97369af7bbd6`. Built with `exynos9830_defconfig`,
+`<device>.config` and the `hyos990.config` fragment of `0010`. GPL-2.0 like the files they change;
+KernelSU-Next keeps its own license (GPL-2.0, `drivers/kernelsu/LICENSE`).
+
+| Patch | Content | Origin |
+|---|---|---|
+| `0001` | A/B slot selection from misc, `/hyos990.ab` marker, slot suffix in the Samsung `/proc/cmdline` copy | ExtremeKRNL `0017`, `0020`, `0021` |
+| `0002` | Xiaomi `hypsys_netlink` (HyperOS) | original HyOS990 series `0007`, `0008`; `drivers/Kconfig` entry adapted |
+| `0003` | Xiaomi `thermal_message` with the Samsung `battery`/`ac` zones | CIP series `0010` |
+| `0004` | KernelSU-Next legacy `e5f5ec998de8` (head of the `legacy` branch, 09/11/2026, 33 commits after `v3.4.0-legacy`) in `drivers/kernelsu` | CIP series `0001` |
+| `0005` | `filter_count` in `struct seccomp` (the part of CIP `0002` this tree lacks; it already has `selinux_inode()`/`selinux_cred()`) | CIP series `0002` |
+| `0006` | KernelSU manual hooks (exec, open, read_write, stat, input, reboot, SELinux avc) | original HyOS990 series `0013`; `drivers/Kconfig` entry adapted |
+| `0007` | KernelSU: append the init rc on a short read at EOF (Android 17 init) | `patches/kernel/extremekrnl/kernelsu/0001` |
+| `0008` | CACHE log collector, boot timer (300 s), failures to fastboot, reboot redirection; **no copy on DATA** (it caused kernel panics on reboot/shutdown) | ExtremeKRNL `0001`, `0003`, `0004`, `0006`–`0011`, `0013`, `0014` |
+| `0009` | `CONFIG_KEXEC` and the ShitBootloader kexec diagnostics (checkpoints, INFORM3 and DRAM initcall trace) | ExtremeKRNL `0015`, `0016`, `0018`, `0019`, `0022` |
+| `0010` | `arch/arm64/configs/hyos990.config`: `KSU`, `KSU_MANUAL_HOOK` (no kprobes), `KSU_ALLOWLIST_WORKAROUND`, `MI_HYPSYS_NETLINK` | own |
+| `0011` | Failures, critical services and the boot timer go to recovery again (bootloader/fastboot requests converted), replacing the fastboot destination of `0008` (user decision, 26/11/2026) | ExtremeKRNL `0023` |
+| `0012` | `drivers/misc/hyperos_perf`: HyperOS perf hints (forwarded by the vendor perf HAL through `/dev/hyperos_perf`) as timed PM QoS floors (A76/M5, Mali, MIF) and EMS boosts per behaviour class; tunables, enable switch and per-hint counters in `/sys/kernel/hyperos_perf` (`CONFIG_HYOS_PERF`, `docs/hyperos-perf/`) | own |
+| `0013` | `drivers/xiaomi/millet`: Xiaomi Millet frozen framework for the HyperOS GreezeManager (netlink 29, binder/signal/TCP events of frozen apps, cgroup v2 freezer aware; `<linux/millet_hooks.h>` keeps the hooks apart from the Samsung `freecess.h` names), `docs/millet-exynos.md` | Xiaomi sm8250 sources (GPL-2.0, guchao1@xiaomi.com), adapted
+| `0014` | `hyperos_perf`: thermal scenes from `thermal_message/sconfig` (per-scene PM QoS caps, scene counters) and the uniperf hints `0x11A0`/`0x11C0` | own |
+| `0015` | kexec progress of the old kernel and the last contended spinlock (address, owner value, callers) in the ramoops tail, printed on the next boot; the DRAM trace of `0009` rewritten without `ioremap()` (arm64 refuses RAM, so it never wrote) | own |
+| `0016` | kexec diagnosis: with ShitBootloader stage 240, a kernel-mode external abort parks the CPU with FAR/ESR/ELR/LR/SP in x0-x4 and the physical page of FAR in x6 (read from the Samsung reset summary) instead of die() spinning on die_lock | own |
+| `0017` | pmucal: skip the `lpm_init` PMU defaults on a ShitBootloader kexec boot (`sbl.kexec=1`): after a Samsung kernel, its CMU HCHGEN read (offset 0x840) is a synchronous external abort | own |
+| `0018` | kexec: power on every Exynos power domain switched off by runtime PM, parents first, before starting the next kernel (weak `hyos_kexec_prepare_hardware()` in `kernel_kexec()`, overridden by `exynos-pd.c`); the next kernel reads each domain CMU early (CMU_DSP abort seen with `0016`) | own |
+| `0019` | CACHE log collector: `boot_id` and `boot=waiting\|confirmed\|timeout` in each slot, plus a copy when Android confirms the boot, so the ShitBootloader judges the previous boot from CACHE instead of `/proc/last_kmsg` | own |
+
+Not needed with this kernel (already present): `epoll_pwait2`, capabilities 38–40, `close_range`,
+`pidfd`, `cgroup.kill`, `path_umount`, the `gpu_mem_total` tracepoint (`CONFIG_TRACE_GPU_MEM=y`),
+and the `sec_ts` AOT/FOD commands (`aot_enable`, `fod_enable`, `aod_enable` in `sec_ts_univ`).
+Left out on purpose: the ExtremeROM brightness x100 workaround (with the LineageOS vendor the
+brightness goes through the HWC3) and the ExtremeKRNL build orchestration patches.
+
+## Git branch (29/11/2026)
+
+The same tree is published as the `lineage` branch of `At30c/HyOS990-kernel` (public since 29/11/2026,
+with LineageOS credited in `HYOS990.md` and the repository description; the default branch,
+replacing `cip-merge`): a base commit with the LineageOS tree at `97369af7bbd6` (no
+history, the local source is shallow), one commit per patch above (patches `0013`/`0014` with the
+author `At30c <At30c@users.noreply.github.com>`, since `git am` needs an e-mail) and `HYOS990.md`
+(build and credits). Checked identical to the tree `scripts/lineage_kernel.sh` builds. Built
+locally in `out/kernel/hyos990-kernel-repo`. Update it when the series changes.

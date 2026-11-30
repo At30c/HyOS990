@@ -1,0 +1,8 @@
+# The Samsung vendor base sets ro.frp.pst=/dev/block/persistent, which keeps
+# PersistentDataBlockService active and Factory Reset Protection (FRP)
+# pointing to the persistent partition (sda18). An old credential stored there
+# made Google login fail ("FRP still locked"/"Unknown error" in GLSUser).
+# Without ro.frp.pst, system_server does not start the service and FRP stops blocking.
+# The user's own device, unlocked bootloader; the partition is also zeroed in
+# TWRP to clear the current credential. Disabling (ENABLED=false) restores FRP.
+ro.frp.pst=

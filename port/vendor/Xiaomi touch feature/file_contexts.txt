@@ -1,0 +1,1 @@
+/vendor/bin/hw/vendor\.xiaomi\.hw\.touchfeature-service\.hyos990 u:object_r:hyos_touchfeature_exec:s0

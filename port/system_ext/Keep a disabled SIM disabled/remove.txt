@@ -1,0 +1,2 @@
+# miui-telephony-common.jar is replaced by the apps stage; its fs-verity metadata belongs to the original jar.
+framework/miui-telephony-common.jar.fsv_meta

@@ -1,0 +1,1 @@
+persist.vendor.exynos990.camera_mpp=1

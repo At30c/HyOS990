@@ -1,0 +1,6 @@
+@system/build.prop
+-qcom.hw.aac.encoder
+-vendor.mm.enable.qcom_parser
+-ro.vendor.qti.va_aosp.support
+-persist.vendor.cne.feature
+-ro.vendor.use_data_netmgrd

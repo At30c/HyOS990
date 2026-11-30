@@ -1,0 +1,4 @@
+# libmillet_comm.so opens NETLINK <ro.millet.netlink>; nezha uses 31, which on this kernel already
+# belongs to the Exynos HDCP DisplayPort driver and the Broadcom Wi-Fi driver. The millet port
+# (patches/kernel/lineage/0013) listens on 29, the original NETLINK_MILLET of Xiaomi.
+ro.millet.netlink=29

@@ -1,0 +1,82 @@
+From: HyOS990 <hyos990@hyos990>
+Subject: [PATCH] HyOS990: mixed delta payloads and the delta minor version
+
+Targets without a source image become full partition updates (no old_partition_info); the
+manifest uses minor_version 4 for delta payloads (0 means a full payload to update_engine).
+Apache-2.0, like payload_packer (rhythmcache).
+---
+diff --git a/src/main.rs b/src/main.rs
+index 17f7063..cefe67f 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -799,10 +799,13 @@ fn find_image_files(
+     Ok(image_infos)
+ }
+ 
++/// HyOS990: targets without a source image become full partition updates (no old_partition_info,
++/// so update_engine does not verify a source for them), e.g. a partition the device modifies.
+ fn match_delta_pairs(
+     source_images: Vec<ImageInfo>,
+     target_images: Vec<ImageInfo>,
+-) -> Result<Vec<DeltaImagePair>> {
++) -> Result<(Vec<DeltaImagePair>, Vec<ImageInfo>)> {
++    let mut full_targets = Vec::new();
+     let mut pairs = Vec::new();
+     let source_map: AHashMap<String, ImageInfo> = source_images
+         .into_iter()
+@@ -816,14 +819,12 @@ fn match_delta_pairs(
+                 target,
+             });
+         } else {
+-            return Err(anyhow!(
+-                "No matching source image found for target partition: {}",
+-                target.name
+-            ));
++            println!("No source image for {}: full partition update", target.name);
++            full_targets.push(target);
+         }
+     }
+ 
+-    Ok(pairs)
++    Ok((pairs, full_targets))
+ }
+ 
+ fn create_payload_properties(
+@@ -1101,8 +1102,8 @@ fn pack_payload(args: &Args) -> Result<()> {
+         }
+ 
+         main_pb.set_message("Matching source and target partitions...");
+-        let delta_pairs = match_delta_pairs(source_images, target_images)?;
+-        println!("Matched {} partition pairs\n", delta_pairs.len());
++        let (delta_pairs, full_targets) = match_delta_pairs(source_images, target_images)?;
++        println!("Matched {} partition pairs, {} full\n", delta_pairs.len(), full_targets.len());
+ 
+         main_pb.set_message("Creating delta operations...");
+ 
+@@ -1116,6 +1117,15 @@ fn pack_payload(args: &Args) -> Result<()> {
+             all_temp_files.extend(temp_paths);
+             total_compressed_size += compressed_size;
+         }
++        let full_results: Vec<_> = full_targets
++            .par_iter()
++            .map(|image_info| create_full_partition_update(image_info, args, &temp_manager, &multi_progress))
++            .collect::<Result<Vec<_>>>()?;
++        for (update, temp_paths, compressed_size) in full_results {
++            partition_updates.push(update);
++            all_temp_files.extend(temp_paths);
++            total_compressed_size += compressed_size;
++        }
+     } else {
+         main_pb.set_message("Creating full operations...");
+ 
+@@ -1165,7 +1175,9 @@ fn pack_payload(args: &Args) -> Result<()> {
+         block_size: Some(args.block_size),
+         signatures_offset: None,
+         signatures_size: None,
+-        minor_version: Some(0),
++        // HyOS990: 0 marks a full payload; SOURCE_COPY/SOURCE_BSDIFF need a delta minor version (4:
++        // brotli bsdiff, kBrotliBsdiffMinorPayloadVersion).
++        minor_version: Some(if args.delta { 4 } else { 0 }),
+         partitions: partition_updates,
+         max_timestamp: args.max_timestamp,
+         dynamic_partition_metadata,

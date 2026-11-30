@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# HyOS990: extracts the vendor of the official LineageOS 24.0 y2s nightly (pinned in the catalog)
+# as the LineageOS vendor base (docs/lineage-base.md, phase 2), in the same layout as the Samsung
+# and HyperOS extractions, so scripts/port.sh and scripts/images.sh read it as the "lineage"
+# source: fs/vendor, config/{fs_config,file_context}-vendor, config/avb/vendor.toml and
+# partitions/filesystems.txt. The partition image is deleted afterwards (project rule).
+# By At30c, GPL-3.0-or-later. The LineageOS build keeps its own licenses; the vendor blobs are
+# Samsung's (G780FXXSNFYH1), redistributed by LineageOS.
+#
+# Usage: bash scripts/lineage_vendor.sh [--input ZIP] [--reextract]
+# Output: out/extract/lineage/y2s/<HYOS_LINEAGE_VENDOR_VERSION>/. Both targets (y2s and y2slte)
+# use this y2s vendor, as they already share the SM-G986B base.
+set -Eeuo pipefail
+root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
+source "$root/scripts/dependencies.sh"
+fail() { echo "Error: $*" >&2; exit 1; }
+info() { echo "$*" >&2; }
+input='' reextract=false
+while (( $# )); do
+    case $1 in
+        --input) input=${2:?}; shift 2 ;;
+        --reextract) reextract=true; shift ;;
+        -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) fail "unknown option: $1" ;;
+    esac
+done
+hyos_check_dependencies extract-lineage extract
+
+downloads="$HYOS_OUT_DIR/downloads/lineage/y2s"
+base="$HYOS_OUT_DIR/extract/lineage/y2s"
+dest="$base/$HYOS_LINEAGE_VENDOR_VERSION"
+mkdir -p -- "$downloads" "$base"
+exec 9> "$base/.lineage-vendor.lock"
+flock 9
+
+# odm partition from vendor/odm: LineageOS builds odm inside the vendor, but HyperOS keeps its
+# ODM identification props in a real odm partition (user decision, 26/11/2026). Same layout as
+# an extracted odm: fs/odm, config/{fs_config,file_context}-odm; AVB template configs/avb/odm.toml (LineageOS has no odm.img;
+# taken from the factory SM-G986B odm on 29/11/2026, since the Samsung firmware is no longer used).
+lineage_odm() { # lineage_odm DIRECTORY
+    local d=$1 model="$root/configs/avb/odm.toml"
+    [[ ! -f $d/.stamps/odm.done ]] || return 0
+    [[ -f $d/fs/vendor/odm/etc/build.prop ]] || fail 'vendor/odm/etc/build.prop missing in the LineageOS vendor.'
+    [[ -f $model ]] || fail "odm AVB template missing: $model"
+    rm -rf -- "$d/fs/odm"
+    cp -a -- "$d/fs/vendor/odm" "$d/fs/odm"
+    { printf ' 0 0 755 capabilities=0x0\n'
+      awk '$1 ~ /^vendor\/odm\// { sub(/^vendor\//, "", $1); print }' "$d/config/fs_config-vendor"; } > "$d/config/fs_config-odm"
+    { printf '/odm u:object_r:vendor_file:s0\n'
+      awk '$1 ~ /^\/vendor\/odm\// { sub(/^\/vendor/, "", $1); print }' "$d/config/file_context-vendor"; } > "$d/config/file_context-odm"
+    [[ $(wc -l < "$d/config/fs_config-odm") -gt 5 ]] || fail 'odm fs_config not generated.'
+    cp -- "$model" "$d/config/avb/odm.toml"
+    mkdir -p -- "$d/.stamps"; : > "$d/.stamps/odm.done"
+}
+# Official boot.img (ramdisk and header base of the LineageOS packages), dtbo.img and vbmeta.img.
+lineage_stock() { # lineage_stock ZIP DIRECTORY
+    local f
+    mkdir -p -- "$2/stock"
+    for f in boot.img dtbo.img vbmeta.img; do
+        [[ ! -f $2/stock/$f ]] || continue
+        unzip -p "$1" "$f" > "$2/stock/$f.part"
+        mv -- "$2/stock/$f.part" "$2/stock/$f"
+    done
+}
+if [[ -f $dest/.stamps/extract.done && $reextract == false ]]; then
+    if [[ ! -f $dest/stock/boot.img ]]; then
+        zip=${input:-"$downloads/$HYOS_LINEAGE_VENDOR_VERSION.zip"}
+        sha256sum --check --status <<< "$HYOS_LINEAGE_VENDOR_SHA256  $zip" || fail "$zip does not match HYOS_LINEAGE_VENDOR_SHA256."
+        lineage_stock "$zip" "$dest"
+    fi
+    lineage_odm "$dest"
+    info "LineageOS vendor already extracted: $dest"
+    exit 0
+fi
+
+# 1. Pinned ZIP (local copy first; the nightly URL expires).
+zip=${input:-"$downloads/$HYOS_LINEAGE_VENDOR_VERSION.zip"}
+if [[ ! -f $zip ]]; then
+    [[ -z $input ]] || fail "$input not found."
+    info "Downloading $HYOS_LINEAGE_VENDOR_VERSION.zip"
+    curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 \
+        --output "$zip.part" "$HYOS_LINEAGE_VENDOR_URL" || fail 'download failed (the nightly may have left the mirror).'
+    mv -- "$zip.part" "$zip"
+fi
+sha256sum --check --status <<< "$HYOS_LINEAGE_VENDOR_SHA256  $zip" || fail "$zip does not match HYOS_LINEAGE_VENDOR_SHA256."
+
+# 2. vendor.new.dat.br + vendor.transfer.list -> vendor.img (same decoder as
+#    scripts/bluetooth_sources.sh: transfer list v4, "new" commands only).
+rm -rf -- "$dest"
+temporary=$(mktemp -d "$base/.vendor.XXXXXX")
+trap 'rm -rf -- "$temporary"' EXIT
+mkdir -p -- "$temporary/partitions"
+info 'Decoding vendor.new.dat.br'
+unzip -p "$zip" vendor.transfer.list > "$temporary/vendor.list"
+unzip -p "$zip" vendor.new.dat.br | brotli -d -c | perl -e '
+    use strict;
+    use warnings;
+    open my $list, "<", $ARGV[0] or die $!;
+    my $version = <$list>;
+    die "Unexpected transfer format\n" unless $version eq "4\n";
+    scalar <$list> for 1..3;
+    binmode STDIN;
+    open my $image, ">:raw", $ARGV[1] or die $!;
+    while (<$list>) {
+        chomp;
+        my ($command, $ranges) = split / /;
+        next if $command eq "zero" || $command eq "erase";
+        die "Unexpected transfer command: $command\n" unless $command eq "new";
+        my ($count, @blocks) = split /,/, $ranges;
+        die "Invalid block ranges\n" unless $count == @blocks && $count % 2 == 0;
+        while (@blocks) {
+            my ($start, $end) = splice @blocks, 0, 2;
+            seek $image, $start * 4096, 0 or die $!;
+            for ($start .. $end - 1) {
+                read(STDIN, my $block, 4096) == 4096 or die "Incomplete block\n";
+                print {$image} $block or die $!;
+            }
+        }
+    }
+    read(STDIN, my $extra, 1) == 0 or die "Trailing data\n";
+    close $image or die $!;
+' "$temporary/vendor.list" "$temporary/partitions/vendor.img"
+rm -f -- "$temporary/vendor.list"
+img="$temporary/partitions/vendor.img"
+[[ $(tail -c 64 -- "$img" | head -c 4) == AVBf ]] || fail 'vendor.img has no AVB footer.'
+printf 'vendor.img\terofs\t%s\n' "$(stat -c %s -- "$img")" > "$temporary/partitions/filesystems.txt"
+
+# 3. AVB template, contents and fs_config/file_context (scripts/unpack_partitions.sh).
+mkdir -p -- "$temporary/config/avb"
+avbroot avb unpack -q -i "$img" --output-info "$temporary/config/avb/vendor.toml" --no-output-raw \
+    --log-level warn || fail 'unreadable AVB metadata in vendor.img.'
+bash "$root/scripts/unpack_partitions.sh" "$temporary"
+[[ -f $temporary/fs/vendor/build.prop && -s $temporary/config/fs_config-vendor && -s $temporary/config/file_context-vendor ]] || \
+    fail 'unpacking the LineageOS vendor did not produce fs/vendor and its config.'
+lineage_stock "$zip" "$temporary"
+lineage_odm "$temporary"
+rm -f -- "$img"
+cat > "$temporary/ORIGIN.txt" <<EOF
+LineageOS vendor base for HyOS990 (scripts/lineage_vendor.sh)
+Package: $HYOS_LINEAGE_VENDOR_VERSION.zip
+SHA-256: $HYOS_LINEAGE_VENDOR_SHA256
+URL: $HYOS_LINEAGE_VENDOR_URL
+Fingerprint: $(sed -n 's/^ro.vendor.build.fingerprint=//p' "$temporary/fs/vendor/build.prop")
+EOF
+mkdir -p -- "$temporary/.stamps"
+: > "$temporary/.stamps/extract.done"
+trap - EXIT
+mv -- "$temporary" "$dest"
+info "LineageOS vendor extracted to $dest"

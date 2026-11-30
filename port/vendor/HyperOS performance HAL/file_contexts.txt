@@ -1,0 +1,1 @@
+/vendor/bin/hw/vendor\.hyos990\.perf-service u:object_r:hyos_perf_exec:s0

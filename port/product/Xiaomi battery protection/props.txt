@@ -1,0 +1,5 @@
+# SecurityCenter shows the battery protection (ChargeProtectionUtils.k(): bit 0x10) only when
+# the device declares it; navigation protection (bit 0x2) is left off. The HyperOS system_ext
+# labels this property exported_system_prop, so it cannot come from the vendor build.prop
+# (vendor_init was denied { set } on the boot of 27/11/2026); init sets it from product.
+persist.vendor.smartchg=16

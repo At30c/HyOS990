@@ -1,0 +1,2 @@
+vendor/bin/hyos_esim 0 2000 755 capabilities=0x0
+vendor/etc/init/hyos990-esim.rc 0 0 644 capabilities=0x0

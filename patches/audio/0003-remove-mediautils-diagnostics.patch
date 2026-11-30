@@ -1,0 +1,32 @@
+From: HyOS990 <hyos990@localhost>
+Subject: [PATCH] audio: remove memory diagnostics that depend on libmediautils
+
+Base: Device.cpp AOSP/LineageOS, Apache-2.0, commit recorded in the catalog.
+The libmediautils from the Samsung extraction requires
+RefBase::incStrongRequireStrong, missing from the VNDK30 libutils used by the
+vendor; the HyperOS version also requires libbinder_ndk. The port publishes only
+the HIDL 6.0 HAL and does not need this diagnostic. Keeps
+GetUnreachableMemoryString from libmemunreachable.
+
+--- a/Device.cpp
++++ b/Device.cpp
+@@ -31,7 +31,6 @@
+ 
+ #include <android/log.h>
+ #include <hidl/HidlTransportSupport.h>
+-#include <mediautils/MemoryLeakTrackUtil.h>
+ #include <memunreachable/memunreachable.h>
+ 
+ #include <HidlUtils.h>
+@@ -514,9 +513,9 @@
+         }
+ 
+         if (dumpMem) {
+             dprintf(fd0, "\nDumping memory:\n");
+-            std::string s = dumpMemoryAddresses(100 /* limit */);
+-            write(fd0, s.c_str(), s.size());
++            const char unavailable[] = "unavailable in this port\n";
++            write(fd0, unavailable, sizeof(unavailable) - 1);
+         }
+         if (unreachableMemory) {
+             dprintf(fd0, "\nDumping unreachable memory:\n");

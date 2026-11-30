@@ -1,0 +1,24 @@
+HyOS990: libfstab (Android 15) against the libbase of VNDK v30
+
+The Android 15 libfstab calls android::base::Trim with a std::string_view; the libbase headers
+matching the VNDK v30 libbase.so only take a std::string. Convert explicitly; same behavior.
+HyOS990 change (At30c), Apache-2.0 like the file it changes.
+
+--- a/system/core/fs_mgr/libfstab/boot_config.cpp	2026-11-24 18:17:44.399771107 -0300
++++ b/system/core/fs_mgr/libfstab/boot_config.cpp	2026-11-24 18:17:44.402941496 -0300
+@@ -53,13 +53,13 @@
+                                 const std::function<void(std::string, std::string)>& fn) {
+     for (std::string_view line : android::base::Split(bootconfig, "\n")) {
+         const auto equal_pos = line.find('=');
+-        std::string key = android::base::Trim(line.substr(0, equal_pos));
++        std::string key = android::base::Trim(std::string(line.substr(0, equal_pos)));
+         if (key.empty()) {
+             continue;
+         }
+         std::string value;
+         if (equal_pos != line.npos) {
+-            value = android::base::Trim(line.substr(equal_pos + 1));
++            value = android::base::Trim(std::string(line.substr(equal_pos + 1)));
+             // If the value is a comma-delimited list, the kernel would insert a space between the
+             // list elements when read from /proc/bootconfig.
+             // BoardConfig.mk:

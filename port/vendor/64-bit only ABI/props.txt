@@ -1,0 +1,10 @@
+# Apps and zygote 64-bit only; does not remove ELF32 support from the vendor services.
+@build.prop
+ro.vendor.product.cpu.abilist=arm64-v8a
+ro.vendor.product.cpu.abilist32=
+ro.vendor.product.cpu.abilist64=arm64-v8a
+ro.zygote=zygote64
+dalvik.vm.dex2oat64.enabled=true
+# The Samsung base also selected zygote64_32 in this file.
+@default.prop
+ro.zygote=zygote64

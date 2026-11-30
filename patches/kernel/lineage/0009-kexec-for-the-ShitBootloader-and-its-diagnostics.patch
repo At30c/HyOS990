@@ -1,0 +1,259 @@
+From 15fad62a601742039e3837623764f1632c3e409f Mon Sep 17 00:00:00 2001
+From: HyOS990 <hyos990@hyos990>
+Date: Wed, 25 Nov 2026 07:04:23 -0300
+Subject: [PATCH 09/10] kexec for the ShitBootloader and its diagnostics
+
+ExtremeKRNL 0015, 0016, 0018, 0019 and 0022.
+---
+ arch/arm64/configs/exynos9830_defconfig |  2 +-
+ arch/arm64/kernel/head.S                | 30 ++++++++
+ arch/arm64/kernel/setup.c               | 17 +++++
+ init/main.c                             | 96 +++++++++++++++++++++++++
+ 4 files changed, 144 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/configs/exynos9830_defconfig b/arch/arm64/configs/exynos9830_defconfig
+index 4c8f9556e..4891a4d21 100644
+--- a/arch/arm64/configs/exynos9830_defconfig
++++ b/arch/arm64/configs/exynos9830_defconfig
+@@ -472,7 +472,7 @@ CONFIG_CC_HAVE_SHADOW_CALL_STACK=y
+ CONFIG_SECCOMP=y
+ # CONFIG_PARAVIRT is not set
+ # CONFIG_PARAVIRT_TIME_ACCOUNTING is not set
+-# CONFIG_KEXEC is not set
++CONFIG_KEXEC=y
+ # CONFIG_CRASH_DUMP is not set
+ # CONFIG_XEN is not set
+ CONFIG_FORCE_MAX_ZONEORDER=11
+diff --git a/arch/arm64/kernel/head.S b/arch/arm64/kernel/head.S
+index c2334f395..9003899c1 100644
+--- a/arch/arm64/kernel/head.S
++++ b/arch/arm64/kernel/head.S
+@@ -104,6 +104,25 @@ pe_header:
+ 
+ 	__INIT
+ 
++/*
++ * HyOS990 kexec diagnosis: when the ShitBootloader purgatory enters with x1 = 0x48594f53000000NN
++ * ("HYOS" + stage), stage NN asks the firmware for a software reset through PSCI SYSTEM_RESET
++ * (hvc, the PSCI method of the device tree). The reset reason recorded by S-Boot then shows how far
++ * the new kernel got. Any other x1 (normal boots: 0) leaves the boot unchanged.
++ */
++	.macro	hyos_kexec_checkpoint, reg, stage, tmp
++	movz	\tmp, #\stage
++	movk	\tmp, #0x4f53, lsl #32
++	movk	\tmp, #0x4859, lsl #48
++	cmp	\reg, \tmp
++	b.ne	9999f
++	movz	w0, #0x9
++	movk	w0, #0x8400, lsl #16
++	hvc	#0
++9998:	b	9998b
++9999:
++	.endm
++
+ 	/*
+ 	 * The following callee saved general purpose registers are used on the
+ 	 * primary lowlevel boot path:
+@@ -117,7 +136,14 @@ pe_header:
+ 	 *                                        current RELR displacement
+ 	 */
+ ENTRY(stext)
++	mov	x22, x1				// HyOS990: kexec diagnosis stage
++	hyos_kexec_checkpoint x22, 1, x9
+ 	bl	preserve_boot_args
++	adr_l	x0, hyos_kexec_diag
++	str	x22, [x0]
++	dmb	sy
++	mov	x1, #8
++	bl	__inval_dcache_area
+ 	bl	el2_setup			// Drop to EL1, w0=cpu_boot_mode
+ 	adrp	x23, __PHYS_OFFSET
+ 	and	x23, x23, MIN_KIMG_ALIGN - 1	// KASLR offset, defaults to 0
+@@ -130,6 +156,8 @@ ENTRY(stext)
+ 	 * the TCR will have been set.
+ 	 */
+ 	bl	__cpu_setup			// initialise processor
++	ldr_l	x9, hyos_kexec_diag
++	hyos_kexec_checkpoint x9, 2, x10
+ 	b	__primary_switch
+ ENDPROC(stext)
+ 
+@@ -458,6 +486,8 @@ __primary_switched:
+ 	ret					// to __primary_switch()
+ 0:
+ #endif
++	ldr_l	x9, hyos_kexec_diag
++	hyos_kexec_checkpoint x9, 3, x10
+ 	add	sp, sp, #16
+ 	mov	x29, #0
+ 	mov	x30, #0
+diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
+index 9e61f63fe..122b7d6c2 100644
+--- a/arch/arm64/kernel/setup.c
++++ b/arch/arm64/kernel/setup.c
+@@ -106,6 +106,23 @@ static struct resource mem_res[] = {
+  */
+ u64 __cacheline_aligned boot_args[4];
+ 
++/*
++ * HyOS990 kexec diagnosis: x1 at kernel entry (see head.S). hyos_kexec_checkpoint(stage) asks the
++ * firmware for a software reset when the ShitBootloader purgatory asked for that stage.
++ */
++u64 __cacheline_aligned hyos_kexec_diag;
++
++void hyos_kexec_checkpoint(unsigned int stage)
++{
++	register unsigned long x0 asm("x0") = 0x84000009; /* PSCI SYSTEM_RESET */
++
++	if (hyos_kexec_diag != (0x48594f5300000000ULL | stage))
++		return;
++	asm volatile("hvc #0" : "+r"(x0) : : "x1", "x2", "x3", "memory");
++	for (;;)
++		cpu_relax();
++}
++
+ void __init smp_setup_processor_id(void)
+ {
+ 	u64 mpidr = read_cpuid_mpidr() & MPIDR_HWID_BITMASK;
+diff --git a/init/main.c b/init/main.c
+index 374490a93..9e600fe00 100644
+--- a/init/main.c
++++ b/init/main.c
+@@ -570,6 +570,10 @@ static void __init mm_init(void)
+ 	pti_init();
+ }
+ 
++#ifdef CONFIG_ARM64
++void hyos_kexec_checkpoint(unsigned int stage); /* arch/arm64/kernel/setup.c */
++#endif
++
+ asmlinkage __visible void __init start_kernel(void)
+ {
+ 	char *command_line;
+@@ -593,6 +597,9 @@ asmlinkage __visible void __init start_kernel(void)
+ 	page_address_init();
+ 	pr_notice("%s", linux_banner);
+ 	setup_arch(&command_line);
++#ifdef CONFIG_ARM64
++	hyos_kexec_checkpoint(4);
++#endif
+ 	mm_init_cpumask(&init_mm);
+ 	setup_command_line(command_line);
+ 	setup_nr_cpu_ids();
+@@ -706,6 +713,9 @@ asmlinkage __visible void __init start_kernel(void)
+ 	 * this. But we do want output early, in case something goes wrong.
+ 	 */
+ 	console_init();
++#ifdef CONFIG_ARM64
++	hyos_kexec_checkpoint(5);
++#endif
+ 	if (panic_later)
+ 		panic("Too many boot %s vars at `%s'", panic_later,
+ 		      panic_param);
+@@ -949,6 +959,88 @@ static inline void do_trace_initcall_finish(initcall_t fn, int ret)
+ }
+ #endif /* !TRACEPOINTS_ENABLED */
+ 
++/*
++ * HyOS990 kexec diagnosis, stage 128 ("HYOS" + 0x80 in x1 at entry, from the ShitBootloader
++ * purgatory): before each initcall, the low 32 bits of its address go to the PMU INFORM3 register
++ * (0x15860000 + 0x80c, alive domain). It survives the watchdog reset and S-Boot prints it
++ * ("show_reset_reason_rawdata ... inform3"), so the System.map names the initcall that hung.
++ */
++extern u64 hyos_kexec_diag;
++
++/*
++ * Also on every kernel started by the ShitBootloader kexec ("sbl.kexec=1" on its command line),
++ * without the diagnostic file. A direct boot by S-Boot never touches INFORM3. The decision is
++ * taken once, from saved_command_line, which outlives the init memory.
++ */
++static bool hyos_kexec_trace_enabled(void)
++{
++	static int enabled = -1;
++
++	if (enabled < 0)
++		enabled = hyos_kexec_diag == 0x48594f5300000080ULL ||
++			  strstr(saved_command_line, "sbl.kexec=1") != NULL;
++	return enabled;
++}
++
++/*
++ * S-Boot rewrites INFORM3 after the watchdog reset (DFD software reset), so the trace also goes
++ * to DRAM, which survives it: the last 64 bytes of the ramoops region (0xeb308000, 32 KiB: the
++ * tail of the pmsg zone, user-space data a kexec'd kernel never reaches). Written uncached before
++ * each initcall; the next normal boot prints it with the symbol name (same Image) and clears it.
++ */
++#define HYOS_KEXEC_TRACE_PHYS (0xeb308000UL + 0x8000UL - 64)
++#define HYOS_KEXEC_TRACE_MAGIC 0x31584b48 /* "HKX1" */
++
++struct hyos_kexec_trace {
++	u32 magic;
++	u32 count;
++	u64 fn;
++};
++
++static void hyos_kexec_trace_report(void)
++{
++	struct hyos_kexec_trace __iomem *trace = ioremap(HYOS_KEXEC_TRACE_PHYS, sizeof(*trace));
++
++	if (!trace)
++		return;
++	if (readl(&trace->magic) == HYOS_KEXEC_TRACE_MAGIC) {
++		u64 fn = readq(&trace->fn);
++
++		pr_emerg("HyOS990 kexec trace: previous kexec'd kernel stopped in initcall #%u %pS (0x%llx)\n",
++			 readl(&trace->count), (void *)(unsigned long)fn, fn);
++		writel(0, &trace->magic);
++	}
++	iounmap(trace);
++}
++
++static void hyos_kexec_trace_initcall(initcall_t fn)
++{
++	static void __iomem *inform3;
++	static struct hyos_kexec_trace __iomem *trace;
++	static u32 count;
++	static bool reported;
++
++	if (!hyos_kexec_trace_enabled()) {
++		if (!reported) {
++			reported = true;
++			hyos_kexec_trace_report();
++		}
++		return;
++	}
++	if (!inform3)
++		inform3 = ioremap(0x15860000 + 0x80c, 4);
++	if (inform3)
++		writel((u32)(unsigned long)fn, inform3);
++	if (!trace)
++		trace = ioremap(HYOS_KEXEC_TRACE_PHYS, sizeof(*trace));
++	if (trace) {
++		writeq((u64)(unsigned long)fn, &trace->fn);
++		writel(++count, &trace->count);
++		writel(HYOS_KEXEC_TRACE_MAGIC, &trace->magic);
++		wmb();
++	}
++}
++
+ int __init_or_module do_one_initcall(initcall_t fn)
+ {
+ 	int count = preempt_count();
+@@ -957,6 +1049,7 @@ int __init_or_module do_one_initcall(initcall_t fn)
+ 
+ 	if (initcall_blacklisted(fn))
+ 		return -EPERM;
++	hyos_kexec_trace_initcall(fn);
+ 
+ 	do_trace_initcall_start(fn);
+ #ifdef CONFIG_SEC_BOOTSTAT
+@@ -1157,6 +1250,9 @@ static int __ref kernel_init(void *unused)
+ 	int ret;
+ 
+ 	kernel_init_freeable();
++#ifdef CONFIG_ARM64
++	hyos_kexec_checkpoint(6);
++#endif
+ #ifdef CONFIG_SEC_GPIO_DVS
+ 	/************************ Caution !!! ****************************/
+ 	/* This function must be located in appropriate INIT position

@@ -1,0 +1,147 @@
+# Installing HyOS990
+
+Guide for testers. HyOS990 is an unofficial HyperOS port for the Samsung Galaxy S20+, built on the
+LineageOS 24.0 vendor. It is a beta: expect bugs, keep backups, and read the whole guide before
+starting.
+
+**Everything on the phone is erased** (bootloader unlock, Format Data). Unlocking the bootloader
+also trips Knox permanently (Samsung Pay, Secure Folder and other Knox features stop working, even
+after going back to stock).
+
+## Supported devices
+
+| Model | Codename | Status |
+|---|---|---|
+| Galaxy S20+ LTE, SM-G985F | `y2slte` | Tested |
+| Galaxy S20+ 5G, SM-G986B | `y2s` | Not tested yet; do not install without talking to the project first |
+
+Only the Exynos models. The Snapdragon models (SM-G986U, SM-G9860 and others) are not supported:
+the installer checks the model and refuses other devices.
+
+## What you need
+
+- A computer with Odin 3.14 or newer (Windows) or `odin4`/Heimdall (Linux, macOS), Samsung USB
+  drivers on Windows, `adb` (Android platform-tools) and a good USB cable.
+- From the HyOS990 release:
+  - `OrangeFox_<device>_recovery.tar` (OrangeFox recovery plus the `vbmeta.img` with verification
+    disabled, for Odin);
+  - `HyOS990_<device>_<date>.zip` (full ROM, installed from the recovery);
+  - optionally the KernelSU-Next Manager APK listed in the release notes.
+- The Samsung firmware for your model and region, in case you want to go back (see the last
+  section). Download it before you start.
+- A backup of everything on the phone: photos, chats, 2FA apps, eSIM QR codes or carrier
+  instructions.
+- Battery above 60%.
+
+## 1. Unlock the bootloader
+
+1. Settings → About phone → Software information: tap **Build number** seven times.
+2. Settings → Developer options: enable **OEM unlocking**. If the option is missing, connect to the
+   internet, check for system updates, and wait; it can take up to a week on some units.
+3. Power off. Hold **Volume up + Volume down** and connect the USB cable to the computer: the
+   warning screen of Download mode appears.
+4. **Long-press Volume up** to enter the unlock screen and confirm with **Volume up**. The phone
+   erases itself and reboots.
+5. Go through the Samsung setup quickly (no need to sign in), connect to the internet, and check
+   that **OEM unlocking** is still on and greyed out in Developer options.
+
+In Download mode the screen must now show `OEM LOCK: OFF` (sometimes `OEM LOCK: OFF (U)`). If it
+shows `KG STATE: Prenormal` or Odin fails with "Only official released binaries are allowed", stay
+on the Samsung firmware, keep it online for a while and check again.
+
+## 2. Flash the recovery (OrangeFox)
+
+1. Power off, enter Download mode again (Volume up + Volume down while connecting the cable, then a
+   short press of Volume up to continue).
+2. Odin: put `OrangeFox_<device>_recovery.tar` in the **AP** slot, **untick Auto Reboot** in
+   Options, press Start. Heimdall/odin4 users: flash `recovery.img` to `RECOVERY` and
+   `vbmeta.img` to `VBMETA`, without rebooting.
+3. When it says PASS, leave Download mode straight into the recovery: hold **Volume down + Side
+   button** until the screen goes black, then immediately switch to **Volume up + Side button**
+   (keep the cable connected) until OrangeFox appears.
+
+If the phone boots the Samsung system instead, the stock firmware replaces the custom recovery on
+its first boot: flash the recovery again and go straight into it.
+
+The `vbmeta.img` is the Samsung one with verification disabled (flags 3); without it the bootloader
+refuses the custom recovery and the HyOS990 images. The ROM ZIP writes the same vbmeta again.
+
+## 3. Install HyOS990
+
+The order matters; it is the one validated on the device.
+
+1. In OrangeFox: **Menu → Manage partitions → Data → Format Data**, type `yes`. This removes the
+   Samsung encryption, which the recovery cannot read.
+2. Reboot to the recovery (**Menu → Reboot → Recovery**), so `/data` is mounted again.
+3. Copy the ZIP from the computer. Either:
+   - `adb push HyOS990_<device>_<date>.zip /sdcard/`, or
+   - **Menu → ADB sideload** in OrangeFox and `adb sideload HyOS990_<device>_<date>.zip` (skip
+     step 4).
+4. Install the ZIP (**Files**, tap it, swipe). The installer recreates the dynamic partitions in the
+   A/B layout (slot `_a`), writes the system images, vbmeta, boot and dtbo. It takes several
+   minutes.
+5. **Format Data** again (type `yes`). HyOS990 encrypts `/data` itself on the first boot (file-based
+   plus metadata encryption) and needs it empty. This also deletes the ZIP you copied.
+6. **Reboot → System**.
+
+The first boot takes 3 to 10 minutes (encryption and app optimisation). Do not interrupt it.
+
+If the installer stops with **E1002**, the recovery is an old build that doubles the A/B partition
+suffix; use the recovery from the same release. Nothing was written in that case.
+
+## 4. After the first boot
+
+- **USB debugging** is authenticated: accept the computer's key on the phone the first time.
+- **Root**: the kernel includes KernelSU-Next. Root is only granted to apps you allow in the
+  KernelSU-Next Manager (install the APK from the release notes). If you do not want root, do not
+  install the Manager.
+- **Logs**: the kernel keeps its own boot logs in `/cache/hyos990-logs` (last boots only, kernel
+  messages, no personal data). They help with bug reports.
+- **eSIM**: Settings → SIM cards → enable eSIM, then manage the profiles there. Mobile data on the
+  eSIM is a known open issue.
+
+## 5. Updates
+
+HyOS990 updates through the system updater (Settings → About phone → version → check for updates),
+as a virtual A/B update: it downloads the whole system (about 6 GB), writes it to the other slot in
+the background and asks to reboot. The phone keeps working while it installs.
+
+- After the update reboot, the system finishes merging the update for a few minutes. In one test
+  the phone rebooted once during that merge and then finished normally; if it happens to you, let
+  it boot and report it.
+- **Do not Format Data or flash anything from the recovery while an update is pending or merging**
+  (between the update reboot and a few minutes after it): the new system would no longer boot.
+- System updates do not update the kernel. Kernel updates, when needed, come as a separate ZIP
+  for the recovery and are announced in the release notes.
+
+Installing a newer full ZIP from the recovery also works (it resets the slot to `_a`); Format Data
+is only needed when the release notes say so.
+
+## 6. Reporting bugs
+
+Report through the channel given in the release notes, with:
+
+- the HyOS990 version (Settings → About phone, or `adb shell getprop ro.hyos.version`);
+- what you did and what happened, and whether it happens again;
+- logs: `adb logcat -d > logcat.txt` right after the problem, and for reboots or boot problems the
+  folder `/cache/hyos990-logs` (copy it from OrangeFox).
+
+## 7. Going back to the Samsung firmware
+
+**Not tested yet on a device; follow at your own risk.** The Samsung firmware rewrites everything
+HyOS990 changed (`super` with its partition table, boot, dtbo, vbmeta, recovery) and the CSC file
+erases `/data`.
+
+1. Download the full firmware for your model and region (for example with samloader or Frija):
+   the package has `BL`, `AP`, `CP`, `CSC` and `HOME_CSC` files.
+2. Enter Download mode (Volume up + Volume down while connecting the cable).
+3. Odin: load `BL`, `AP`, `CP` and **`CSC`** (not `HOME_CSC`: the full CSC repartitions and wipes,
+   which is needed after HyOS990). Keep Auto Reboot enabled and press Start.
+4. The phone reboots into the Samsung system and erases itself. The first boot can take a while.
+
+If it bootloops after flashing, enter the stock recovery (Volume up + Side button with the cable
+connected) and choose **Wipe data/factory reset**.
+
+Do not lock the bootloader again unless the phone runs the unmodified Samsung firmware and has
+booted it successfully: locking with anything custom on it can leave the phone unbootable. Knox
+stays tripped either way.

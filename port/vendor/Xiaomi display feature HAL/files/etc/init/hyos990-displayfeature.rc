@@ -1,0 +1,7 @@
+# HyOS990: vendor.xiaomi.hardware.displayfeature_aidl.IDisplayFeature/default
+# (see port/vendor/Xiaomi display feature HAL).
+service vendor.hyos-displayfeature /vendor/bin/hw/vendor.xiaomi.hardware.displayfeature-service.hyos990
+    interface aidl vendor.xiaomi.hardware.displayfeature_aidl.IDisplayFeature/default
+    class hal
+    user system
+    group system graphics

@@ -1,0 +1,3 @@
+# The kernel starts the countdown before /init; this rule only confirms success.
+on property:sys.boot_completed=1
+    write /proc/hyos_boot_watchdog 1

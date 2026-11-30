@@ -1,0 +1,14 @@
+# HyOS990 adaptation of the AOSP/LineageOS service, Apache-2.0.
+--- a/service.cpp
++++ b/service.cpp
+@@ -95,5 +95,10 @@
+         {
+             "Bluetooth Audio Offload API",
+             "android.hardware.bluetooth.a2dp@1.0::IBluetoothAudioOffload"
++        },
++        {
++            "Samsung Exynos A2DP Offload API",
++            "vendor.samsung_slsi.hardware.ExynosA2DPOffload@3.0::"
++            "IExynosA2DPOffload"
+         }
+     };

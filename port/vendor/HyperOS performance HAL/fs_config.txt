@@ -1,0 +1,4 @@
+vendor/bin/hw/vendor.hyos990.perf-service 0 2000 755 capabilities=0x0
+vendor/etc/init/hyos990-perf.rc 0 0 644 capabilities=0x0
+vendor/etc/vintf/manifest/vendor.qti.hardware.perf2-hyos990.xml 0 0 644 capabilities=0x0
+vendor/etc/vintf/manifest/vendor.xiaomi.hardware.uniperf-hyos990.xml 0 0 644 capabilities=0x0

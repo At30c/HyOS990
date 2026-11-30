@@ -1,0 +1,5 @@
+# MiSound only offers Dolby with dax.support and picks the MiSoundUtils helper with
+# soundfx.type=mi, values from the nezha vendor. Without soundfx.type, it uses PiscesDiracUtils
+# and closes with ClassCastException when the active effect is "Original".
+ro.vendor.audio.dolby.dax.support=true
+ro.vendor.audio.soundfx.type=mi

@@ -1,0 +1,11 @@
+# miui-services.jar is replaced by the apps stage; its AOT files, boot image extension, profile and
+# fs-verity metadata belong to the original jar.
+framework/miui-services.jar.fsv_meta
+framework/miui-services.jar.prof
+framework/miui-services.jar.prof.fsv_meta
+framework/oat/arm64/miui-services.art
+framework/oat/arm64/miui-services.art.fsv_meta
+framework/oat/arm64/miui-services.odex
+framework/oat/arm64/miui-services.odex.fsv_meta
+framework/oat/arm64/miui-services.vdex
+framework/oat/arm64/miui-services.vdex.fsv_meta

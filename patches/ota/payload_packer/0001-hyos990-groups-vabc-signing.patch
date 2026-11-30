@@ -1,0 +1,268 @@
+diff --git a/src/main.rs b/src/main.rs
+index 6dd99b7..17f7063 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -129,6 +129,71 @@ struct Args {
+         help = "File size threshold for using memory mapping (default: 400MB)"
+     )]
+     mmap_threshold: u64,
++
++    // HyOS990 additions (patches/ota/payload_packer): dynamic partition group of the device,
++    // VABC optional, partial update optional and payload signing for update_engine.
++    #[arg(long = "group-name", default_value = "default", help = "Dynamic partition group name (without slot suffix)")]
++    group_name: String,
++
++    #[arg(long = "group-size", help = "Dynamic partition group maximum size in bytes")]
++    group_size: Option<u64>,
++
++    #[arg(long = "max-timestamp", help = "Build timestamp of the target (ro.build.date.utc); update_engine refuses a payload older than the running build unless downgrades are allowed")]
++    max_timestamp: Option<i64>,
++
++    #[arg(long = "security-patch-level", help = "Security patch level of the target (YYYY-MM-DD); an older one than the running build is an SPL downgrade")]
++    security_patch_level: Option<String>,
++
++    #[arg(long = "no-vabc", help = "Do not enable Virtual A/B compression (legacy dm-snapshot)")]
++    no_vabc: bool,
++
++    #[arg(long = "vabc-compression", default_value = "lz4", help = "VABC COW compression (lz4, gz, brotli, zstd, none)")]
++    vabc_compression: String,
++
++    #[arg(long = "partial-update", help = "Mark the payload as a partial update")]
++    partial_update: bool,
++
++    #[arg(long = "signing-key", help = "RSA private key (PEM or PKCS#8 .pk8) to sign metadata and payload with openssl")]
++    signing_key: Option<PathBuf>,
++}
++
++/// HyOS990: RSA PKCS#1 v1.5 signature of a SHA-256 digest, as update_engine verifies it
++/// (same openssl call as AOSP brillo_update_payload).
++fn sign_digest(key: &Path, digest: &[u8]) -> Result<Vec<u8>> {
++    use std::process::{Command, Stdio};
++    let der = key.extension().map(|e| e == "pk8" || e == "der").unwrap_or(false);
++    let mut child = Command::new("openssl")
++        .args(["pkeyutl", "-sign", "-pkeyopt", "digest:sha256", "-keyform", if der { "DER" } else { "PEM" }, "-inkey"])
++        .arg(key)
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .spawn()
++        .context("Failed to run openssl")?;
++    child.stdin.take().unwrap().write_all(digest)?;
++    let out = child.wait_with_output()?;
++    if !out.status.success() || out.stdout.is_empty() {
++        return Err(anyhow!("openssl failed to sign the digest"));
++    }
++    Ok(out.stdout)
++}
++
++/// HyOS990: with VABC, libsnapshot sizes each COW device from estimate_cow_size ("Update manifest
++/// does not include a COW size" otherwise). Upper bound without compression: every block stored
++/// raw, plus 1/32 for the COW operation records and 32 MiB of headroom.
++fn estimate_cow(size: u64, args: &Args) -> Option<u64> {
++    if args.no_vabc { None } else { Some(size + size / 32 + (32 << 20)) }
++}
++
++fn signature_blob(sig: Vec<u8>) -> Vec<u8> {
++    let len = sig.len() as u32;
++    Signatures {
++        signatures: vec![signatures::Signature {
++            version: None,
++            data: Some(sig),
++            unpadded_signature_size: Some(len),
++        }],
++    }
++    .encode_to_vec()
+ }
+ 
+ #[derive(Clone)]
+@@ -264,7 +329,11 @@ fn compress_data(data: &[u8], compression_method: &str, level: i32) -> Result<Ve
+                 let mut buf = buffer.borrow_mut();
+                 buf.clear();
+ 
+-                let mut encoder = XzEncoder::new(&mut *buf, level);
++                // HyOS990: CRC32 check, as AOSP brillo_update_payload; update_engine decodes with
++                // xz-embedded, which refuses the default CRC64 (XZ_OPTIONS_ERROR).
++                let stream = liblzma::stream::Stream::new_easy_encoder(level, liblzma::stream::Check::Crc32)
++                    .context("Failed to create the XZ encoder")?;
++                let mut encoder = XzEncoder::new_stream(&mut *buf, stream);
+                 encoder
+                     .write_all(data)
+                     .context("Failed to write to XZ encoder")?;
+@@ -540,12 +609,36 @@ fn create_full_operations(
+             chunk_data.resize(aligned_size as usize, 0);
+         }
+ 
++        let num_blocks = aligned_size / block_size as u64;
++
++        // HyOS990: all-zero chunks become ZERO operations without data (sparse), as in the
++        // delta path: smaller payload, and the snapshot only records the zero extents.
++        if is_zero_block(&chunk_data) {
++            let operation = InstallOperation {
++                r#type: install_operation::Type::Zero as i32,
++                data_offset: None,
++                data_length: None,
++                src_extents: Vec::new(),
++                src_length: None,
++                dst_extents: vec![Extent {
++                    start_block: Some(current_block),
++                    num_blocks: Some(num_blocks),
++                }],
++                dst_length: Some(aligned_size),
++                data_sha256_hash: None,
++                src_sha256_hash: None,
++            };
++            operations.push((operation, PathBuf::new(), 0));
++            offset += this_chunk_size;
++            current_block += num_blocks;
++            continue;
++        }
++
+         let compressed_data = compress_data(&chunk_data, compression_method, compression_level)?;
+         let hash = calculate_hash_from_data(&compressed_data);
+         let temp_file_path = temp_manager.create_temp_file(&compressed_data)?;
+ 
+         let compressed_size = compressed_data.len() as u64;
+-        let num_blocks = aligned_size / block_size as u64;
+ 
+         let operation = InstallOperation {
+             r#type: get_operation_type(compression_method) as i32,
+@@ -827,7 +920,7 @@ fn create_full_partition_update(
+         fec_roots: None,
+         version: None,
+         merge_operations: Vec::new(),
+-        estimate_cow_size: None,
++        estimate_cow_size: estimate_cow(image_info.size, args),
+         estimate_op_count_max: None,
+     };
+ 
+@@ -921,7 +1014,7 @@ fn create_delta_partition_update(
+         fec_roots: None,
+         version: None,
+         merge_operations: Vec::new(),
+-        estimate_cow_size: None,
++        estimate_cow_size: estimate_cow(pair.target.size, args),
+         estimate_op_count_max: None,
+     };
+ 
+@@ -1050,18 +1143,18 @@ fn pack_payload(args: &Args) -> Result<()> {
+ 
+         Some(DynamicPartitionMetadata {
+             groups: vec![DynamicPartitionGroup {
+-                name: "default".to_string(),
+-                size: None,
++                name: args.group_name.clone(),
++                size: args.group_size,
+                 partition_names,
+             }],
+             snapshot_enabled: Some(true),
+-            vabc_enabled: Some(true),
+-            vabc_compression_param: Some(args.compression_method.clone()),
+-            cow_version: Some(2),
+-            vabc_feature_set: Some(VabcFeatureSet {
++            vabc_enabled: Some(!args.no_vabc),
++            vabc_compression_param: if args.no_vabc { None } else { Some(args.vabc_compression.clone()) },
++            cow_version: if args.no_vabc { None } else { Some(2) },
++            vabc_feature_set: if args.no_vabc { None } else { Some(VabcFeatureSet {
+                 threaded: Some(true),
+                 batch_writes: Some(true),
+-            }),
++            }) },
+             compression_factor: None,
+         })
+     } else {
+@@ -1074,11 +1167,11 @@ fn pack_payload(args: &Args) -> Result<()> {
+         signatures_size: None,
+         minor_version: Some(0),
+         partitions: partition_updates,
+-        max_timestamp: None,
++        max_timestamp: args.max_timestamp,
+         dynamic_partition_metadata,
+-        partial_update: Some(!args.delta),
++        partial_update: Some(args.partial_update),
+         apex_info: Vec::new(),
+-        security_patch_level: None,
++        security_patch_level: args.security_patch_level.clone(),
+     };
+ 
+     main_pb.set_message("Updating operation offsets...");
+@@ -1097,6 +1190,19 @@ fn pack_payload(args: &Args) -> Result<()> {
+         }
+     }
+ 
++    // HyOS990: with a signing key, the payload signature blob goes after the data blobs
++    // (signatures_offset/size in the manifest) and the metadata signature right after the
++    // manifest; both have the size of one signature of that key.
++    let sig_size = match &args.signing_key {
++        Some(key) => {
++            let blob = signature_blob(sign_digest(key, &[0u8; 32])?);
++            manifest_with_offsets.signatures_offset = Some(current_offset);
++            manifest_with_offsets.signatures_size = Some(blob.len() as u64);
++            blob.len()
++        }
++        None => 0,
++    };
++
+     let final_manifest = manifest_with_offsets.encode_to_vec();
+ 
+     main_pb.set_message("Writing payload file...");
+@@ -1105,11 +1211,23 @@ fn pack_payload(args: &Args) -> Result<()> {
+         .with_context(|| format!("Failed to create output file: {}", output_path.display()))?;
+     let mut writer = BufWriter::new(output_file);
+ 
+-    writer.write_all(PAYLOAD_MAGIC)?;
+-    writer.write_u64::<BigEndian>(PAYLOAD_VERSION)?;
+-    writer.write_u64::<BigEndian>(final_manifest.len() as u64)?;
+-    writer.write_u32::<BigEndian>(0)?;
+-    writer.write_all(&final_manifest)?;
++    let mut metadata = Vec::with_capacity(24 + final_manifest.len());
++    metadata.write_all(PAYLOAD_MAGIC)?;
++    metadata.write_u64::<BigEndian>(PAYLOAD_VERSION)?;
++    metadata.write_u64::<BigEndian>(final_manifest.len() as u64)?;
++    metadata.write_u32::<BigEndian>(sig_size as u32)?;
++    metadata.write_all(&final_manifest)?;
++    writer.write_all(&metadata)?;
++    // The payload hash covers the metadata and the data blobs, not the two signatures.
++    let mut payload_hasher = Sha256::new();
++    payload_hasher.update(&metadata);
++    if let Some(key) = &args.signing_key {
++        let blob = signature_blob(sign_digest(key, &Sha256::digest(&metadata))?);
++        if blob.len() != sig_size {
++            return Err(anyhow!("metadata signature size changed"));
++        }
++        writer.write_all(&blob)?;
++    }
+ 
+     let write_pb = multi_progress.add(ProgressBar::new(all_temp_files.len() as u64));
+     write_pb.set_style(
+@@ -1122,11 +1240,30 @@ fn pack_payload(args: &Args) -> Result<()> {
+ 
+     for (i, temp_path) in all_temp_files.iter().enumerate() {
+         let mut reader = BufReader::new(File::open(temp_path)?);
+-        std::io::copy(&mut reader, &mut writer)
+-            .with_context(|| format!("Failed to write blob {}/{}", i + 1, all_temp_files.len()))?;
++        let mut buf = vec![0u8; 1 << 20];
++        loop {
++            let n = reader
++                .read(&mut buf)
++                .with_context(|| format!("Failed to read blob {}/{}", i + 1, all_temp_files.len()))?;
++            if n == 0 {
++                break;
++            }
++            payload_hasher.update(&buf[..n]);
++            writer
++                .write_all(&buf[..n])
++                .with_context(|| format!("Failed to write blob {}/{}", i + 1, all_temp_files.len()))?;
++        }
+         write_pb.set_position((i + 1) as u64);
+     }
+ 
++    if let Some(key) = &args.signing_key {
++        let blob = signature_blob(sign_digest(key, &payload_hasher.finalize())?);
++        if blob.len() != sig_size {
++            return Err(anyhow!("payload signature size changed"));
++        }
++        writer.write_all(&blob)?;
++    }
++
+     write_pb.finish_with_message("All blobs written");
+     writer.flush()?;
+ 

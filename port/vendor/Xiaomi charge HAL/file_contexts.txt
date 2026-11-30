@@ -1,0 +1,1 @@
+/vendor/bin/hw/vendor\.xiaomi\.hardware\.micharge-service\.hyos990 u:object_r:hyos_micharge_exec:s0

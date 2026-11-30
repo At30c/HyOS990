@@ -1,0 +1,89 @@
+From: HyOS990 <hyos990@localhost>
+Subject: [PATCH] audio: keep the service strictly HIDL
+
+Base: service.cpp AOSP/LineageOS, Apache-2.0, commit recorded in the catalog.
+The port publishes only HIDL 6.0 core and effects. The Binder NDK initialization
+and the optional Bluetooth AIDL loader require a libbinder_ndk of the same
+generation as libbinder. On the VNDK30 vendor this mixed Android 17 with VNDK30
+and kept the service from starting. Keeps vndbinder/hwbinder and removes only
+the AIDL path that this module does not publish.
+
+--- a/service.cpp
++++ b/service.cpp
+@@ -20,7 +20,6 @@
+ #include <string>
+ #include <vector>
+ 
+-#include <android/binder_process.h>
+ #include <binder/ProcessState.h>
+ #include <cutils/properties.h>
+ #include <dlfcn.h>
+@@ -47,39 +46,11 @@
+     return false;
+ }
+ 
+-static bool registerExternalServiceImplementation(const std::string& libName,
+-                                                  const std::string& funcName) {
+-    constexpr int dlMode = RTLD_LAZY;
+-    void* handle = nullptr;
+-    dlerror();  // clear
+-    auto libPath = libName + ".so";
+-    handle = dlopen(libPath.c_str(), dlMode);
+-    if (handle == nullptr) {
+-        const char* error = dlerror();
+-        ALOGE("Failed to dlopen %s: %s", libPath.c_str(),
+-              error != nullptr ? error : "unknown error");
+-        return false;
+-    }
+-    binder_status_t (*factoryFunction)();
+-    *(void**)(&factoryFunction) = dlsym(handle, funcName.c_str());
+-    if (!factoryFunction) {
+-        const char* error = dlerror();
+-        ALOGE("Factory function %s not found in libName %s: %s", funcName.c_str(), libPath.c_str(),
+-              error != nullptr ? error : "unknown error");
+-        dlclose(handle);
+-        return false;
+-    }
+-    return ((*factoryFunction)() == STATUS_OK);
+-}
+-
+ int main(int /* argc */, char* /* argv */ []) {
+     signal(SIGPIPE, SIG_IGN);
+ 
+     ::android::ProcessState::initWithDriver("/dev/vndbinder");
+-    ABinderProcess_setThreadPoolMaxThreadCount(1);
+-    // Configure before starting, even when both APIs share the pool.
+     ::android::ProcessState::self()->startThreadPool();
+-    ABinderProcess_startThreadPool();
+ 
+     const int32_t defaultValue = -1;
+     int32_t value =
+@@ -131,12 +102,6 @@
+         }
+     };
+ 
+-    const std::vector<std::pair<std::string,std::string>> optionalInterfaceSharedLibs = {
+-        {
+-            "android.hardware.bluetooth.audio-impl",
+-            "createIBluetoothAudioProviderFactory",
+-        },
+-    };
+     // clang-format on
+ 
+     for (const auto& listIter : mandatoryInterfaces) {
+@@ -153,15 +118,5 @@
+                  "Could not register %s", interfaceFamilyName.c_str());
+     }
+ 
+-    for (const auto& interfacePair : optionalInterfaceSharedLibs) {
+-        const std::string& libraryName = interfacePair.first;
+-        const std::string& interfaceLoaderFuncName = interfacePair.second;
+-        if (registerExternalServiceImplementation(libraryName, interfaceLoaderFuncName)) {
+-            ALOGI("%s() from %s success", interfaceLoaderFuncName.c_str(), libraryName.c_str());
+-        } else {
+-            ALOGW("%s() from %s failed", interfaceLoaderFuncName.c_str(), libraryName.c_str());
+-        }
+-    }
+-
+     joinRpcThreadpool();
+ }

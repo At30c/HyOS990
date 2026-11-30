@@ -1,0 +1,2 @@
+vendor/lib/soundfx/libswdap_hyos.so 0 0 644 capabilities=0x0
+vendor/lib64/soundfx/libswdap_hyos.so 0 0 644 capabilities=0x0

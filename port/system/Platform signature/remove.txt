@@ -1,0 +1,11 @@
+# services.jar is replaced by the apps stage (compile.sh): the AOT compilation, the profile
+# and the fs-verity metadata of the original jar no longer apply and are removed.
+system/framework/oat/arm64/services.odex
+system/framework/oat/arm64/services.odex.fsv_meta
+system/framework/oat/arm64/services.vdex
+system/framework/oat/arm64/services.vdex.fsv_meta
+system/framework/oat/arm64/services.art
+system/framework/oat/arm64/services.art.fsv_meta
+system/framework/services.jar.fsv_meta
+system/framework/services.jar.prof
+system/framework/services.jar.prof.fsv_meta

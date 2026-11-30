@@ -1,0 +1,21 @@
+# HyOS990: kernel flashing and DTBO selection in recovery (updater-script, edify).
+# A single boot.img serves the S20+ 5G (y2s, SM-G986B) and the S20+ LTE (y2slte, SM-G985F);
+# only the dtbo changes. The identifiers are the models in ro.bootloader (G985F and G986B),
+# valid for any firmware version; any other device aborts the installation
+# before flashing any partition.
+# Installer logic from StockMod (At30c/ShitStockModOrSomething,
+# target/y2s/installer/install-end.edify), derived from UN1CA (GPL-3.0-or-later).
+# Used by the package stage (not yet implemented) together with boot.img, dtbo.img and
+# dtbo_lte.img produced by scripts/kernel.sh.
+if !is_substring("G985F", getprop("ro.bootloader")) && !is_substring("G986B", getprop("ro.bootloader")) then
+    abort("Unsupported device (ro.bootloader=" + getprop("ro.bootloader") + "); only S20+ 5G (G986B) and S20+ LTE (G985F).");
+endif;
+ui_print("Flashing boot.img...");
+assert(package_extract_file("boot.img", "/dev/block/by-name/boot"));
+if is_substring("G985F", getprop("ro.bootloader")) then
+    ui_print("S20+ LTE (G985F): flashing dtbo_lte.img...");
+    assert(package_extract_file("dtbo_lte.img", "/dev/block/by-name/dtbo"));
+else
+    ui_print("S20+ 5G (G986B): flashing dtbo.img...");
+    assert(package_extract_file("dtbo.img", "/dev/block/by-name/dtbo"));
+endif;

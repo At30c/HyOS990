@@ -1,0 +1,23 @@
+From: HyOS990 <hyos990@localhost>
+Subject: [PATCH] audio: configure the Binder pool before starting its threads
+
+Base: service.cpp AOSP/LineageOS, Apache-2.0, commit recorded in the catalog.
+libbinder_ndk uses the same ProcessState initialized with /dev/vndbinder.
+Starting the default 15-thread pool before shrinking it to one causes an abort.
+Keeps the driver and both initialization APIs: they may share the same pool
+or use separate namespaces. The configuration always comes first.
+
+--- a/service.cpp
++++ b/service.cpp
+@@ -76,9 +76,8 @@
+     signal(SIGPIPE, SIG_IGN);
+ 
+     ::android::ProcessState::initWithDriver("/dev/vndbinder");
+-    // start a threadpool for vndbinder interactions
+-    ::android::ProcessState::self()->startThreadPool();
+-
+     ABinderProcess_setThreadPoolMaxThreadCount(1);
++    // Configure before starting, even when both APIs share the pool.
++    ::android::ProcessState::self()->startThreadPool();
+     ABinderProcess_startThreadPool();
+ 

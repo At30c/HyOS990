@@ -1,0 +1,342 @@
+From: HyOS990 <hyos990@hyos990>
+Subject: [PATCH] misc: hyperos_perf, HyperOS perf hints on the Exynos controls
+
+Own driver (docs/hyperos-perf/ in HyOS990): /dev/hyperos_perf takes the hints forwarded by
+the vendor HAL (IPerf/IUniperf) and applies timed PM QoS floors (A76/M5 clusters, Mali GPU,
+MIF) and EMS boosts per behaviour class; /sys/kernel/hyperos_perf has the tunables, an enable
+switch and per-hint counters. Defaults are moderate Exynos 990 steps, no Qualcomm value.
+---
+diff --git a/arch/arm64/configs/hyos990.config b/arch/arm64/configs/hyos990.config
+--- a/arch/arm64/configs/hyos990.config
++++ b/arch/arm64/configs/hyos990.config
+@@ -4,3 +4,4 @@
+ # CONFIG_KSU_KPROBES_HOOK is not set
+ CONFIG_KSU_ALLOWLIST_WORKAROUND=y
+ CONFIG_MI_HYPSYS_NETLINK=y
++CONFIG_HYOS_PERF=y
+diff --git a/drivers/misc/hyperos_perf.c b/drivers/misc/hyperos_perf.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/misc/hyperos_perf.c
+@@ -0,0 +1,297 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HyOS990 hyperos_perf: the HyperOS (Qualcomm/Xiaomi) performance hints on the Exynos controls.
++ * By At30c. Design and mapping: docs/hyperos-perf/ in HyOS990.
++ *
++ * The vendor HAL (vendor.qti.hardware.perf2.IPerf + vendor.xiaomi.hardware.uniperf.IUniperf,
++ * modules/exynos990/hyperos_perf/hal) forwards every hint with one write of a struct
++ * hyperos_perf_req to /dev/hyperos_perf. Here each hint falls into a behaviour class (touch,
++ * scroll, animation, launch, heavy, lock) and the class applies, for the hint duration:
++ *   - PM QoS minimum of the A76 (cluster 1) and M5 (cluster 2) CPUs,
++ *   - PM QoS minimum of the Mali GPU and of the memory interface (MIF),
++ *   - the EMS boost level of the current emstune mode.
++ * PM QoS and EMS release the timed requests by themselves and arbitrate concurrent ones (the
++ * highest floor wins), so there is no timer or arbitration code here. No Qualcomm value is used:
++ * the defaults are Exynos 990 steps, tunable at run time in /sys/kernel/hyperos_perf/<class>
++ * ("cl1 cl2 gpu mif ems default_ms max_ms", frequencies in kHz, 0 = no floor).
++ * /sys/kernel/hyperos_perf/enable (1/0) turns the actions off (hints are still counted) and
++ * /sys/kernel/hyperos_perf/stats lists how many times each hint arrived.
++ */
++#include <linux/ems.h>
++#include <linux/fs.h>
++#include <linux/kobject.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/pm_qos.h>
++#include <linux/slab.h>
++#include <linux/sysfs.h>
++#include <linux/uaccess.h>
++
++/* Record written by the HAL (16 bytes, host endian). */
++struct hyperos_perf_req {
++	u32 op;		/* HP_OP_* */
++	u32 hint;	/* VENDOR_HINT_* id (or Xiaomi id with HP_OP_XIAOMI) */
++	s32 type;	/* hint type (Scroll/Launch sub type) */
++	s32 duration;	/* ms; <= 0 = class default */
++};
++
++enum { HP_OP_HINT = 1, HP_OP_RELEASE = 2, HP_OP_LOCK = 3, HP_OP_UNLOCK = 4, HP_OP_EVENT = 5,
++       HP_OP_XIAOMI = 6 };
++
++enum { HP_TOUCH, HP_SCROLL, HP_ANIM, HP_LAUNCH, HP_HEAVY, HP_LOCK, HP_CLASSES };
++
++static const char * const hp_class_name[HP_CLASSES] = {
++	"touch", "scroll", "anim", "launch", "heavy", "lock"
++};
++
++struct hp_class {
++	/* tunables */
++	s32 cl1, cl2, gpu, mif, ems, default_ms, max_ms;
++	/* requests */
++	struct pm_qos_request q_cl1, q_cl2, q_gpu, q_mif;
++	struct emstune_mode_request ems_req;
++	struct kobj_attribute attr;
++};
++
++/* Defaults: moderate Exynos 990 floors (kHz), to be tuned on the device. */
++static struct hp_class hp_classes[HP_CLASSES] = {
++	[HP_TOUCH]  = { 1352000,       0, 377000,       0, 1,  100,   200 },
++	[HP_SCROLL] = { 1690000, 1794000, 572000, 1352000, 1, 1000,  3000 },
++	[HP_ANIM]   = { 1690000,       0, 572000, 1352000, 1,  400,  1500 },
++	[HP_LAUNCH] = { 2210000, 2400000, 702000, 2028000, 1,  600,  3000 },
++	[HP_HEAVY]  = { 1690000, 1794000, 572000, 1539000, 1, 2000, 10000 },
++	[HP_LOCK]   = { 1690000,       0, 455000,       0, 0,  500,  3000 },
++};
++
++#define HP_STATS_BASE	0x1000
++#define HP_STATS_SIZE	0x200
++static atomic_t hp_stats[HP_STATS_SIZE];
++static atomic_t hp_stats_other, hp_stats_xiaomi, hp_stats_lock, hp_stats_event;
++static bool hp_enable = true;
++static DEFINE_MUTEX(hp_lock);
++
++/* VENDOR_HINT_* ids (android.util.BoostFramework of the HyperOS framework.jar). */
++static int hp_class_of(u32 hint)
++{
++	switch (hint) {
++	case 0x1042: case 0x1043: case 0x1085:			/* FIRST_DRAW, TAP_EVENT, TOUCH_BOOST */
++		return HP_TOUCH;
++	case 0x1080: case 0x10a6: case 0x1087: case 0x1051:	/* SCROLL, 0x10A6, DRAG, DRAG_START */
++		return HP_SCROLL;
++	case 0x1083: case 0x10a9: case 0x1084: case 0x1089: case 0x1090:
++		return HP_ANIM;		/* ANIM, EXIT_ANIM, ACTIVITY, ROTATION_LATENCY/ANIM */
++	case 0x1081: case 0x1082: case 0x10a1: case 0x10a0: case 0x109f:
++		return HP_LAUNCH;	/* FIRST/SUBSEQ_LAUNCH, WARM_LAUNCH, BINDAPP, IME_LAUNCH */
++	case 0x1091: case 0x10aa: case 0x10ab: case 0x10ac: case 0x10ad: case 0x1088: case 0x1086:
++		return HP_HEAVY;	/* PERFORMANCE_MODE, SCENARIO_*, PACKAGE_INSTALL, MTP */
++	default:
++		return -1;
++	}
++}
++
++static void hp_apply(int c, s32 duration)
++{
++	struct hp_class *k = &hp_classes[c];
++	unsigned long us;
++
++	if (duration <= 0)
++		duration = k->default_ms;
++	if (duration > k->max_ms)
++		duration = k->max_ms;
++	us = (unsigned long)duration * USEC_PER_MSEC;
++	mutex_lock(&hp_lock);
++	if (k->cl1)
++		pm_qos_update_request_timeout(&k->q_cl1, k->cl1, us);
++	if (k->cl2)
++		pm_qos_update_request_timeout(&k->q_cl2, k->cl2, us);
++	if (k->gpu)
++		pm_qos_update_request_timeout(&k->q_gpu, k->gpu, us);
++	if (k->mif)
++		pm_qos_update_request_timeout(&k->q_mif, k->mif, us);
++	if (k->ems)
++		emstune_boost_timeout(&k->ems_req, us);
++	mutex_unlock(&hp_lock);
++}
++
++static void hp_release(int c)
++{
++	struct hp_class *k = &hp_classes[c];
++
++	mutex_lock(&hp_lock);
++	pm_qos_update_request(&k->q_cl1, 0);
++	pm_qos_update_request(&k->q_cl2, 0);
++	pm_qos_update_request(&k->q_gpu, 0);
++	pm_qos_update_request(&k->q_mif, 0);
++	emstune_boost(&k->ems_req, 0);
++	mutex_unlock(&hp_lock);
++}
++
++static ssize_t hp_write(struct file *file, const char __user *buf, size_t len, loff_t *ppos)
++{
++	struct hyperos_perf_req req;
++	int c;
++
++	if (len != sizeof(req))
++		return -EINVAL;
++	if (copy_from_user(&req, buf, sizeof(req)))
++		return -EFAULT;
++	if (req.hint >= HP_STATS_BASE && req.hint < HP_STATS_BASE + HP_STATS_SIZE &&
++	    req.op != HP_OP_XIAOMI)
++		atomic_inc(&hp_stats[req.hint - HP_STATS_BASE]);
++	switch (req.op) {
++	case HP_OP_HINT:
++		c = hp_class_of(req.hint);
++		if (c < 0) {
++			if (req.hint == 0x1052)		/* DRAG_END ends the drag/scroll boost */
++				c = HP_SCROLL, req.op = HP_OP_RELEASE;
++			else {
++				atomic_inc(&hp_stats_other);
++				return len;
++			}
++		}
++		break;
++	case HP_OP_RELEASE:
++		c = hp_class_of(req.hint);
++		if (c < 0)
++			return len;
++		break;
++	case HP_OP_LOCK:
++	case HP_OP_UNLOCK:
++		atomic_inc(&hp_stats_lock);
++		c = HP_LOCK;
++		break;
++	case HP_OP_EVENT:
++		atomic_inc(&hp_stats_event);
++		return len;
++	case HP_OP_XIAOMI:	/* Xiaomi hint ids: counted until UniperfHintMapsConfig is mapped */
++		atomic_inc(&hp_stats_xiaomi);
++		return len;
++	default:
++		return -EINVAL;
++	}
++	if (!READ_ONCE(hp_enable))
++		return len;
++	if (req.op == HP_OP_RELEASE || req.op == HP_OP_UNLOCK)
++		hp_release(c);
++	else
++		hp_apply(c, req.duration);
++	return len;
++}
++
++static const struct file_operations hp_fops = {
++	.owner = THIS_MODULE,
++	.write = hp_write,
++	.llseek = noop_llseek,
++};
++
++static struct miscdevice hp_misc = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "hyperos_perf",
++	.fops = &hp_fops,
++	.mode = 0660,
++};
++
++static ssize_t class_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
++{
++	struct hp_class *k = container_of(attr, struct hp_class, attr);
++
++	return scnprintf(buf, PAGE_SIZE, "%d %d %d %d %d %d %d\n", k->cl1, k->cl2, k->gpu, k->mif,
++			 k->ems, k->default_ms, k->max_ms);
++}
++
++static ssize_t class_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf,
++			   size_t count)
++{
++	struct hp_class *k = container_of(attr, struct hp_class, attr);
++	s32 v[7];
++
++	if (sscanf(buf, "%d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) != 7)
++		return -EINVAL;
++	if (v[0] < 0 || v[1] < 0 || v[2] < 0 || v[3] < 0 || v[5] <= 0 || v[6] < v[5] || v[6] > 60000)
++		return -EINVAL;
++	mutex_lock(&hp_lock);
++	k->cl1 = v[0]; k->cl2 = v[1]; k->gpu = v[2]; k->mif = v[3];
++	k->ems = !!v[4]; k->default_ms = v[5]; k->max_ms = v[6];
++	mutex_unlock(&hp_lock);
++	return count;
++}
++
++static ssize_t enable_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
++{
++	return scnprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(hp_enable));
++}
++
++static ssize_t enable_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf,
++			    size_t count)
++{
++	bool on;
++	int c;
++
++	if (kstrtobool(buf, &on))
++		return -EINVAL;
++	WRITE_ONCE(hp_enable, on);
++	if (!on)
++		for (c = 0; c < HP_CLASSES; c++)
++			hp_release(c);
++	return count;
++}
++
++static ssize_t stats_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
++{
++	ssize_t n = 0;
++	int i, v;
++
++	for (i = 0; i < HP_STATS_SIZE; i++) {
++		v = atomic_read(&hp_stats[i]);
++		if (v)
++			n += scnprintf(buf + n, PAGE_SIZE - n, "0x%04x %d\n", HP_STATS_BASE + i, v);
++	}
++	n += scnprintf(buf + n, PAGE_SIZE - n, "unmapped %d\nlock %d\nevent %d\nxiaomi %d\n",
++		       atomic_read(&hp_stats_other), atomic_read(&hp_stats_lock),
++		       atomic_read(&hp_stats_event), atomic_read(&hp_stats_xiaomi));
++	return n;
++}
++
++static struct kobj_attribute hp_enable_attr = __ATTR(enable, 0664, enable_show, enable_store);
++static struct kobj_attribute hp_stats_attr = __ATTR(stats, 0444, stats_show, NULL);
++static struct kobject *hp_kobj;
++
++static int __init hyperos_perf_init(void)
++{
++	int c, ret;
++
++	for (c = 0; c < HP_CLASSES; c++) {
++		struct hp_class *k = &hp_classes[c];
++
++		pm_qos_add_request(&k->q_cl1, PM_QOS_CLUSTER1_FREQ_MIN, 0);
++		pm_qos_add_request(&k->q_cl2, PM_QOS_CLUSTER2_FREQ_MIN, 0);
++		pm_qos_add_request(&k->q_gpu, PM_QOS_GPU_THROUGHPUT_MIN, 0);
++		pm_qos_add_request(&k->q_mif, PM_QOS_BUS_THROUGHPUT, 0);
++		emstune_add_request(&k->ems_req);
++		sysfs_attr_init(&k->attr.attr);
++		k->attr.attr.name = hp_class_name[c];
++		k->attr.attr.mode = 0664;
++		k->attr.show = class_show;
++		k->attr.store = class_store;
++	}
++	hp_kobj = kobject_create_and_add("hyperos_perf", kernel_kobj);
++	if (!hp_kobj)
++		return -ENOMEM;
++	ret = sysfs_create_file(hp_kobj, &hp_enable_attr.attr);
++	ret = ret ?: sysfs_create_file(hp_kobj, &hp_stats_attr.attr);
++	for (c = 0; !ret && c < HP_CLASSES; c++)
++		ret = sysfs_create_file(hp_kobj, &hp_classes[c].attr.attr);
++	ret = ret ?: misc_register(&hp_misc);
++	if (ret) {
++		pr_err("hyperos_perf: init failed (%d)\n", ret);
++		return ret;
++	}
++	pr_info("hyperos_perf: ready (/dev/hyperos_perf, /sys/kernel/hyperos_perf)\n");
++	return 0;
++}
++late_initcall(hyperos_perf_init);
++
++MODULE_LICENSE("GPL");
++MODULE_AUTHOR("At30c");
++MODULE_DESCRIPTION("HyperOS performance hints on the Exynos PM QoS and EMS controls");
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -554,4 +554,12 @@
+ source "drivers/misc/cardreader/Kconfig"
+ source "drivers/misc/tzdev/Kconfig"
+ source "drivers/misc/tui/Kconfig"
++
++config HYOS_PERF
++	bool "HyOS990 HyperOS performance hints on the Exynos controls"
++	depends on SCHED_EMS && SCHED_TUNE
++	help
++	  /dev/hyperos_perf receives the HyperOS (Qualcomm perf / Xiaomi uniperf) hints
++	  forwarded by the HyOS990 vendor HAL and applies them as timed PM QoS floors (CPU
++	  clusters, GPU, MIF) and EMS boosts. Tunables in /sys/kernel/hyperos_perf.
+ endmenu
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -67,3 +67,4 @@
+ obj-$(CONFIG_SAMSUNG_TUI)	+= tui/
+ 
+ obj-$(CONFIG_DEV_RIL_BRIDGE) += dev_ril_bridge.o
++obj-$(CONFIG_HYOS_PERF) += hyperos_perf.o

@@ -1,0 +1,1 @@
+/vendor/bin/hw/vendor\.xiaomi\.hardware\.displayfeature-service\.hyos990 u:object_r:hyos_displayfeature_exec:s0

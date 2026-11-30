@@ -1,0 +1,4 @@
+# telephony-common.jar is replaced by the apps stage (compile.sh); the fs-verity metadata of the
+# original jar no longer applies. The boot image components (framework/arm*/boot-telephony-common.*)
+# are kept: ART uses the boot image up to the changed component and odrefresh recompiles the rest.
+system/framework/telephony-common.jar.fsv_meta

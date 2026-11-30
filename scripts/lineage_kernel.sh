@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# HyOS990: builds the LineageOS 24.0 kernel (android_kernel_samsung_universal9830, pinned in the
+# catalog) for the LineageOS vendor base (docs/lineage-base.md): Image, dtb.img and dtbo.img.
+# By At30c, GPL-3.0-or-later. The kernel keeps GPL-2.0; our patches go in patches/kernel/lineage/.
+#
+# Usage: bash scripts/lineage_kernel.sh [y2s|y2slte] [--jobs N]
+# Output: out/kernel/out-lineage/<device>/{Image,dtb.img,dtbo.img,origin.txt,SHA256SUMS}.
+set -Eeuo pipefail
+root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
+source "$root/scripts/dependencies.sh"
+device=y2s jobs=$(nproc)
+while (( $# )); do
+    case $1 in
+        y2s|y2slte) device=$1; shift ;;
+        --jobs) jobs=${2:?}; shift 2 ;;
+        *) echo "Error: unknown option: $1" >&2; exit 2 ;;
+    esac
+done
+fail() { echo "Error: $*" >&2; exit 1; }
+hyos_check_dependencies kernel build
+src="$HYOS_OUT_DIR/kernel/lineage-universal9830"
+build="$HYOS_OUT_DIR/kernel/build-lineage/$device"
+out="$HYOS_OUT_DIR/kernel/out-lineage/$device"
+mkdir -p "$build" "$out"
+exec 9> "$HYOS_OUT_DIR/kernel/.lineage-kernel.lock"
+flock 9
+
+# 1. Pinned source, then our own series (patches/kernel/lineage, applied once, recorded in .hyos-series).
+if [[ ! -d $src/.git ]]; then
+    git init -q "$src"
+    git -C "$src" remote add origin "$HYOS_LINEAGE_KERNEL_URL"
+    git -C "$src" fetch -q --depth=1 origin "$HYOS_LINEAGE_KERNEL_COMMIT"
+    git -C "$src" checkout -q --detach FETCH_HEAD
+fi
+[[ $(git -C "$src" rev-parse HEAD) == "$HYOS_LINEAGE_KERNEL_COMMIT" ]] || fail "$src is not at the pinned commit."
+series=$( { cat "$root"/patches/kernel/lineage/*.patch 2>/dev/null || true; } | sha256sum | cut -c1-64)
+if [[ $(cat "$src/.hyos-series" 2>/dev/null) != "$series" ]]; then
+    # Reapplying the whole series gives every patched file a new mtime, and include/linux/seccomp.h
+    # (KernelSU) alone makes make rebuild ~3000 objects. The SHA-256 and mtime of each file the
+    # series touched are kept before the reset; after the series, a file whose content is the same
+    # gets its old mtime back, so only the files that really changed are rebuilt.
+    stamps=$(mktemp)
+    trap 'rm -f -- "$stamps"' EXIT
+    {
+        git -C "$src" diff -z --name-only HEAD
+        git -C "$src" ls-files -z --others --exclude-standard
+    } | while IFS= read -r -d '' path; do
+        [[ $path == .hyos-series || ! -f $src/$path || -L $src/$path ]] && continue
+        printf '%s %s %s\0' "$(sha256sum < "$src/$path" | cut -c1-64)" "$(stat -c %.9Y -- "$src/$path")" "$path"
+    done > "$stamps"
+    git -C "$src" checkout -q -- . && git -C "$src" clean -q -fd -e .hyos-series
+    for patch_file in "$root"/patches/kernel/lineage/*.patch; do
+        [[ -f $patch_file ]] || continue
+        git -C "$src" apply --whitespace=nowarn "$patch_file" || fail "patch failed: ${patch_file##*/}"
+    done
+    kept=0 changed=0
+    while IFS= read -r -d '' entry; do
+        hash=${entry%% *} rest=${entry#* }
+        mtime=${rest%% *} path=${rest#* }
+        if [[ -f $src/$path && $(sha256sum < "$src/$path" | cut -c1-64) == "$hash" ]]; then
+            touch -m -d "@$mtime" -- "$src/$path" && kept=$((kept + 1))
+        else
+            changed=$((changed + 1))
+        fi
+    done < "$stamps"
+    echo "Series reapplied: $kept files with the same content kept their mtime, $changed changed."
+    printf '%s\n' "$series" > "$src/.hyos-series"
+fi
+
+# 2. Build: exynos9830_defconfig + <device>.config + hyos990.config (our fragment, patch 0010),
+# the project Android Clang (LLVM=1), the
+# Samsung build variables of build_kernel.sh.
+C="$HYOS_CLANG_DIR/bin"
+export PATH="$C:$PATH" PLATFORM_VERSION=11 ANDROID_MAJOR_VERSION=r SEC_BUILD_CONF_VENDOR_BUILD_OS=13
+make_args=(-C "$src" O="$build" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="$C/clang" LD="$C/ld.lld"
+    AR="$C/llvm-ar" NM="$C/llvm-nm" OBJCOPY="$C/llvm-objcopy" OBJDUMP="$C/llvm-objdump"
+    STRIP="$C/llvm-strip" HOSTCC="$C/clang" HOSTCXX="$C/clang++"
+    CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu-)
+make "${make_args[@]}" exynos9830_defconfig "$device.config" hyos990.config
+make "${make_args[@]}" -j"$jobs"
+
+# 3. DTB and DTBO images with the LineageOS tables (configs/kernel/lineage/).
+mkdtimg=$(command -v extreme-mkdtimg)
+"$mkdtimg" cfg_create "$out/dtb.img" "$root/configs/kernel/lineage/exynos990.cfg" \
+    -d "$build/arch/arm64/boot/dts/exynos"
+"$mkdtimg" cfg_create "$out/dtbo.img" "$root/configs/kernel/lineage/$device.cfg" \
+    -d "$build/arch/arm64/boot/dts/samsung"
+cp -- "$build/arch/arm64/boot/Image" "$out/Image"
+{
+    printf 'source=%s\ncommit=%s\nseries=%s\ndevice=%s\n' "$HYOS_LINEAGE_KERNEL_URL" \
+        "$HYOS_LINEAGE_KERNEL_COMMIT" "$series" "$device"
+    printf 'compiler=%s\n' "$("$C/clang" --version | sed -n 1p)"
+    # awk reads the whole stream: grep -m1 would leave strings with SIGPIPE under pipefail.
+    strings -n 8 "$out/Image" | awk '/Linux version/ && !found { print; found = 1 }'
+} > "$out/origin.txt"
+(cd "$out" && sha256sum Image dtb.img dtbo.img > SHA256SUMS)
+printf 'LineageOS kernel built: %s\n' "$out"

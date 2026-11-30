@@ -1,0 +1,77 @@
+From: HyOS990 <hyos990@hyos990>
+Subject: [PATCH] Samsung: failures and the boot timer reboot into recovery
+
+User decision (26/11/2026): bootloader/fastboot requests are converted to recovery again, as in
+the first redirect patch. This covers init fatal failures, critical services and the HyOS990 boot
+timer, whose log copy is then readable from the recovery (OrangeFox, adb). An explicit
+"reboot bootloader" also lands in recovery; Download mode is unchanged.
+Replaces the fastboot destination of patch 0008.
+---
+diff --git a/drivers/samsung/debug/sec_debug_last_kmsg.c b/drivers/samsung/debug/sec_debug_last_kmsg.c
+--- a/drivers/samsung/debug/sec_debug_last_kmsg.c
++++ b/drivers/samsung/debug/sec_debug_last_kmsg.c
+@@ -797,10 +797,10 @@
+ 		if (hyos_boot_expired(ktime_get_boottime_seconds())) {
+ 			if (atomic_cmpxchg(&hyos_boot_state, 0, 2) != 0)
+ 				return 0;
+-			pr_emerg("HyOS990 boot timer: prazo de %u segundos vencido; fastboot\n",
++			pr_emerg("HyOS990 boot timer: prazo de %u segundos vencido; recovery\n",
+ 				hyos_boot_timeout);
+ 			/* kernel_restart solicita a cópia dos logs, com espera limitada. */
+-			kernel_restart("bootloader");
++			kernel_restart("recovery");
+ 			return 0;
+ 		}
+ 		wait_event_timeout(hyos_boot_events,
+diff --git a/drivers/samsung/sec_reboot.c b/drivers/samsung/sec_reboot.c
+--- a/drivers/samsung/sec_reboot.c
++++ b/drivers/samsung/sec_reboot.c
+@@ -317,16 +317,17 @@
+ 	local_irq_disable();
+ 
+ 	/*
+-	 * HyOS990: falhas e pedidos de fastboot vão para o bootloader (fastboot),
+-	 * com ou sem motivo após vírgula; recovery com motivo vira recovery exato.
+-	 * Download, upload, recovery explícito e demais comandos ficam como estão.
++	 * HyOS990: bootloader/fastboot requests (init failures, critical services and
++	 * the boot timer) go to recovery, with or without a reason after a comma;
++	 * recovery with a reason becomes plain recovery. Download, upload and the other
++	 * commands are kept.
+ 	 */
+ 	if (cmd && (!strcmp(cmd, "bootloader") || !strncmp(cmd, "bootloader,", 11) ||
+ 		    !strcmp(cmd, "fastboot") || !strncmp(cmd, "fastboot,", 9) ||
+ 		    !strcmp(cmd, "bl") || !strncmp(cmd, "bl,", 3) ||
+ 		    !strcmp(cmd, "fb") || !strncmp(cmd, "fb,", 3))) {
+-		pr_emerg("HyOS990: destino de reboot %s -> bootloader (fastboot)\n", cmd);
+-		cmd = "bootloader";
++		pr_emerg("HyOS990: destino de reboot %s -> recovery\n", cmd);
++		cmd = "recovery";
+ 	} else if (cmd && !strncmp(cmd, "recovery,", 9)) {
+ 		pr_emerg("HyOS990: destino de reboot %s -> recovery\n", cmd);
+ 		cmd = "recovery";
+diff --git a/drivers/soc/samsung/exynos-reboot.c b/drivers/soc/samsung/exynos-reboot.c
+--- a/drivers/soc/samsung/exynos-reboot.c
++++ b/drivers/soc/samsung/exynos-reboot.c
+@@ -176,16 +176,17 @@
+ 		return;
+ 
+ 	/*
+-	 * HyOS990: falhas e pedidos de fastboot vão para o bootloader (fastboot),
+-	 * com ou sem motivo após vírgula; recovery com motivo vira recovery exato.
+-	 * Download, upload, recovery explícito e demais comandos ficam como estão.
++	 * HyOS990: bootloader/fastboot requests (init failures, critical services and
++	 * the boot timer) go to recovery, with or without a reason after a comma;
++	 * recovery with a reason becomes plain recovery. Download, upload and the other
++	 * commands are kept.
+ 	 */
+ 	if (cmd && (!strcmp(cmd, "bootloader") || !strncmp(cmd, "bootloader,", 11) ||
+ 		    !strcmp(cmd, "fastboot") || !strncmp(cmd, "fastboot,", 9) ||
+ 		    !strcmp(cmd, "bl") || !strncmp(cmd, "bl,", 3) ||
+ 		    !strcmp(cmd, "fb") || !strncmp(cmd, "fb,", 3))) {
+-		dev_emerg(exynos_reboot_dev, "HyOS990: destino de reboot %s -> bootloader (fastboot)\n", cmd);
+-		cmd = "bootloader";
++		dev_emerg(exynos_reboot_dev, "HyOS990: destino de reboot %s -> recovery\n", cmd);
++		cmd = "recovery";
+ 	} else if (cmd && !strncmp(cmd, "recovery,", 9)) {
+ 		dev_emerg(exynos_reboot_dev, "HyOS990: destino de reboot %s -> recovery\n", cmd);
+ 		cmd = "recovery";

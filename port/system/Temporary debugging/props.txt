@@ -1,0 +1,4 @@
+# Temporary for port diagnostics; disable the module after debugging.
+@system/build.prop
+ro.debuggable=0
+ro.adb.secure=0

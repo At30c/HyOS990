@@ -1,0 +1,6 @@
+# HyOS990: vendor.xiaomi.hw.touchfeature.ITouchFeature/default (see port/vendor/Xiaomi touch feature).
+service vendor.hyos-touchfeature /vendor/bin/hw/vendor.xiaomi.hw.touchfeature-service.hyos990
+    interface aidl vendor.xiaomi.hw.touchfeature.ITouchFeature/default
+    class hal
+    user system
+    group system input

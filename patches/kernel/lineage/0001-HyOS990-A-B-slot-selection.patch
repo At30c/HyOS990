@@ -1,0 +1,335 @@
+From 4224d56f6bf313e192e72d8008f74ba1964e54f0 Mon Sep 17 00:00:00 2001
+From: HyOS990 <hyos990@hyos990>
+Date: Wed, 25 Nov 2026 07:04:20 -0300
+Subject: [PATCH 01/10] HyOS990 A/B slot selection
+
+ExtremeKRNL 0017, 0020 and 0021.
+---
+ fs/proc/cmdline.c |  12 +++
+ init/Makefile     |   2 +-
+ init/hyos_ab.c    | 257 ++++++++++++++++++++++++++++++++++++++++++++++
+ init/main.c       |   4 +
+ 4 files changed, 274 insertions(+), 1 deletion(-)
+ create mode 100644 init/hyos_ab.c
+
+diff --git a/fs/proc/cmdline.c b/fs/proc/cmdline.c
+index 3247accc1..645e18c6d 100644
+--- a/fs/proc/cmdline.c
++++ b/fs/proc/cmdline.c
+@@ -82,6 +82,18 @@ static int process_flag(int replace, const char *flag, const char *new_var)
+ }
+ #endif
+ 
++/*
++ * HyOS990: the copy above is taken at fs_initcall, before init/hyos_ab.c picks the A/B slot;
++ * this appends its androidboot.slot_suffix so init sees it in /proc/cmdline.
++ */
++void __init proc_cmdline_append(const char *text)
++{
++	size_t len = strnlen(new_command_line, COMMAND_LINE_SIZE);
++
++	if (len < COMMAND_LINE_SIZE - 1)
++		strlcpy(new_command_line + len, text, COMMAND_LINE_SIZE - len);
++}
++
+ static int __init proc_cmdline_init(void)
+ {
+ 	memcpy(new_command_line, saved_command_line,
+diff --git a/init/Makefile b/init/Makefile
+index 0f1d70326..7a8f2adff 100644
+--- a/init/Makefile
++++ b/init/Makefile
+@@ -5,7 +5,7 @@
+ 
+ ccflags-y := -fno-function-sections -fno-data-sections
+ 
+-obj-y                          := main.o version.o mounts.o
++obj-y                          := main.o version.o mounts.o hyos_ab.o
+ ifneq ($(CONFIG_BLK_DEV_INITRD),y)
+ obj-y                          += noinitramfs.o
+ else
+diff --git a/init/hyos_ab.c b/init/hyos_ab.c
+new file mode 100644
+index 000000000..b3185f95d
+--- /dev/null
++++ b/init/hyos_ab.c
+@@ -0,0 +1,257 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HyOS990: A/B slot selection by the kernel, for virtual A/B on the Galaxy S20+.
++ *
++ * The Samsung bootloader knows nothing about slots. When the command line has "hyos.ab=1" (added
++ * by the HyOS990 packager to A/B builds only) and no androidboot.slot_suffix, this code plays the
++ * bootloader part of AOSP A/B before the first userspace program runs: it reads the AOSP
++ * bootloader_control at offset 2048 of misc (the layout of libboot_control and of the
++ * ShitBootloader), picks the bootable slot with the highest priority, spends one try of a slot
++ * not yet marked successful, writes the structure back and appends
++ * "androidboot.slot_suffix=_a|_b" to the command line that init reads from /proc/cmdline.
++ * Without a valid structure it initializes slot _a (priority 15, successful). Without a bootable
++ * slot it reboots to recovery. The boot control HAL in Android marks the slot successful and
++ * switches slots after an update.
++ *
++ * HyOS990 project code. Format: AOSP bootloader_message.h (Apache-2.0); same rules as the
++ * ShitBootloader slots.c (At30c, GPL-3.0-or-later), rewritten here for the kernel.
++ */
++#define pr_fmt(fmt) "hyos_ab: " fmt
++
++#include <linux/blkdev.h>
++#include <linux/crc32.h>
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/genhd.h>
++#include <linux/namei.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/pagemap.h>
++#include <linux/reboot.h>
++#include <linux/slab.h>
++#include <linux/string.h>
++#include <asm/unaligned.h>
++
++#define HYOS_AB_OFFSET 2048
++#define HYOS_AB_SIZE 32
++#define HYOS_AB_MAGIC 0x42414342 /* "BCAB" */
++#define HYOS_AB_SLOTS 2
++#define HYOS_AB_WAIT_MS 10000
++
++extern char *saved_command_line;
++extern void __init proc_cmdline_append(const char *text);
++
++static bool hyos_ab_enabled __initdata;
++
++static int __init hyos_ab_param(char *value)
++{
++	hyos_ab_enabled = value && !strcmp(value, "1");
++	return 0;
++}
++early_param("hyos.ab", hyos_ab_param);
++
++static const char *const hyos_ab_suffix[HYOS_AB_SLOTS] = { "_a", "_b" };
++
++struct hyos_ab_slot {
++	u8 priority;
++	u8 tries;
++	bool successful;
++};
++
++static int hyos_ab_is_misc(struct device *dev, const void *unused)
++{
++	struct hd_struct *part;
++
++	if (dev->type != &part_type)
++		return 0;
++	part = dev_to_part(dev);
++	return part->info && !strcasecmp(part->info->volname, "misc");
++}
++
++static dev_t __init hyos_ab_find_misc(void)
++{
++	struct device *dev;
++	dev_t devt = 0;
++	unsigned int waited;
++
++	/* UFS is scanned asynchronously; the partition may still be on its way. */
++	wait_for_device_probe();
++	for (waited = 0; waited <= HYOS_AB_WAIT_MS; waited += 100) {
++		dev = class_find_device(&block_class, NULL, NULL, hyos_ab_is_misc);
++		if (dev) {
++			devt = dev->devt;
++			put_device(dev);
++			break;
++		}
++		msleep(100);
++	}
++	return devt;
++}
++
++/* Reads (write == false) or writes the 32 bytes at offset 2048 of misc, through the page cache. */
++static int __init hyos_ab_io(dev_t devt, u8 *raw, bool write)
++{
++	struct block_device *bdev;
++	struct page *page;
++	u8 *data;
++	int ret;
++
++	bdev = blkdev_get_by_dev(devt, FMODE_READ | (write ? FMODE_WRITE : 0), NULL);
++	if (IS_ERR(bdev))
++		return PTR_ERR(bdev);
++	page = read_mapping_page(bdev->bd_inode->i_mapping, 0, NULL);
++	if (IS_ERR(page)) {
++		ret = PTR_ERR(page);
++		goto out;
++	}
++	lock_page(page);
++	data = kmap(page);
++	if (write) {
++		memcpy(data + HYOS_AB_OFFSET, raw, HYOS_AB_SIZE);
++		set_page_dirty(page);
++	} else {
++		memcpy(raw, data + HYOS_AB_OFFSET, HYOS_AB_SIZE);
++	}
++	kunmap(page);
++	unlock_page(page);
++	put_page(page);
++	ret = write ? sync_blockdev(bdev) : 0;
++out:
++	blkdev_put(bdev, FMODE_READ | (write ? FMODE_WRITE : 0));
++	return ret;
++}
++
++static u32 hyos_ab_crc(const u8 *raw)
++{
++	return ~crc32_le(~0U, raw, 28);
++}
++
++static bool __init hyos_ab_decode(const u8 *raw, struct hyos_ab_slot *slot)
++{
++	int s;
++
++	if (get_unaligned_le32(raw + 4) != HYOS_AB_MAGIC ||
++	    get_unaligned_le32(raw + 28) != hyos_ab_crc(raw))
++		return false;
++	for (s = 0; s < HYOS_AB_SLOTS; s++) {
++		slot[s].priority = raw[12 + 2 * s] & 0x0f;
++		slot[s].tries = raw[12 + 2 * s] >> 4 & 0x07;
++		slot[s].successful = raw[12 + 2 * s] >> 7;
++	}
++	return true;
++}
++
++/*
++ * Updates the slot fields in place, keeping the other bytes (merge_status, verity_corrupted,
++ * reserved) that the boot control HAL owns. A fresh structure gets the libboot_control header.
++ */
++static void __init hyos_ab_encode(u8 *raw, const struct hyos_ab_slot *slot, int active, bool fresh)
++{
++	int s;
++
++	if (fresh) {
++		memset(raw, 0, HYOS_AB_SIZE);
++		put_unaligned_le32(HYOS_AB_MAGIC, raw + 4);
++		raw[8] = 1;                         /* version */
++		raw[9] = HYOS_AB_SLOTS | 7 << 3;    /* nb_slot, recovery_tries_remaining */
++	}
++	memset(raw, 0, 4);
++	memcpy(raw, hyos_ab_suffix[active], 2);
++	for (s = 0; s < HYOS_AB_SLOTS; s++)
++		raw[12 + 2 * s] = (slot[s].priority & 0x0f) | (slot[s].tries & 0x07) << 4 |
++				  (slot[s].successful ? 0x80 : 0);
++	put_unaligned_le32(hyos_ab_crc(raw), raw + 28);
++}
++
++static void __init hyos_ab_append(const char *suffix)
++{
++	static const char key[] = " androidboot.slot_suffix=";
++	size_t len = strlen(saved_command_line) + sizeof(key) + strlen(suffix);
++	char *line = kmalloc(len, GFP_KERNEL);
++
++	if (!line) {
++		pr_err("no memory for the command line\n");
++		return;
++	}
++	snprintf(line, len, "%s%s%s", saved_command_line, key, suffix);
++	/* The Samsung /proc/cmdline shows its own copy (fs/proc/cmdline.c); update it too. */
++	proc_cmdline_append(key);
++	proc_cmdline_append(suffix);
++	/* The memblock copy of the old line is left in place; it is a few hundred bytes. */
++	saved_command_line = line;
++}
++
++/*
++ * S-Boot ignores the boot.img command line (it passes its own arguments and the DTB bootargs), so
++ * hyos.ab=1 never arrives. A/B boot images carry /hyos990.ab in the ramdisk instead; the rootfs is
++ * already unpacked when this runs.
++ */
++static bool __init hyos_ab_marker(void)
++{
++	struct path path;
++
++	if (kern_path("/hyos990.ab", 0, &path))
++		return false;
++	path_put(&path);
++	return true;
++}
++
++void __init hyos_ab_select(void)
++{
++	struct hyos_ab_slot slot[HYOS_AB_SLOTS] = { };
++	u8 raw[HYOS_AB_SIZE];
++	bool fresh = false;
++	dev_t devt;
++	int s, best = -1, ret;
++
++	if (!hyos_ab_enabled && !hyos_ab_marker())
++		return;
++	if (strstr(saved_command_line, "androidboot.slot_suffix=")) {
++		pr_info("slot already chosen by the bootloader\n");
++		return;
++	}
++	devt = hyos_ab_find_misc();
++	if (!devt) {
++		pr_err("misc partition not found; booting slot _a\n");
++		hyos_ab_append("_a");
++		return;
++	}
++	ret = hyos_ab_io(devt, raw, false);
++	if (ret) {
++		pr_err("cannot read misc (%d); booting slot _a\n", ret);
++		hyos_ab_append("_a");
++		return;
++	}
++	if (!hyos_ab_decode(raw, slot)) {
++		pr_warn("no valid bootloader_control; initializing slot _a\n");
++		fresh = true;
++		memset(slot, 0, sizeof(slot));
++		slot[0].priority = 15;
++		slot[0].successful = true;
++	}
++	for (s = 0; s < HYOS_AB_SLOTS; s++) {
++		pr_info("slot %s: priority %u, tries %u, successful %u\n", hyos_ab_suffix[s],
++			slot[s].priority, slot[s].tries, slot[s].successful);
++		if (!slot[s].priority || (!slot[s].successful && !slot[s].tries))
++			continue;
++		if (best < 0 || slot[s].priority > slot[best].priority)
++			best = s;
++	}
++	if (best < 0) {
++		pr_emerg("no bootable slot; rebooting to recovery\n");
++		kernel_restart("recovery");
++		return;
++	}
++	if (!slot[best].successful) {
++		slot[best].tries--;
++		pr_info("slot %s not confirmed: %u tries left\n", hyos_ab_suffix[best], slot[best].tries);
++	}
++	if (fresh || !slot[best].successful || memcmp(raw, hyos_ab_suffix[best], 2)) {
++		hyos_ab_encode(raw, slot, best, fresh);
++		ret = hyos_ab_io(devt, raw, true);
++		if (ret)
++			pr_err("cannot write misc (%d)\n", ret);
++	}
++	pr_info("booting slot %s\n", hyos_ab_suffix[best]);
++	hyos_ab_append(hyos_ab_suffix[best]);
++}
+diff --git a/init/main.c b/init/main.c
+index 5fed6807e..686efb9d7 100644
+--- a/init/main.c
++++ b/init/main.c
+@@ -1150,6 +1150,8 @@ static inline void mark_readonly(void)
+ extern void gpio_dvs_check_initgpio(void);
+ #endif
+ 
++extern void __init hyos_ab_select(void);
++
+ static int __ref kernel_init(void *unused)
+ {
+ 	int ret;
+@@ -1166,6 +1168,8 @@ static int __ref kernel_init(void *unused)
+ #endif /* CONFIG_SEC_GPIO_DVS */
+ 	/* need to finish all async __init code before freeing the memory */
+ 	async_synchronize_full();
++	/* HyOS990: A/B slot from misc, before init reads the command line (hyos.ab=1 only). */
++	hyos_ab_select();
+ 	ftrace_free_init_mem();
+ 	jump_label_invalidate_initmem();
+ 	free_initmem();

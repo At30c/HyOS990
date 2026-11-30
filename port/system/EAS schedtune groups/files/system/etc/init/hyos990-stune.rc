@@ -1,0 +1,42 @@
+# HyOS990 (port/system/EAS schedtune groups): the Android 11 Samsung system init.rc created the
+# EAS schedtune groups under /dev/stune; the HyperOS (Android 17) init.rc does not, so every
+# task_profiles SetCgroup into /dev/stune/<group> failed with ENOENT (27/11/2026,
+# out/logs/lineage-boot-20261127T0442) and no app got the EMS top-app placement and boost that
+# init.exynos990.rc configures. Groups: the schedtune paths of vendor/etc/task_profiles.json.
+# early-init runs after the SetupCgroups builtin action and before the init.exynos990.rc writes; init (not vendor_init) may chown the cgroup files that system_server writes.
+on early-init
+    mkdir /dev/stune/foreground 0755 system system
+    mkdir /dev/stune/background 0755 system system
+    mkdir /dev/stune/top-app 0755 system system
+    mkdir /dev/stune/rt 0755 system system
+    mkdir /dev/stune/camera-daemon 0755 system system
+    mkdir /dev/stune/nnapi-hal 0755 system system
+    chown system system /dev/stune
+    chown system system /dev/stune/tasks
+    chown system system /dev/stune/cgroup.procs
+    chmod 0664 /dev/stune/tasks
+    chmod 0664 /dev/stune/cgroup.procs
+    chown system system /dev/stune/foreground/tasks
+    chmod 0664 /dev/stune/foreground/tasks
+    chown system system /dev/stune/foreground/cgroup.procs
+    chmod 0664 /dev/stune/foreground/cgroup.procs
+    chown system system /dev/stune/background/tasks
+    chmod 0664 /dev/stune/background/tasks
+    chown system system /dev/stune/background/cgroup.procs
+    chmod 0664 /dev/stune/background/cgroup.procs
+    chown system system /dev/stune/top-app/tasks
+    chmod 0664 /dev/stune/top-app/tasks
+    chown system system /dev/stune/top-app/cgroup.procs
+    chmod 0664 /dev/stune/top-app/cgroup.procs
+    chown system system /dev/stune/rt/tasks
+    chmod 0664 /dev/stune/rt/tasks
+    chown system system /dev/stune/rt/cgroup.procs
+    chmod 0664 /dev/stune/rt/cgroup.procs
+    chown system system /dev/stune/camera-daemon/tasks
+    chmod 0664 /dev/stune/camera-daemon/tasks
+    chown system system /dev/stune/camera-daemon/cgroup.procs
+    chmod 0664 /dev/stune/camera-daemon/cgroup.procs
+    chown system system /dev/stune/nnapi-hal/tasks
+    chmod 0664 /dev/stune/nnapi-hal/tasks
+    chown system system /dev/stune/nnapi-hal/cgroup.procs
+    chmod 0664 /dev/stune/nnapi-hal/cgroup.procs

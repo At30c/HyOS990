@@ -1,0 +1,2 @@
+# persist.vendor.smartchg (battery protection declaration) moved to product/Xiaomi battery
+# protection on 27/11/2026: system_ext labels it exported_system_prop and vendor_init was denied.

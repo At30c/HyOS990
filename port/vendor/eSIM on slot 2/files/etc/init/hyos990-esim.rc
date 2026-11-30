@@ -1,0 +1,11 @@
+# HyOS990: eSIM on slot 2 (see port/vendor/eSIM on slot 2 and docs/ims-esim.md).
+# Runs once, after boot, when the framework has already published the SIM state.
+service hyos_esim /vendor/bin/hyos_esim --esim-boot
+    class late_start
+    user radio
+    group radio
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start hyos_esim

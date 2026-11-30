@@ -1,0 +1,7 @@
+# HyOS990: HyperOS perf hints on the Exynos controls (see port/vendor/HyperOS performance HAL).
+service vendor.hyos-perf /vendor/bin/hw/vendor.hyos990.perf-service
+    interface aidl vendor.qti.hardware.perf2.IPerf/default
+    interface aidl vendor.xiaomi.hardware.uniperf.IUniperf/default
+    class hal
+    user system
+    group system

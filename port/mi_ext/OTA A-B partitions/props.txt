@@ -1,0 +1,1 @@
+ro.vendor.build.ab_ota_partitions=system,system_ext,system_dlkm,product,mi_ext,vendor,vendor_dlkm,odm

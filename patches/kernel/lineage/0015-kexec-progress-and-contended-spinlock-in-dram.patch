@@ -1,0 +1,276 @@
+From: HyOS990 <hyos990@hyos990>
+Date: Fri, 27 Nov 2026 22:30:00 -0300
+Subject: [PATCH 15/15] kexec progress and contended spinlock in DRAM; DRAM trace without ioremap
+
+ShitBootloader diagnosis (27/11/2026). On the LineageOS kernel the old kernel spins in
+queued_spin_lock_slowpath right after "Bye!" in machine_kexec and never reaches the purgatory
+(the purgatory PSCI-reset test and every head.S/start_kernel checkpoint ended in a watchdog dump).
+machine_kexec writes its steps, and queued_spin_lock_slowpath (only while kexec is in progress)
+the contended lock, its value (with the Samsung owner byte of CONFIG_SEC_DEBUG_QSPIN_OWNER) and
+three return addresses, to the last 128 bytes of the ramoops region, which survives the watchdog
+reset. The next boot prints "HyOS990 kexec progress: ..." and clears it. The steps and the first
+contended lock are also printed with pr_emerg, because the kernel log of the hung kernel reaches
+the Samsung reset summary (/proc/reset_summary), which survives the watchdog. cpu_soft_restart() is open-coded in machine_kexec with
+marks before the identity map and before the jump to the physical __cpu_soft_restart.
+
+The ramoops region is RAM in the linear map, where arm64 ioremap() refuses to map and returns
+NULL: the DRAM initcall trace of patch 0009 (ExtremeKRNL 0022) never wrote anything. Both records
+now use the linear address with explicit cache clean/invalidate.
+
+--- a/arch/arm64/kernel/machine_kexec.c
++++ b/arch/arm64/kernel/machine_kexec.c
+@@ -26,6 +26,74 @@
+ 
+ #include "cpu-reset.h"
+ 
++/*
++ * HyOS990 kexec progress (ShitBootloader diagnosis, 27/11/2026). On the LineageOS kernel the old kernel
++ * spins in queued_spin_lock_slowpath after "Bye!" and never reaches the purgatory, so the steps of
++ * machine_kexec and the last contended spinlock (address, value with the Samsung owner byte, three
++ * return addresses) go to the last 128 bytes of the ramoops region in DRAM, which survives the
++ * watchdog reset. That region is RAM in the linear map, where arm64 ioremap() refuses to map
++ * (it returns NULL), so the record is written through the linear address and cleaned to the
++ * point of coherency after every write. The next boot prints them (init/main.c) and clears them. Nothing is written
++ * outside kexec.
++ */
++#define HYOS_KEXEC_PROGRESS_PHYS (0xeb308000UL + 0x8000UL - 128)
++#define HYOS_KEXEC_PROGRESS_MAGIC 0x32584b48 /* "HKX2" */
++
++struct hyos_kexec_progress {
++	u32 magic;
++	u32 step;
++	u64 lock;
++	u64 val;
++	u64 caller[3];
++};
++
++static struct hyos_kexec_progress *hyos_kexec_progress;
++bool hyos_kexec_watch_locks;
++
++static int __init hyos_kexec_progress_map(void)
++{
++	if (pfn_valid(__phys_to_pfn(HYOS_KEXEC_PROGRESS_PHYS)))
++		hyos_kexec_progress = phys_to_virt(HYOS_KEXEC_PROGRESS_PHYS);
++	pr_info("HyOS990 kexec progress record: %px (pfn_valid %d)\n", hyos_kexec_progress,
++		pfn_valid(__phys_to_pfn(HYOS_KEXEC_PROGRESS_PHYS)));
++	return 0;
++}
++late_initcall(hyos_kexec_progress_map);
++
++static atomic_t hyos_kexec_lock_printed;
++
++/*
++ * The steps and the first contended lock are also printed: the kernel log of a hung kernel reaches
++ * the Samsung reset summary (/proc/reset_summary, "End of Kmsg"), which survives the watchdog.
++ */
++static void hyos_kexec_mark(u32 step)
++{
++	pr_emerg("HyOS990 kexec step %u\n", step);
++	if (!hyos_kexec_progress)
++		return;
++	WRITE_ONCE(hyos_kexec_progress->step, step);
++	WRITE_ONCE(hyos_kexec_progress->magic, HYOS_KEXEC_PROGRESS_MAGIC);
++	__flush_dcache_area(hyos_kexec_progress, sizeof(*hyos_kexec_progress));
++}
++
++/* Called from queued_spin_lock_slowpath while hyos_kexec_watch_locks is set. */
++void notrace hyos_kexec_lock_note(void *lock, u32 val, unsigned long a0, unsigned long a1,
++				  unsigned long a2)
++{
++	if (hyos_kexec_progress) {
++		WRITE_ONCE(hyos_kexec_progress->lock, (u64)(unsigned long)lock);
++		WRITE_ONCE(hyos_kexec_progress->val, val);
++		WRITE_ONCE(hyos_kexec_progress->caller[0], a0);
++		WRITE_ONCE(hyos_kexec_progress->caller[1], a1);
++		WRITE_ONCE(hyos_kexec_progress->caller[2], a2);
++		WRITE_ONCE(hyos_kexec_progress->step, READ_ONCE(hyos_kexec_progress->step) | 0x100);
++		__flush_dcache_area(hyos_kexec_progress, sizeof(*hyos_kexec_progress));
++	}
++	if (!atomic_xchg(&hyos_kexec_lock_printed, 1))
++		pr_emerg("HyOS990 kexec lock %px val 0x%x: %pS < %pS < %pS\n", lock, val, (void *)a0,
++			 (void *)a1, (void *)a2);
++}
++
+ /* Global variables for the arm64_relocate_new_kernel routine. */
+ extern const unsigned char arm64_relocate_new_kernel[];
+ extern const unsigned long arm64_relocate_new_kernel_size;
+@@ -154,6 +222,10 @@
+ 	/*
+ 	 * New cpus may have become stuck_in_kernel after we loaded the image.
+ 	 */
++	if (!in_kexec_crash) {
++		hyos_kexec_mark(1);
++		WRITE_ONCE(hyos_kexec_watch_locks, true);
++	}
+ 	BUG_ON(!in_kexec_crash && (stuck_cpus || (num_online_cpus() > 1)));
+ 	WARN(in_kexec_crash && (stuck_cpus || smp_crash_stop_failed()),
+ 		"Some CPUs may be stale, kdump will be unreliable.\n");
+@@ -195,6 +267,7 @@
+ 			     (uintptr_t)reboot_code_buffer +
+ 			     arm64_relocate_new_kernel_size);
+ 
++	hyos_kexec_mark(3);
+ 	/* Flush the kimage list and its buffers. */
+ 	kexec_list_flush(kimage);
+ 
+@@ -202,9 +275,12 @@
+ 	if ((kimage != kexec_crash_image) && (kimage->head & IND_DONE))
+ 		kexec_segment_flush(kimage);
+ 
++	hyos_kexec_mark(4);
+ 	pr_info("Bye!\n");
++	hyos_kexec_mark(5);
+ 
+ 	local_daif_mask();
++	hyos_kexec_mark(6);
+ 
+ 	/*
+ 	 * cpu_soft_restart will shutdown the MMU, disable data caches, then
+@@ -215,7 +291,21 @@
+ 	 * relocation is complete.
+ 	 */
+ 
+-	cpu_soft_restart(reboot_code_buffer_phys, kimage->head, kimage->start, 0);
++	/*
++	 * HyOS990: cpu_soft_restart() (cpu-reset.h) open-coded with two more marks: 7 (+0x10 when it asks
++	 * EL2 for the soft restart) before the identity map is installed, 8 right before the call to the
++	 * physical copy of __cpu_soft_restart.
++	 */
++	{
++		typeof(__cpu_soft_restart) *restart;
++		unsigned long el2_switch = !is_kernel_in_hyp_mode() && is_hyp_mode_available();
++
++		restart = (void *)__pa_function(__cpu_soft_restart);
++		hyos_kexec_mark(7 | (el2_switch ? 0x10 : 0));
++		cpu_install_idmap();
++		hyos_kexec_mark(8);
++		restart(el2_switch, reboot_code_buffer_phys, kimage->head, kimage->start, 0);
++	}
+ 
+ 	BUG(); /* Should never get here. */
+ }
+--- a/init/main.c
++++ b/init/main.c
+@@ -997,26 +997,66 @@
+ 	u64 fn;
+ };
+ 
+-static void hyos_kexec_trace_report(void)
++/*
++ * HyOS990 kexec progress of the previous (old) kernel, written by machine_kexec (patch 0015) 128 bytes
++ * before the end of the ramoops region: last step (1 entry, 3 code copied, 4 before "Bye!", 5 after it,
++ * 6 interrupts masked, 7 (+0x10: EL2 soft restart) before the identity map, 8 before the jump to
++ * the physical __cpu_soft_restart; bit 8 = a contended spinlock was noted) and that lock.
++ */
++#define HYOS_KEXEC_PROGRESS_PHYS (0xeb308000UL + 0x8000UL - 128)
++#define HYOS_KEXEC_PROGRESS_MAGIC 0x32584b48 /* "HKX2" */
++
++/*
++ * The ramoops region is RAM in the linear map: arm64 ioremap() refuses RAM (it returns NULL), which
++ * silently disabled this trace until patch 0015. Use the linear address and clean/invalidate the
++ * cache lines around each access, so the record reaches DRAM before a watchdog reset and is read
++ * from DRAM after it.
++ */
++static void *hyos_kexec_ram(phys_addr_t phys)
+ {
+-	struct hyos_kexec_trace __iomem *trace = ioremap(HYOS_KEXEC_TRACE_PHYS, sizeof(*trace));
++	return pfn_valid(__phys_to_pfn(phys)) ? phys_to_virt(phys) : NULL;
++}
+ 
+-	if (!trace)
++static void hyos_kexec_progress_report(void)
++{
++	u64 *p = hyos_kexec_ram(HYOS_KEXEC_PROGRESS_PHYS);
++	u32 *w = (u32 *)p;
++
++	if (!p)
+ 		return;
+-	if (readl(&trace->magic) == HYOS_KEXEC_TRACE_MAGIC) {
+-		u64 fn = readq(&trace->fn);
++	__inval_dcache_area(p, 56);
++	if (READ_ONCE(w[0]) == HYOS_KEXEC_PROGRESS_MAGIC) {
++		pr_emerg("HyOS990 kexec progress: previous kernel stopped at step 0x%x; lock %px (%pS) val 0x%llx; callers %pS < %pS < %pS (0x%llx 0x%llx 0x%llx)\n",
++			 READ_ONCE(w[1]), (void *)(unsigned long)p[1], (void *)(unsigned long)p[1], p[2],
++			 (void *)(unsigned long)p[3], (void *)(unsigned long)p[4], (void *)(unsigned long)p[5],
++			 p[3], p[4], p[5]);
++		WRITE_ONCE(w[0], 0);
++		__flush_dcache_area(p, 56);
++	}
++}
++
++static void hyos_kexec_trace_report(void)
++{
++	struct hyos_kexec_trace *trace = hyos_kexec_ram(HYOS_KEXEC_TRACE_PHYS);
+ 
+-		pr_emerg("HyOS990 kexec trace: previous kexec'd kernel stopped in initcall #%u %pS (0x%llx)\n",
+-			 readl(&trace->count), (void *)(unsigned long)fn, fn);
+-		writel(0, &trace->magic);
++	if (trace) {
++		__inval_dcache_area(trace, sizeof(*trace));
++		if (READ_ONCE(trace->magic) == HYOS_KEXEC_TRACE_MAGIC) {
++			u64 fn = READ_ONCE(trace->fn);
++
++			pr_emerg("HyOS990 kexec trace: previous kexec'd kernel stopped in initcall #%u %pS (0x%llx)\n",
++				 READ_ONCE(trace->count), (void *)(unsigned long)fn, fn);
++			WRITE_ONCE(trace->magic, 0);
++			__flush_dcache_area(trace, sizeof(*trace));
++		}
+ 	}
+-	iounmap(trace);
++	hyos_kexec_progress_report();
+ }
+ 
+ static void hyos_kexec_trace_initcall(initcall_t fn)
+ {
+ 	static void __iomem *inform3;
+-	static struct hyos_kexec_trace __iomem *trace;
++	static struct hyos_kexec_trace *trace;
+ 	static u32 count;
+ 	static bool reported;
+ 
+@@ -1032,12 +1072,12 @@
+ 	if (inform3)
+ 		writel((u32)(unsigned long)fn, inform3);
+ 	if (!trace)
+-		trace = ioremap(HYOS_KEXEC_TRACE_PHYS, sizeof(*trace));
++		trace = hyos_kexec_ram(HYOS_KEXEC_TRACE_PHYS);
+ 	if (trace) {
+-		writeq((u64)(unsigned long)fn, &trace->fn);
+-		writel(++count, &trace->count);
+-		writel(HYOS_KEXEC_TRACE_MAGIC, &trace->magic);
+-		wmb();
++		WRITE_ONCE(trace->fn, (u64)(unsigned long)fn);
++		WRITE_ONCE(trace->count, ++count);
++		WRITE_ONCE(trace->magic, HYOS_KEXEC_TRACE_MAGIC);
++		__flush_dcache_area(trace, sizeof(*trace));
+ 	}
+ }
+ 
+--- a/kernel/locking/qspinlock.c
++++ b/kernel/locking/qspinlock.c
+@@ -317,6 +317,12 @@
+  * contended             :    (*,x,y) +--> (*,0,0) ---> (*,0,1) -'  :
+  *   queue               :         ^--'                             :
+  */
++#ifdef CONFIG_ARM64
++/* HyOS990 kexec diagnosis (arch/arm64/kernel/machine_kexec.c, patch 0015). */
++extern bool hyos_kexec_watch_locks;
++void hyos_kexec_lock_note(void *lock, u32 val, unsigned long a0, unsigned long a1, unsigned long a2);
++#endif
++
+ void queued_spin_lock_slowpath(struct qspinlock *lock, u32 val)
+ {
+ 	struct mcs_spinlock *prev, *next, *node;
+@@ -327,6 +333,12 @@
+ #endif
+ 
+ 	BUILD_BUG_ON(CONFIG_NR_CPUS >= (1U << _Q_TAIL_CPU_BITS));
++#ifdef CONFIG_ARM64
++	if (unlikely(READ_ONCE(hyos_kexec_watch_locks)))
++		hyos_kexec_lock_note(lock, atomic_read(&lock->val), _RET_IP_,
++				     (unsigned long)__builtin_return_address(1),
++				     (unsigned long)__builtin_return_address(2));
++#endif
+ 
+ 	if (pv_enabled())
+ 		goto pv_queue;
