@@ -5273,3 +5273,21 @@ User request: continue the OTA project (ShitStockMod model).
   mke2fs logged `siginh`/`rlimitinh`/`noatsecure` and ioctl `0x127b` (BLKPBSZGET) on prism, without
   effect on the format; the rescue module now allows them (`allowx`), compiled on the device,
   for the next build (0.2.2 itself was not rebuilt).
+- **0.2.2 published and beta opened (user: "pode publicar só o completo depois do teste", then
+  "criar um zip pra galera que ainda não tem o sistema ... deixar o repo público ... issues do
+  Git"):**
+  - Release `0.2.2` of `At30c/HyOS990-OTA` is live as the latest (full A/B package only; the
+    public manifest returns 0.2.2, timestamp 1796074164). Release notes point to the source repo,
+    the install guide and the Issues; the changelog line about incremental updates was dropped
+    from the notes and the manifest (the 0.2.1 incremental was not published). `ota_publish.sh`
+    default release notes no longer say the parts can be installed from TWRP (they are an A/B
+    payload ZIP).
+  - New public repository `At30c/HyOS990` (Issues on) with this tree: secrets audit first (only
+    the public AOSP test keys in `security/`, upstream patch author emails, no device identifiers;
+    `last_kmsg` and `.claude/` ignored). Commits use the GitHub noreply address. `LICENSE`:
+    GPL-3.0 (own code GPL-3.0-or-later, required by the UN1CA-derived scripts; third-party files keep
+    their licenses), noted in README.
+  - `docs/beta-status.md`: what works, what does not and what is not checked yet (English, as the
+    user chose), linked from README; `docs/install.md` sends bug reports to the Issues.
+  - Recovery ZIP for fresh installs being built (`./build.sh y2slte package --format zip`); the user
+    hosts it outside GitHub (over the 2 GiB asset limit).

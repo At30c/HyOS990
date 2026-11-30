@@ -191,7 +191,7 @@ upload() {
     [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "Invalid repository: $repo"
     if ! gh release view "$version" -R "$repo" >/dev/null 2>&1; then
         gh release create "$version" -R "$repo" --draft --title "HyOS990 $version" \
-            --notes "HyOS990 $version for $device. Install through the Updater (OTA) or through TWRP (join the parts)."
+            --notes "HyOS990 $version for $device. System update for the HyOS990 Updater (virtual A/B); these parts are not a recovery ZIP. Fresh installs and bug reports: https://github.com/At30c/HyOS990 (docs/install.md, Issues)."
     fi
     local files=("$dir"/HyOS990_*.zip.[0-9][0-9][0-9] "$manifest")
     gh release upload "$version" -R "$repo" --clobber "${files[@]}"

@@ -119,7 +119,8 @@ is only needed when the release notes say so.
 
 ## 6. Reporting bugs
 
-Report through the channel given in the release notes, with:
+Report in the [Issues](https://github.com/At30c/HyOS990/issues) of the project (or the channel given in
+the release notes), with:
 
 - the HyOS990 version (Settings → About phone, or `adb shell getprop ro.hyos.version`);
 - what you did and what happened, and whether it happens again;

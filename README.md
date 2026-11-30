@@ -8,6 +8,9 @@ and packaging. How the port works on the device is still being validated.
 **Installing on a phone:** see [docs/install.md](docs/install.md) (tester guide: bootloader unlock,
 OrangeFox, installation, updates, bug reports and the way back to the Samsung firmware).
 
+**Beta status:** [docs/beta-status.md](docs/beta-status.md) (what works and what does not). Bug reports:
+[Issues](https://github.com/At30c/HyOS990/issues).
+
 **29/11/2026: the Samsung firmware was removed from the build.** The only vendor base is the
 LineageOS 24.0 y2s vendor, with the LineageOS kernel; the Samsung downloads/extraction, the
 ExtremeKRNL and CIP kernels, the Samsung-only modules and their scripts and tests were deleted

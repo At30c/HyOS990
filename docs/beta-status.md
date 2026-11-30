@@ -1,0 +1,51 @@
+# HyOS990 beta: what works and what does not
+
+HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`), on the LineageOS 24.0
+vendor and kernel. Current version: **0.2.2**. Install guide: [docs/install.md](install.md).
+Report bugs in the [Issues](https://github.com/At30c/HyOS990/issues).
+
+The S20+ 5G (SM-G986B, `y2s`) has not been tested yet; do not install on it without talking to the
+project first.
+
+## Works
+
+- Boot, setup, Xiaomi launcher, HyperOS animations and blur.
+- Encryption of `/data` (file-based plus metadata), with a PIN/password; the OrangeFox recovery of
+  the project can decrypt it.
+- System updates through the HyperOS Updater (virtual A/B: installs in the background, one
+  reboot).
+- Display: 1440p and 1080p, 120 Hz, brightness, reading mode, black and white, warm/cool color
+  scheme, Samsung punch-hole with the dynamic island.
+- Ultrasonic in-display fingerprint (enroll and unlock).
+- Wi-Fi.
+- Calls on the physical SIM; eSIM profiles managed from Settings (Xiaomi LPA); disabling the
+  physical SIM.
+- Audio: speaker, microphone, sound recorder, Bluetooth audio.
+- Battery protection (charge limit at 80%) and reverse wireless charging (PowerShare).
+- HyperOS app freezer (Greeze) and performance boost.
+- Hardware video decoding (Exynos OMX).
+- Root through KernelSU-Next (only for apps you allow in its Manager).
+
+## Does not work or is incomplete
+
+- **Mobile data on the eSIM**: voice works, data still fails.
+- **IMS**: no VoLTE, VoWiFi or video calls (the HyperOS IMS is Qualcomm-only).
+- **Software codecs removed with the LineageOS vendor**: APE, QCELP, WMA, WMV, Dolby AC-4 and
+  E-AC-3 audio/video formats.
+- **AV1 video** decodes in software only (slower in some apps).
+- **Always-on display** may light up by itself in some cases (under investigation).
+- **Double tap to wake** and the AOD touch features are being reworked for the LineageOS kernel.
+- **Dolby/MiSound effects** are not mapped to the Samsung Dolby on this vendor yet.
+- Incremental updates: the Updater supports them, but for now each update downloads the full
+  system (about 6 GB).
+
+## Not checked yet
+
+Please report how these behave on your phone: cameras (all lenses, video recording), GPS, NFC,
+mobile data on a physical SIM, hotspot, wired headphones, Android Auto, banking apps and Play
+Integrity, DRM video (Netflix and others).
+
+## Before you install
+
+- Unlocking the bootloader trips Knox for good and erases the phone.
+- This is a beta: keep backups, and expect bugs.
