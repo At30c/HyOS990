@@ -4,8 +4,8 @@ HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`), on 
 vendor and kernel. Current version: **0.2.2**. Install guide: [docs/install.md](install.md).
 Report bugs in the [Issues](https://github.com/At30c/HyOS990/issues).
 
-The S20+ 5G (SM-G986B, `y2s`) has not been tested yet; do not install on it without talking to the
-project first.
+**This beta is only for the S20+ LTE (SM-G985F).** There is no build for the S20+ 5G (SM-G986B,
+`y2s`) or any other model yet, and the installer refuses other devices.
 
 ## Works
 
