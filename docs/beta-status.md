@@ -9,7 +9,7 @@ SHA-256 of the beta 0.2.2 files (check them against this page, not only the copy
 
 ```
 f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte_20261130.zip
-108b6c73c59bf712fab0b3c5cccc52249bad3d57c267b7396c1c3f4135be3a7f  OrangeFox_y2slte_recovery.tar
+1d9ad125acb894b3b4727477c509290b70e297f187f80839fcb3d84bf8c5e553  OrangeFox_y2slte_recovery.tar
 ```
 
 **This beta is only for the S20+ LTE (SM-G985F).** There is no build for the S20+ 5G (SM-G986B,
@@ -55,8 +55,6 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 - **Always-on display** may light up by itself in some cases (under investigation).
 - **Double tap to wake** and the AOD touch features are being reworked for the LineageOS kernel.
 - **Dolby/MiSound effects** are not mapped to the Samsung Dolby on this vendor yet.
-- **MTP in the OrangeFox recovery**: copying files hangs at 0%. Use `adb sideload` or `adb push`
-  (see the install guide).
 - Incremental updates: the Updater supports them, but for now each update downloads the full
   system (about 6 GB).
 

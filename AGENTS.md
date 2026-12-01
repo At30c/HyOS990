@@ -5330,3 +5330,8 @@ User request: continue the OTA project (ShitStockMod model).
   - Tester report (30/11): MTP in OrangeFox hangs at 0% after Format Data (known OrangeFox_y2s issue:
     listing objects hangs on the FunctionFS bulk endpoint). `docs/install.md` now warns about it and
     recommends `adb sideload`; listed in `docs/beta-status.md`.
+  - OrangeFox MTP fixed (30/11): GetObjectPropList sent DateModified/DateAdded/OriginalReleaseDate as uint64
+    and libmtp (gvfs) crashed opening the device; OrangeFox_y2s patch 0002, CI run 46555684244, validated
+    (listing, 300 MB both ways, hashes equal). The beta tar now uses that CI recovery (SHA-256
+    `1d9ad125...e553`, also with the USB and ICCC fixes); `docs/install.md` lists MTP again and
+    `docs/beta-status.md` drops it. The gofile copy must be replaced by the user.
