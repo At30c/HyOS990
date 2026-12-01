@@ -1,0 +1,24 @@
+From: HyOS990
+Subject: [PATCH] camera: OIS MCU probe without a camera core
+
+ois_mcu_probe dereferenced core->vender.private_data, which is NULL when the camera core did not
+probe; the kernel started by the ShitBootloader kexec panicked there (01/12/2026). Fail the
+probe instead.
+---
+--- a/drivers/media/platform/exynos/camera/vendor/mcd/is-ois-mcu.c
++++ b/drivers/media/platform/exynos/camera/vendor/mcd/is-ois-mcu.c
+@@ -2802,6 +2802,14 @@
+ 	struct is_vender_specific *specific;
+ 
+ 	core = (struct is_core *)dev_get_drvdata(is_dev);
++	/*
++	 * HyOS990: the camera core may not have probed (seen in a kernel started by the ShitBootloader
++	 * kexec), leaving core or its vendor data NULL; the probe below dereferenced it.
++	 */
++	if (!core || !core->vender.private_data) {
++		err("camera core not ready, OIS MCU not probed");
++		return -ENODEV;
++	}
+ 
+ 	dnode = pdev->dev.of_node;
+ 

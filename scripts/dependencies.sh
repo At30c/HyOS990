@@ -107,7 +107,7 @@ HYOS_EXTRACT=(lz4 simg2img lpunpack tar gzip head tail stat pgrep readlink sleep
 HYOS_TESTS=(zip lpmake fsck.f2fs dump.f2fs debugfs e2fsck gcc g++ awk secilc)
 # Group 6 — Kernel: ExtremeKRNL's original Android Clang/LLVM package and
 # build utilities. The system clang does not replace android-clang.
-HYOS_KERNEL=(android-clang extreme-mkbootimg extreme-mkdtimg curl tar gzip xargs cpio zip date sed cmp
+HYOS_KERNEL=(android-clang ccache extreme-mkbootimg extreme-mkdtimg curl tar gzip xargs cpio zip date sed cmp
     bc flex bison make gcc g++ perl git nproc flock head tail stat readlink find sort cut tr grep
     cp rm mkdir mv chmod sha256sum sha1sum dd od cat mktemp dirname touch)
 # Group 7 — Images and packages: images and package stages (EROFS with fs_config, super,
@@ -176,7 +176,7 @@ declare -A HYOS_APT=(
     [bc]=bc [flex]=flex [bison]=bison [make]=make [g++]=g++ [nproc]=coreutils
     [grep]=grep [sha1sum]=coreutils [dd]=coreutils [xargs]=findutils [date]=coreutils [cmp]=diffutils [clang++]=clang
     [cargo]=cargo [rustc]=rustc
-    [brotli]=brotli [cpio]=cpio [gcc]=gcc [perl]=perl [git]=git [clang]=clang [ld.lld]=lld [llvm-ar]=llvm [llvm-nm]=llvm
+    [brotli]=brotli [ccache]=ccache [cpio]=cpio [gcc]=gcc [perl]=perl [git]=git [clang]=clang [ld.lld]=lld [llvm-ar]=llvm [llvm-nm]=llvm
     [llvm-objcopy]=llvm [llvm-objdump]=llvm [llvm-readelf]=llvm [llvm-strip]=llvm
     [java]=openjdk-21-jre-headless [javac]=openjdk-21-jdk-headless
     [cmake]=cmake [ninja]=ninja-build [pkg-config]=pkg-config

@@ -5347,3 +5347,13 @@ User request: continue the OTA project (ShitStockMod model).
   flashed by a vendor service after the new slot is confirmed, previous kernel saved on prism, the SBL
   restoring it after a failed boot) and set aside by the user: the SBL stays with the smart recovery for
   now, and A/B updates keep leaving the kernel alone (single `boot` partition, no rollback).
+- kexec of the ShitBootloader resumed (01/12, user request; logs in `out/diagnostics/kexec-20261201/`): with
+  patches 0017/0018 the kexec'd kernel now runs about 3.5 s. It panicked in `ois_mcu_probe` (NULL camera
+  core; new patch `0020` fails the probe), then in `is_paf0s_video_probe` (BUG, same cause). The cause is
+  in the secure world: in the second kernel `tzdev` fails (`tz_iwio_alloc_aux_channel` -16, error -108),
+  `SMC_SECCAM_INIT` returns 4097 (camera core not probed) and SRPMB `wsm smc init` fails: TEEGRIS and the
+  EL3 accept those initializations once per physical boot. Without tzdev there is no keymaster, so the
+  encrypted /data cannot open in a kexec'd kernel. A kexec A/B would need a loader stage that never
+  initializes the secure world (a TEE-less kernel or U-Boot). Kernel build now uses ccache
+  (`CCACHE_DIR=out/.cache/ccache-kernel`, `ccache` in the kernel group). The device was put back on the
+  plain ROM boot.img with the rebuilt kernel (KernelSU 30401), `kexec_enable` removed.

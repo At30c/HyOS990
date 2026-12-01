@@ -72,7 +72,10 @@ fi
 # Samsung build variables of build_kernel.sh.
 C="$HYOS_CLANG_DIR/bin"
 export PATH="$C:$PATH" PLATFORM_VERSION=11 ANDROID_MAJOR_VERSION=r SEC_BUILD_CONF_VENDOR_BUILD_OS=13
-make_args=(-C "$src" O="$build" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="$C/clang" LD="$C/ld.lld"
+# ccache (01/12/2026, user request: faster rebuilds between kexec tests): keyed on the compiler and
+# flags; paths under the source tree are made relative so the cache survives a new checkout.
+export CCACHE_DIR="$HYOS_OUT_DIR/.cache/ccache-kernel" CCACHE_BASEDIR="$src" CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=8G
+make_args=(-C "$src" O="$build" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache $C/clang" LD="$C/ld.lld"
     AR="$C/llvm-ar" NM="$C/llvm-nm" OBJCOPY="$C/llvm-objcopy" OBJDUMP="$C/llvm-objdump"
     STRIP="$C/llvm-strip" HOSTCC="$C/clang" HOSTCXX="$C/clang++"
     CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu-)
