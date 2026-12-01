@@ -5327,3 +5327,6 @@ User request: continue the OTA project (ShitStockMod model).
     `108b6c73...3a7f`). Details in the OrangeFox_y2s AGENTS.
   - Beta downloads hosted by the user on gofile (https://gofile.io/d/dQycO1N9); linked from
     `docs/install.md` and `docs/beta-status.md`, with the SHA-256 of both files on the status page.
+  - Tester report (30/11): MTP in OrangeFox hangs at 0% after Format Data (known OrangeFox_y2s issue:
+    listing objects hangs on the FunctionFS bulk endpoint). `docs/install.md` now warns about it and
+    recommends `adb sideload`; listed in `docs/beta-status.md`.

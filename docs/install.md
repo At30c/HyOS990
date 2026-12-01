@@ -77,10 +77,13 @@ The order matters; it is the one validated on the device.
 1. In OrangeFox: **Menu → Manage partitions → Data → Format Data**, type `yes`. This removes the
    Samsung encryption, which the recovery cannot read.
 2. Reboot to the recovery (**Menu → Reboot → Recovery**), so `/data` is mounted again.
-3. Copy the ZIP from the computer. Either:
-   - `adb push HyOS990_<device>_<date>.zip /sdcard/`, or
-   - **Menu → ADB sideload** in OrangeFox and `adb sideload HyOS990_<device>_<date>.zip` (skip
-     step 4).
+3. Send the ZIP from the computer with adb. **MTP (copying in the file manager of the computer)
+   does not work in this OrangeFox build: the transfer hangs at 0%.** Either:
+   - **Menu → ADB sideload** in OrangeFox, swipe, then `adb sideload HyOS990_<device>_<date>.zip`
+     on the computer (recommended; it installs directly, skip step 4). The computer shows the
+     progress stopping around 47% when the installer is done: that is normal for this kind of
+     package, check the result on the phone; or
+   - `adb push HyOS990_<device>_<date>.zip /sdcard/`, then step 4.
 4. Install the ZIP (**Files**, tap it, swipe). The installer recreates the dynamic partitions in the
    A/B layout (slot `_a`), writes the system images, vbmeta, boot and dtbo. It takes several
    minutes.
