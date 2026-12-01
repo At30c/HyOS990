@@ -5310,3 +5310,13 @@ User request: continue the OTA project (ShitStockMod model).
     `--delete_apn_changes`), so after the Odin flash with Auto Reboot the bootloader goes straight to
     the recovery (OrangeFox ignores those options). `docs/install.md` now says to keep Auto Reboot on.
     New tar SHA-256 `67dacfe3...7fc1`.
+  - Odin recovery package retested on the device with Heimdall (user: odin4 always fails): RECOVERY,
+    VBMETA and CACHE written, reboot went straight into OrangeFox. The recovery USB then kept dropping
+    and charging stopped: duplicate adb gadget action in OrangeFox_y2s `init.recovery.usb.rc` (998
+    rebinds in 24 s); fixed there, repacked recovery written and stable. The tar now carries that
+    recovery (SHA-256 `6f16cac0...24c2`). Recovery PIN decryption fails on the 0.2.2 data (key OS patch
+    level 2048-00 > recovery 2026-11); see the OrangeFox_y2s AGENTS entry. Memory: flash with Heimdall.
+  - Recovery ZIP `HyOS990_y2slte_20261130.zip` validated on the device (30/11): sideloaded from the fixed
+    OrangeFox without Format Data, "script succeeded" in 487 s, super rewritten and slot reset to `_a`
+    (no E1002), boot to 0.2.2 on `_a`; the user confirmed apps and data intact after the PIN. The
+    Format Data steps of a fresh install were not repeated.
