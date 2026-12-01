@@ -76,6 +76,11 @@ make_args=(-C "$src" O="$build" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="$C/clang" LD="$
     AR="$C/llvm-ar" NM="$C/llvm-nm" OBJCOPY="$C/llvm-objcopy" OBJDUMP="$C/llvm-objdump"
     STRIP="$C/llvm-strip" HOSTCC="$C/clang" HOSTCXX="$C/clang++"
     CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu-)
+# KernelSU-Next comes from patch 0004 as plain files (no .git), so its Kbuild fell back to version 1
+# and tag v0.0.1, which the Manager showed as "v0.0.1 (1-6)". Pin the values it reports for the
+# imported legacy commit e5f5ec998de8: code 30401 (30000 + commit count + 289, as the ExtremeKRNL
+# build of the same commit reported) and the closest upstream tag, v3.4.0-legacy (01/12/2026).
+make_args+=(KSU_VERSION_OVERRIDE=30401 KSU_VERSION_TAG_OVERRIDE=v3.4.0-legacy)
 make "${make_args[@]}" exynos9830_defconfig "$device.config" hyos990.config
 make "${make_args[@]}" -j"$jobs"
 

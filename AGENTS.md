@@ -5338,3 +5338,8 @@ User request: continue the OTA project (ShitStockMod model).
 - eSIM stuck on 2G (01/12): TIM refuses CS on 2G for the eSIM (cause 17) and the modem stays there
   after leaving LTE; 2G removed for the eSIM on the device (allowed types `user=873348`), not a ROM
   change yet. Details in `docs/ims-esim.md`.
+- KernelSU-Next version in the Manager (01/12): the LineageOS kernel showed "v0.0.1 (1-6)" because the
+  imported KernelSU-Next tree (patch 0004) has no .git and its Kbuild fell back to code 1 / tag
+  v0.0.1. `scripts/lineage_kernel.sh` now passes `KSU_VERSION_OVERRIDE=30401` and
+  `KSU_VERSION_TAG_OVERRIDE=v3.4.0-legacy` (the values the ExtremeKRNL build of commit e5f5ec9
+  reported); kernel rebuilt, the build log shows both; not flashed (the next ROM ZIP carries it).
