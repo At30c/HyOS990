@@ -5335,3 +5335,6 @@ User request: continue the OTA project (ShitStockMod model).
     (listing, 300 MB both ways, hashes equal). The beta tar now uses that CI recovery (SHA-256
     `1d9ad125...e553`, also with the USB and ICCC fixes); `docs/install.md` lists MTP again and
     `docs/beta-status.md` drops it. The gofile copy must be replaced by the user.
+- eSIM stuck on 2G (01/12): TIM refuses CS on 2G for the eSIM (cause 17) and the modem stays there
+  after leaving LTE; 2G removed for the eSIM on the device (allowed types `user=873348`), not a ROM
+  change yet. Details in `docs/ims-esim.md`.

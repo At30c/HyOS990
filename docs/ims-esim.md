@@ -351,3 +351,20 @@ Other Qualcomm-only calls seen in the same boot (no visible effect found, left a
 IRadio does not implement (`IS_VONR_ENABLED`, `SET_LINK_CAPACITY_REPORTING_CRITERIA`,
 `SET_NULL_CIPHER_AND_INTEGRITY_ENABLED`: `REQUEST_NOT_SUPPORTED`, handled by the framework);
 `radio` reads of `ro.vendor.radio.*` (`vendor_radio_prop`) denied, defaults used.
+
+## 01/12/2026: eSIM falls to 2G after boot and stays there
+
+- User report: after a reboot the eSIM (TIM, slot 2) drops to "G" and only comes back after a reboot
+  or airplane mode plus forcing 4G. Logs: `out/diagnostics/sim-2g-20261201/`.
+- After boot the eSIM registered on LTE (voice and data), data validated; about 30 s later the modem
+  moved to EDGE on its own (no request from the framework). On 2G/EDGE the network refuses the CS
+  (voice) registration with cause 17 (`REG_DENIED_EM`, `reasonForDenial = 17`) and data does not
+  register, and the modem keeps retrying there instead of going back to LTE. An airplane toggle from
+  adb left it out of service for minutes in the same state.
+- On LTE only (`cmd phone set-allowed-network-types-for-users -s 1`, LTE|LTE_CA) it registered in 6 s
+  with voice (combined attach, CS fallback) and data in service. Calls in that mode were not tested
+  (no VoLTE/IMS on this vendor).
+- At the user's request 2G was removed for the eSIM: allowed types
+  UMTS|HSDPA|HSUPA|HSPA|LTE|HSPA+|TD_SCDMA|LTE_CA|NR (`user=873348`, stored in the subscription
+  database). Not yet a ROM change; to check: survival across reboots (HyperOS NetworkModeManager
+  re-applies a mode at boot) and whether 3G CS has the same refusal.
