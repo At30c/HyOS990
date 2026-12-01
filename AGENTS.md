@@ -5320,3 +5320,8 @@ User request: continue the OTA project (ShitStockMod model).
     OrangeFox without Format Data, "script succeeded" in 487 s, super rewritten and slot reset to `_a`
     (no E1002), boot to 0.2.2 on `_a`; the user confirmed apps and data intact after the PIN. The
     Format Data steps of a fresh install were not repeated.
+  - Recovery PIN decryption fixed (30/11): the 2048-00 patch level comes from the Samsung ICCC root of trust
+    (0xffff8300 on this unlocked device), which the system keymaster uses; the recovery lacked the ICCC TA
+    and fell back to its own security_patch prop (2026-11). OrangeFox_y2s `import_tee.sh` now ships the TA;
+    decryption with the PIN validated on the device. The Odin tar carries that recovery (SHA-256
+    `108b6c73...3a7f`). Details in the OrangeFox_y2s AGENTS.
