@@ -33,7 +33,8 @@ n=$(grep -c '^    mount_all /vendor/etc/fstab.${ro.hardware} --early$' "$rc")
 [[ -f $p/bin/toybox_vendor ]] || fail '/vendor/bin/toybox_vendor missing.'
 [[ -f $HYOS_PORT_DIR/system/system/bin/mke2fs ]] || fail '/system/bin/mke2fs missing.'
 v=$(tr -d '[:space:]' < "$sel/plat_sepolicy_vers.txt"); v=${v//./_}
-for t in init block_device e2fs e2fs_exec vendor_shell_exec vendor_toolbox_exec null_device logd logdw_socket; do
+for t in init block_device e2fs e2fs_exec vendor_shell_exec vendor_toolbox_exec null_device logd logdw_socket \
+    postinstall tmpfs cache_file system_file exported_default_prop properties_device proc labeledfs; do
     grep -qE "\((type|typeattribute) ${t}_$v\)" "$sel/plat_pub_versioned.cil" || fail "platform type missing: ${t}_$v"
 done
 sysfc="$HYOS_PORT_DIR/system/system/etc/selinux/plat_file_contexts"
@@ -50,6 +51,9 @@ awk '
         print "    exec u:r:hyos_rescue:s0 root root -- /vendor/bin/hyos_rescue.sh"
         print "    mount ext4 /dev/block/by-name/prism /mnt/rescue noatime nosuid nodev noauto_da_alloc"
         print "    restorecon /mnt/rescue"
+        print "    # HYOS990-RESCUE: the running slot kernel image for the ShitBootloader loader."
+        print "    restorecon_recursive /mnt/rescue/hyos990-boot"
+        print "    exec u:r:hyos_rescue:s0 root root -- /vendor/bin/hyos_rescue.sh kernel-slot"
     }' "$rc" > "$rc.new"
 cat "$rc.new" > "$rc"; rm -f -- "$rc.new"
 grep -q 'mount ext4 /dev/block/by-name/prism /mnt/rescue' "$rc" || fail 'rc edit failed.'
@@ -90,6 +94,28 @@ sed "s/@V@/$v/g" >> "$cil" <<'CIL'
 (allowx e2fs prism_block_device (ioctl blk_file (0x127b)))
 (allow e2fs_@V@ prism_block_device (blk_file (ioctl read write getattr lock append map open)))
 (allow init_@V@ prism_block_device (blk_file (read write getattr open ioctl)))
+; Kernel slot images for the ShitBootloader loader (01/12/2026): /mnt/rescue/hyos990-boot, written by
+; hyos_rescue (copy of the running slot, "kernel-slot") and by the A/B OTA postinstall
+; (port/system/Kernel slots for the ShitBootloader).
+(type hyos_kernel_slot_file)
+(roletype object_r hyos_kernel_slot_file)
+(typeattributeset file_type (hyos_kernel_slot_file))
+(allow hyos_kernel_slot_file labeledfs_@V@ (filesystem (associate)))
+(typetransition hyos_rescue cache_file_@V@ dir "hyos990-boot" hyos_kernel_slot_file)
+(typetransition postinstall_@V@ cache_file_@V@ dir "hyos990-boot" hyos_kernel_slot_file)
+(allow hyos_rescue system_file_@V@ (dir (search getattr)))
+(allow hyos_rescue system_file_@V@ (file (read getattr open map)))
+(allow hyos_rescue exported_default_prop_@V@ (file (read getattr open map)))
+(allow hyos_rescue properties_device_@V@ (dir (search getattr)))
+(allow hyos_rescue proc_@V@ (lnk_file (read getattr)))
+(allow hyos_rescue tmpfs_@V@ (dir (search getattr)))
+(allow hyos_rescue cache_file_@V@ (dir (search getattr write add_name)))
+(allow hyos_rescue hyos_kernel_slot_file (dir (create search getattr setattr read open write add_name remove_name)))
+(allow hyos_rescue hyos_kernel_slot_file (file (create read write getattr setattr open append rename unlink)))
+(allow postinstall_@V@ tmpfs_@V@ (dir (search getattr)))
+(allow postinstall_@V@ cache_file_@V@ (dir (search getattr write add_name)))
+(allow postinstall_@V@ hyos_kernel_slot_file (dir (create search getattr setattr read open write add_name remove_name)))
+(allow postinstall_@V@ hyos_kernel_slot_file (file (create read write getattr setattr open append rename unlink)))
 ; HYOS990-RESCUE-END
 CIL
 printf '/vendor/bin/hyos_rescue\\.sh u:object_r:hyos_rescue_exec:s0\n' >> "$fc"
@@ -99,5 +125,6 @@ cat >> "$fc" <<'FC'
 /mnt/rescue/mqsas(/.*)?                 u:object_r:mqsas_data_file:s0
 /mnt/rescue/misight(/.*)?               u:object_r:data_log_misight_file:s0
 /mnt/rescue/update_engine_log(/.*)?     u:object_r:update_engine_log_data_file:s0
+/mnt/rescue/hyos990-boot(/.*)?          u:object_r:hyos_kernel_slot_file:s0
 FC
 printf -- '- /mnt/rescue on prism (formatted once, label hyos_rescue).\n' >&2

@@ -5357,3 +5357,112 @@ User request: continue the OTA project (ShitStockMod model).
   initializes the secure world (a TEE-less kernel or U-Boot). Kernel build now uses ccache
   (`CCACHE_DIR=out/.cache/ccache-kernel`, `ccache` in the kernel group). The device was put back on the
   plain ROM boot.img with the rebuilt kernel (KernelSU 30401), `kexec_enable` removed.
+- Loader kernel for the ShitBootloader (01/12, user choice after the finding above; logs in
+  `out/diagnostics/loader-20261201/`). **The HyperOS boot through loader → kexec → real kernel works
+  on the device**: screen, PIN unlock (keymaster/TEEGRIS), fingerprint, Wi-Fi, data and camera
+  confirmed by the user; `/dev/tzdev`, SRPMB and `SMC_SECCAM_INIT` work in the real kernel.
+  - `scripts/lineage_kernel.sh --loader`: own objects/output (`build-lineage/<device>-loader`,
+    `out-lineage/<device>-loader/Image`), `configs/kernel/lineage/loader.config` merged on top of the
+    normal config (no TZDEV, SRPMB, kernel text protection, content path protection, secure log, SDM,
+    HDCP, S2MPU for PCIe, camera, MFC, GPU, sound, modem, PCI, Wi-Fi, BT, NFC/eSE, TUI, vision/NPU,
+    USB DWC3/xHCI/notifier, KernelSU and the HyOS990 Android-side drivers). UFS keeps FMP: without it
+    the UFS DMA went to address 0 (S-Boot sets the FMP descriptor type) and the S2MPU fault detector
+    panicked the loader, which then sat in the Samsung upload screen.
+  - Patch `0021` (`CONFIG_HYOS_LOADER`): no CACHE log collector or boot timer in the loader, ACPM
+    without the ABOX read, and on kexec the DECON leaves hibernation, stops its DMA and keeps DSIM and
+    the panel on. The real kernel only uses a panel it finds initialized (reset and disp-det high,
+    `panel_drv_set_gpios`); the first loader tests left it off and the screen stayed black. Found by
+    temporary prints: the panel dropped inside `decon_shutdown` (DECON in `DECON_STATE_HIBER`).
+  - Patch `0022` (both kernels): pinctrl-exynos masks every GPIO EINT and requests the shared IRQ after
+    the per-bank domains; with the panel on, an inherited pending EINT dereferenced a NULL domain in
+    `exynos_eint_gpio_irq` at 0.8 s of the real kernel.
+  - ShitBootloader side (its own repository, uncommitted): loader mode (`/sbl/loader` in the ramdisk,
+    `--loader-kernel` in its `build.sh`), slot images as files `/cache/shitbootloader/boot_a.img` /
+    `boot_b.img` (a normal SBL build of the real kernel), `androidboot.slot_suffix` passed to the real
+    kernel, no safe mode, and the second kernel's SBL rewrites `boot_pending` with its own `boot_id`
+    (every kexec boot was counted as a failure and the 7th went to recovery).
+  - Device state: boot partition = loader (`ShitBootloader/out/build/loader10/`), slot `_a` image on
+    CACHE (`loader10-slot`, real kernel with `0022`). Wiping CACHE in the recovery removes the slot
+    image, and the loader then reboots to recovery; flashing a ROM or kernel ZIP puts a plain boot.img
+    back. Plain ROM boot.img of 01/12 kept in `out/diagnostics/kexec-20261201/romboot/` (SHA-256
+    `da91c2e7...`).
+  - Pending: a durable place for the slot images (CACHE is wiped by the recovery; candidate: a file on
+    the prism ext4 `/mnt/rescue`), installing the new slot's kernel with the A/B OTA, the boot time
+    cost (~6 s of loader), and the ROM/kernel ZIP and Updater integration.
+- No signal on the eSIM again (01/12): the 2G removal of the morning was lost. The eSIM subscription
+  now has id 2 with `user=906119` (all types), and the no-2G value sat on id 1 (the physical SIM). The
+  setting is per subscription id, and the eSIM got a new id. Fixed live again (LTE in under 10 s). New
+  module `port/system/No 2G on the SIMs` (priority 40, user request: a builder module, not a KernelSU
+  one): `hyos_no2g` init service (user shell, `seclabel u:r:shell:s0` like the AOSP console service)
+  on `sys.boot_completed=1` runs `/system/bin/hyos_no2g.sh`, which sets
+  `UMTS|HSDPA|HSUPA|HSPA|LTE|HSPA+|TD_SCDMA|LTE_CA|NR` on slots 0 and 1 with `cmd phone`, each slot
+  retried for up to 3 minutes in parallel (a disabled SIM is skipped). The script was tested live as
+  shell; the init service and its SELinux transition need the next build.
+- Kernel slots on prism and in the A/B OTA (01/12, user request after the loader test):
+  - ShitBootloader: the loader reads `/hyos990-boot/boot_<a|b>.img` from prism (mounted read-only,
+    ext4 `hyos_rescue`), CACHE as a fallback. Tested: slot `_a` booted from prism with no CACHE copy.
+  - `port/system/Kernel slots for the ShitBootloader` (priority 40): empty placeholder
+    `system/etc/hyos990/boot_slot.img` and the postinstall `system/bin/hyos_kernel_slot` (target slot
+    `$1`, copies the image of the new system to `/mnt/rescue/hyos990-boot/boot_<a|b>.img`; fails only
+    when prism is not mounted on a loader boot).
+  - `scripts/kernel_slot.sh` (run by the images stage when the placeholder exists): loader kernel,
+    real kernel boot.img through `package.sh --format kernel`, ShitBootloader slot and loader builds
+    (`HYOS_SBL_DIR`), slot image trimmed to its sections (47 MB), installed over the placeholder;
+    outputs in `out/package/<device>-lineage/kernel-slot/`.
+  - `package.sh`: the recovery zip flashes the loader to `boot` and puts the slot image in
+    `/cache/shitbootloader/boot_a.img` and, when prism is already the hyos_rescue ext4, in
+    `hyos990-boot/boot_a.img` (removes a stale `boot_b.img`). The kernel ZIP and odin-direct keep the
+    plain boot.img.
+  - `ota_payload.sh`: `--postinstall system:system/bin/hyos_kernel_slot:erofs` when the system carries
+    the script and a non-empty image; `payload_packer` patch `0003` adds the option (run_postinstall,
+    path, filesystem type, not optional).
+  - Vendor rescue module: after mounting prism, `restorecon_recursive /mnt/rescue/hyos990-boot` and
+    `hyos_rescue.sh kernel-slot`, which copies the running slot's image to prism when it is missing or
+    different (first boot after a ROM zip). New type `hyos_kernel_slot_file` for that directory, rules
+    for `hyos_rescue` and `postinstall` (named type transition of the directory).
+  - Build from base to images finished (log `out/diagnostics/loader-20261201/build-rom.log`); the images
+    carry the slot image (same SHA-256 as `kernel-slot/boot_slot.img`), the postinstall and the rc steps.
+  - Test OTA ready, not applied (the user postponed the device test): `out/ota/test-kslot/`
+    (`HyOS990_y2slte_0.2.2_from_0.2.2_ota.zip`, 709 MB incremental from base 0.2.2 timestamp
+    1796074164 to 1796114916, and the 5.9 GB full one), payload with the system postinstall.
+    Pending on the device: the vendor CIL compile (new rescue rules), `hyos_rescue.sh kernel-slot`,
+    the postinstall writing `boot_b.img`, the loader booting slot `_b` after the update, the
+    `hyos_no2g` service, and a recovery zip install.
+- Platforms and devices (01/12, user request: other developers want to maintain other devices).
+  Phase 1 done:
+  - `devices/<device>/device.conf` (y2s, y2slte) and `platforms/exynos990/platform.conf`, read as
+    KEY=VALUE by the new `scripts/device.sh` (`hyos_devices`, `hyos_device_valid`, `hyos_load_device`,
+    `hyos_catalog`; keys exported as `HYOS_DEV_*`/`HYOS_PLAT_*`). Download references stay in
+    `scripts/dependencies.sh`; the confs name the catalog prefix.
+  - `build.sh` (any device of `devices/`, `--list-devices`, vendor path from `VENDOR_CODENAME`),
+    `port.sh` (module layers base `port/` → platform → device, later layer replaces the same
+    partition/name, new `PLATFORMS=` key), `images.sh`, `package.sh` (model, super layout, AVB inputs,
+    `DTBO_NAME`), `lineage_kernel.sh` (tree, defconfig, fragments, series, DTB/DTBO tables, loader
+    config), `lineage_vendor.sh` (device argument), `ota_payload.sh` (super group), `ota_publish.sh`
+    and the helper builds no longer hard-code y2s/y2slte.
+  - User guidance recorded in `docs/porting.md`: LineageOS kernel and vendor preferred, because
+    libraries and drivers can then be rebuilt; layers platform, device and base, so shared fixes are
+    written once in base.
+  - Verification (`out/diagnostics/device-refactor-20261201/`):
+    - same `--dry-run` from base to package;
+    - identical kernel `.config` for y2slte and its loader;
+    - port tree after base→apps compared file by file with the one before the change. Only the
+      build stamps, the `boot_slot.img` placeholder (filled in the images stage) and the archives
+      rebuilt by the apps stage changed. Those have identical entry CRCs outside META-INF; in the
+      tethering APEX the 67 payload files match, and the one rewritten JAR differs only in dates and
+      signature.
+  - Pending: phase 2 (move the Exynos 990/S20+ modules to `platforms/exynos990/port` and
+    `devices/<d>/port`), phase 3 (hardware values from the modules into `device.conf`), device
+    kernel patches, MAINTAINER files.
+  - Tests: 20 of 21 suites pass. `test_build` and `test_package` copy `scripts/device.sh`, `devices/` and
+    `platforms/` into their sandboxes, and `test_build` expects the device argument of
+    `lineage_vendor.sh`. `test_audio_binder` fails also with the committed `scripts/audio_build.sh`:
+    the stored build in `out/audio/y2slte/current` predates the last committed change of that script
+    (its own hash is in `BUILD-INPUTS.sha256`), so the failure is older than this change. The script
+    is Samsung-era tooling no module calls; it was left unchanged.
+- Docs for maintainers (01/12, user request before publishing the porting guide): new
+  `docs/orangefox.md` (why our OrangeFox and not an old TWRP: Android 17 project quota, FBE + metadata
+  decryption with TEEGRIS, `_a` partitions, slot suffix, kernel, USB/MTP; what a new device needs),
+  an overview at the top of `docs/virtual-ab.md` (why virtual A/B and the pieces a device needs; the
+  rest kept as history), and a "Recovery and updates" section plus an OrangeFox step in
+  `docs/porting.md`. README links both.

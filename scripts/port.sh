@@ -11,6 +11,7 @@ trap 'echo "Port assembly interrupted. Rerun with --force to start over from the
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*" >&2; }
 source "$ROOT/scripts/dependencies.sh"
+source "$ROOT/scripts/device.sh"
 source "$ROOT/scripts/progress.sh"
 
 help() {
@@ -33,17 +34,20 @@ Options:
   --base FILE          Source of each partition (default: scripts/port.conf)
   --extract DIRECTORY  Extractions base (default: out/extract/)
   --output DIRECTORY   Destination (default: out/port/<device>/)
-  --device DEVICE      y2s (default) or y2slte; filters modules with DEVICES=
+  --device DEVICE      a device of devices/ (default y2s); filters modules with DEVICES=
+                       and PLATFORMS=, and adds the platform and device module layers
   --only REF           Assemble only this module (and what it requires); repeatable
   --redo REF           Force redoing this module even without changes (in apps,
                        build only it); repeatable
   --force              Delete the work_dir and start over from the base (full copy)
 
-Module: port/<partition>/<module name>/ (names with spaces are accepted)
+Module: <layer>/<partition>/<module name>/ (names with spaces are accepted). Layers: port/ (base,
+every device), platforms/<platform>/port/ and devices/<device>/port/; a later layer replaces a
+module with the same partition/name.
   module.conf   PRIORITY=<integer> (lowest first; without PRIORITY, runs last), AFTER=<ref>, BEFORE=<ref> (one
                 reference per line, repeatable), DESCRIPTION=, ENABLED=true|false,
-                DEVICES=y2s y2slte. <ref> is "partition/name" or just "name" (same
-                partition).
+                DEVICES=<devices>, PLATFORMS=<platforms> (empty = all). <ref> is
+                "partition/name" or just "name" (same partition).
                 VENDOR_BASES=lineage: only with these vendor bases (the source of "vendor"
                 in the base file; only lineage since 29/11/2026).
                 SIGN=true|false: sign with the project key every APK and JAR that the module
@@ -62,12 +66,13 @@ Module: port/<partition>/<module name>/ (names with spaces are accepted)
                 to scripts/sign_apk.sh (for example, cert-hex to embed the certificate).
   apply.sh      Run last (bash), with HYOS_PARTITION_DIR, HYOS_MODULE_DIR,
                 HYOS_PORT_DIR, HYOS_BUILD_DIR (the module's build directory, cleaned
-                when it changes) and HYOS_DEVICE. Whatever it changes in the partitions is
+                when it changes), HYOS_DEVICE and the device.conf/platform.conf keys as
+                HYOS_DEV_<KEY> and HYOS_PLAT_<KEY>. Whatever it changes in the partitions is
                 detected automatically; it must not edit the fs_config/file_context.
 EOF
 }
 
-action=build modules="$ROOT/port" base_conf='' extract="$HYOS_OUT_DIR/extract" output='' device=y2s force=false
+action=build modules="$ROOT/port" modules_given=false base_conf='' extract="$HYOS_OUT_DIR/extract" output='' device=y2s force=false
 only=() redo=()
 if [[ $# -gt 0 && ( $1 == build || $1 == plan || $1 == base || $1 == patches || $1 == apps ) ]]; then action=$1; shift; fi
 while [[ $# -gt 0 ]]; do
@@ -80,7 +85,7 @@ while [[ $# -gt 0 ]]; do
     esac
     [[ $# -gt 0 && -n $1 ]] || fail "Provide a value for $option."
     case $option in
-        --modules) modules=$1 ;;
+        --modules) modules=$1 modules_given=true ;;
         --base) base_conf=$1 ;;
         --extract) extract=$1 ;;
         --output) output=$1 ;;
@@ -91,7 +96,7 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 hyos_check_dependencies port "$action"
-[[ $device == y2s || $device == y2slte ]] || fail "Invalid device: $device"
+hyos_load_device "$device" || fail "Invalid device: $device"
 [[ -d $modules ]] || fail "Modules root not found: $modules"
 modules=$(readlink -f -- "$modules")
 base_conf=${base_conf:-"$ROOT/scripts/port.conf"}
@@ -113,13 +118,31 @@ vendor_base=$(sed -n "s/^[[:space:]]*vendor[[:space:]]*=[[:space:]]*\([a-z]*\).*
 NO_PRIO=2147483647
 prio_label() { if (( $1 == NO_PRIO )); then printf 'no priority'; else printf '%s' "$1"; fi; }
 M_PART=() M_NAME=() M_DIR=() M_PRIO=() M_DESC=() M_AFTER=() M_BEFORE=() M_SIGN=()
-declare -A KEY2ID=() DISABLED=()
-while IFS= read -r -d '' dir; do
-    rel=${dir#"$modules"/}
+declare -A KEY2ID=() DISABLED=() KEYDIR=() KEYLAYER=()
+# Layers (docs/porting.md): base (port/), platform (platforms/<platform>/port/) and device
+# (devices/<device>/port/), all ordered together by priority. A module of a later layer replaces
+# the one with the same partition/name of an earlier layer. --modules uses only that root.
+LAYERS=("base:$modules")
+if ! $modules_given; then
+    [[ ! -d $HYOS_PLATFORM_DIR/port ]] || LAYERS+=("platform:$HYOS_PLATFORM_DIR/port")
+    [[ ! -d $HYOS_DEVICE_DIR/port ]] || LAYERS+=("device:$HYOS_DEVICE_DIR/port")
+fi
+for layer in "${LAYERS[@]}"; do
+    lroot=${layer#*:}
+    while IFS= read -r -d '' dir; do
+        rel=${dir#"$lroot"/}
+        part=${rel%%/*} name=${rel#*/}
+        [[ $part != "$rel" && $name != */* ]] || continue
+        [[ -z ${KEYDIR[$rel]+x} ]] || info "Module \"$rel\": ${layer%%:*} layer replaces ${KEYLAYER[$rel]}."
+        KEYDIR[$rel]=$dir KEYLAYER[$rel]=${layer%%:*}
+    done < <(find "$lroot" -mindepth 2 -maxdepth 2 -type d -print0 | LC_ALL=C sort -z)
+done
+while IFS= read -r -d '' rel; do
+    [[ -n $rel ]] || continue
+    dir=${KEYDIR[$rel]}
     part=${rel%%/*} name=${rel#*/}
-    [[ $part != "$rel" && $name != */* ]] || continue
     conf="$dir/module.conf"
-    prio=$NO_PRIO desc='' enabled=true devices='' vendor_bases='' after='' before='' sign=true
+    prio=$NO_PRIO desc='' enabled=true devices='' platforms='' vendor_bases='' after='' before='' sign=true
     if [[ -f $conf ]]; then
         lineno=0
         while IFS= read -r line || [[ -n $line ]]; do
@@ -137,6 +160,7 @@ while IFS= read -r -d '' dir; do
                 DESCRIPTION) desc=$value ;;
                 ENABLED) [[ $value == true || $value == false ]] || fail "$conf:$lineno: ENABLED must be true or false"; enabled=$value ;;
                 DEVICES) devices=$value ;;
+                PLATFORMS) platforms=$value ;;
                 VENDOR_BASES) vendor_bases=$value ;;
                 SIGN) [[ $value == true || $value == false ]] || fail "$conf:$lineno: SIGN must be true or false"; sign=$value ;;
                 *) fail "$conf:$lineno: unknown key: $key" ;;
@@ -145,6 +169,7 @@ while IFS= read -r -d '' dir; do
     fi
     key="$part/$name"
     if [[ $enabled == false ]] || { [[ -n $devices ]] && [[ " $devices " != *" $device "* ]]; } ||
+       { [[ -n $platforms ]] && [[ " $platforms " != *" $HYOS_DEV_PLATFORM "* ]]; } ||
        { [[ -n $vendor_bases ]] && [[ " $vendor_bases " != *" $vendor_base "* ]]; }; then
         DISABLED[$key]=1
         continue
@@ -152,7 +177,7 @@ while IFS= read -r -d '' dir; do
     KEY2ID[$key]=${#M_PART[@]}
     M_PART+=("$part") M_NAME+=("$name") M_DIR+=("$dir") M_PRIO+=("$prio") M_DESC+=("$desc")
     M_AFTER+=("$after") M_BEFORE+=("$before") M_SIGN+=("$sign")
-done < <(find "$modules" -mindepth 2 -maxdepth 2 -type d -print0 | LC_ALL=C sort -z)
+done < <(printf '%s\0' "${!KEYDIR[@]}" | LC_ALL=C sort -z)
 count=${#M_PART[@]}
 
 # Reference "partition/name" or "name" (in the partition of the citing module).
@@ -270,7 +295,8 @@ for i in "${ORDER[@]}"; do
     [[ -n ${BASE[${M_PART[i]}]+x} ]] || fail "Module \"${M_PART[i]}/${M_NAME[i]}\": partition without a source in $base_conf."
 done
 
-# A single extraction per source: HyperOS (donor) and the LineageOS 24.0 y2s vendor for both targets.
+# A single extraction per source: HyperOS (donor) and the LineageOS 24.0 vendor of the device
+# (VENDOR_CODENAME in devices/<device>/device.conf; y2s and y2slte share the y2s one).
 pick() { # pick PATTERN DESCRIPTION
     local -a found=()
     shopt -s nullglob; found=($1); shopt -u nullglob
@@ -281,8 +307,9 @@ declare -A SRC_DIR=()
 for part in "${!BASE[@]}"; do
     case ${BASE[$part]} in
         hyperos) SRC_DIR[hyperos]=${SRC_DIR[hyperos]:-$(pick "$extract/hyperos/nezha/*" 'HyperOS CN (nezha)')} ;;
-        # LineageOS vendor base (scripts/lineage_vendor.sh), shared by both targets.
-        lineage) SRC_DIR[lineage]=${SRC_DIR[lineage]:-$(pick "$extract/lineage/y2s/$HYOS_LINEAGE_VENDOR_VERSION" "LineageOS $HYOS_LINEAGE_VENDOR_VERSION (scripts/lineage_vendor.sh)")} ;;
+        # LineageOS vendor base (scripts/lineage_vendor.sh).
+        lineage) vv=$(hyos_catalog VENDOR_VERSION) || exit 1
+            SRC_DIR[lineage]=${SRC_DIR[lineage]:-$(pick "$extract/lineage/$HYOS_DEV_VENDOR_CODENAME/$vv" "LineageOS $vv (scripts/lineage_vendor.sh)")} ;;
     esac
 done
 

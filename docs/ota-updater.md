@@ -318,3 +318,13 @@ One `avc: denied { unlink }` on `/metadata/ota/merge_stats`: that file was `unla
 by the earlier manual `update_engine_client` test (18:25); after `restorecon` it is
 `ota_metadata_file`. Not a ROM bug. The full-package fallback (base mismatch) was not exercised on
 the device; `UpdateQuery` then repeats the full entry, as validated earlier the same day.
+
+## Kernel slots and the postinstall step (01/12/2026)
+
+With the ShitBootloader loader in the boot partition (see AGENTS), each system slot has its own
+kernel: `/mnt/rescue/hyos990-boot/boot_<a|b>.img` on prism. The payload marks `system` with
+`run_postinstall` (`system/bin/hyos_kernel_slot`, EROFS, not optional), so update_engine mounts the
+new system after writing it and runs the script with the target slot. The script copies
+`system/etc/hyos990/boot_slot.img` of the new system to prism. A failed copy fails the update
+instead of leaving the loader without the new kernel. Neither the Updater nor `update_engine_client`
+needs a change: both run the postinstall unless `RUN_POST_INSTALL=0` is passed.

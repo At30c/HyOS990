@@ -17,3 +17,6 @@ d5d64ffe8409b421a3d18114bac1871d8df0b1952d394bd1979ae14d10dcb043  0015-kexec-pro
 e7e13bd50a88868654cd937bc954703740b2f6574ac61087e5df5a1147feee7b  0017-pmucal-skip-lpm-init-after-sbl-kexec.patch
 d49cf08792b01ca8f2c390a3db64b93e789bd8ba8a673dadc1ec6c7267b3ffe9  0018-kexec-power-on-exynos-power-domains.patch
 22e546db2ea00a86956f718f180dcf4bc614550aec11cc13249e5d2e1cae346a  0019-cachelog-boot-state-for-the-shitbootloader.patch
+0791c6058f26c08cae8974c03c55c7849779f3182c3cfa2c8540c2b8a4b0de45  0020-ois-mcu-null-camera-core.patch
+bab935d7e19659958275358cfaba2636307b0abae7407341990293766abc839e  0021-hyos-loader-kernel.patch
+70c88b5c91476d5399737a1ca00938579c3734cf7a7ff2aca42c9b1908acd342  0022-pinctrl-exynos-eint-after-domains.patch

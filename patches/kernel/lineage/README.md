@@ -26,6 +26,9 @@ KernelSU-Next keeps its own license (GPL-2.0, `drivers/kernelsu/LICENSE`).
 | `0017` | pmucal: skip the `lpm_init` PMU defaults on a ShitBootloader kexec boot (`sbl.kexec=1`): after a Samsung kernel, its CMU HCHGEN read (offset 0x840) is a synchronous external abort | own |
 | `0018` | kexec: power on every Exynos power domain switched off by runtime PM, parents first, before starting the next kernel (weak `hyos_kexec_prepare_hardware()` in `kernel_kexec()`, overridden by `exynos-pd.c`); the next kernel reads each domain CMU early (CMU_DSP abort seen with `0016`) | own |
 | `0019` | CACHE log collector: `boot_id` and `boot=waiting\|confirmed\|timeout` in each slot, plus a copy when Android confirms the boot, so the ShitBootloader judges the previous boot from CACHE instead of `/proc/last_kmsg` | own |
+| `0020` | camera: `ois_mcu_probe` fails with -ENODEV instead of dereferencing a camera core that did not probe (panic seen in a kernel started by kexec) | own |
+| `0021` | `CONFIG_HYOS_LOADER` (only in the ShitBootloader loader kernel, `configs/kernel/lineage/loader.config`): no CACHE log collector or boot timer, ACPM without the ABOX routing read when there is no sound, and on kexec the DECON stops its DMA but leaves DSIM and the panel on so the real kernel finds it initialized as after S-Boot | own |
+| `0022` | pinctrl-exynos: every GPIO EINT starts masked and not pending, and the shared handler is requested after the per-bank IRQ domains (a pending EINT inherited through kexec dereferenced a NULL domain) | own |
 
 Not needed with this kernel (already present): `epoll_pwait2`, capabilities 38–40, `close_range`,
 `pidfd`, `cgroup.kill`, `path_umount`, the `gpu_mem_total` tracepoint (`CONFIG_TRACE_GPU_MEM=y`),

@@ -230,6 +230,9 @@ downloads. `out/` is ignored by Git.
    `out/kernel/out-lineage/<device>/`. The same tree is the `lineage` branch of
    `At30c/HyOS990-kernel` (public). The ExtremeKRNL and CIP kernels were removed on 29/11/2026
    (their history stays in AGENTS and `docs/kernel-*.md`).
+   `bash scripts/lineage_kernel.sh y2slte --loader` builds the ShitBootloader loader kernel instead
+   (`configs/kernel/lineage/loader.config`, no secure world; `out/kernel/out-lineage/y2slte-loader/Image`),
+   which only shows the SBL menu and starts the real kernel with kexec. It is not part of the stages.
 5. `base`: copies each partition base (`scripts/port.conf`) to the work_dir
    `out/port/<device>-lineage/`; it only copies again the partition whose extraction changed.
 6. `patches`: applies the modules from `port/<partition>/<module>/` by priority and
@@ -237,6 +240,12 @@ downloads. `out/` is ignored by Git.
 7. `apps`: runs the `compile.sh` of the changed modules (APK/JAR) and installs the result.
 8. `images`: `scripts/images.sh` generates the images in `out/images/<device>/` (an unchanged
    partition reuses the original; a changed one becomes LZ4 EROFS).
+   When the port has `port/system/Kernel slots for the ShitBootloader`, `scripts/kernel_slot.sh` runs
+   first: it builds the loader kernel, the real kernel boot.img wrapped by the ShitBootloader
+   (`HYOS_SBL_DIR`, default `../ShitBootloader`) and the loader boot.img in
+   `out/package/<device>/kernel-slot/`, and puts the slot image in `system/etc/hyos990/boot_slot.img`.
+   The recovery zip then flashes the loader to `boot` and the slot image to CACHE and prism, and
+   `scripts/ota_payload.sh` adds the postinstall that writes the new slot kernel to prism.
 9. `package`: `scripts/package.sh` generates the AP `.tar.md5` (Odin), the recovery zip (AOSP
    updater) and the kernel zip in `out/package/<device>/`.
 
@@ -316,6 +325,15 @@ only shows the download commands.
 |---|---|---|
 | `y2s` | Galaxy S20+ 5G (default) | `SM-G986B` |
 | `y2slte` | Galaxy S20+ LTE | `SM-G985F` |
+
+The devices are data, not code (01/12/2026): `devices/<device>/device.conf` (model, platform, LineageOS
+vendor, kernel fragment, DTBO table) and `platforms/<platform>/platform.conf` (kernel source and series,
+DTB table, super layout, AVB inputs), read by `scripts/device.sh`. `./build.sh --list-devices` lists them.
+Port modules come in three layers, base (`port/`), platform and device, applied together by priority;
+a later layer replaces a module with the same name. Porting guide, with the preference for LineageOS
+kernels and vendors: [docs/porting.md](docs/porting.md).
+Recovery and updates: [docs/orangefox.md](docs/orangefox.md) (why our OrangeFox) and
+[docs/virtual-ab.md](docs/virtual-ab.md) (why virtual A/B, and what a device needs).
 
 ### LineageOS 24.0 vendor base (the only one since 29/11/2026)
 

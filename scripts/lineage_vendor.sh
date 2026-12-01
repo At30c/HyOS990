@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HyOS990: extracts the vendor of the official LineageOS 24.0 y2s nightly (pinned in the catalog)
+# HyOS990: extracts the vendor of the official LineageOS 24.0 nightly of a device (pinned in the catalog)
 # as the LineageOS vendor base (docs/lineage-base.md, phase 2), in the same layout as the Samsung
 # and HyperOS extractions, so scripts/port.sh and scripts/images.sh read it as the "lineage"
 # source: fs/vendor, config/{fs_config,file_context}-vendor, config/avb/vendor.toml and
@@ -7,28 +7,32 @@
 # By At30c, GPL-3.0-or-later. The LineageOS build keeps its own licenses; the vendor blobs are
 # Samsung's (G780FXXSNFYH1), redistributed by LineageOS.
 #
-# Usage: bash scripts/lineage_vendor.sh [--input ZIP] [--reextract]
-# Output: out/extract/lineage/y2s/<HYOS_LINEAGE_VENDOR_VERSION>/. Both targets (y2s and y2slte)
-# use this y2s vendor, as they already share the SM-G986B base.
+# Usage: bash scripts/lineage_vendor.sh [DEVICE] [--input ZIP] [--reextract]
+# Output: out/extract/lineage/<VENDOR_CODENAME>/<version>/ (devices/<device>/device.conf; the catalog
+# entries named by VENDOR_CATALOG). y2s and y2slte share the y2s vendor (same SM-G986B base).
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
+source "$root/scripts/device.sh"
 fail() { echo "Error: $*" >&2; exit 1; }
 info() { echo "$*" >&2; }
-input='' reextract=false
+input='' reextract=false device=y2s
 while (( $# )); do
     case $1 in
         --input) input=${2:?}; shift 2 ;;
         --reextract) reextract=true; shift ;;
+        [a-z0-9]*) device=$1; shift ;;
         -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) fail "unknown option: $1" ;;
     esac
 done
 hyos_check_dependencies extract-lineage extract
+hyos_load_device "$device" || exit 1
+vendor_version=$(hyos_catalog VENDOR_VERSION) vendor_url=$(hyos_catalog VENDOR_URL) vendor_sha256=$(hyos_catalog VENDOR_SHA256) || exit 1
 
-downloads="$HYOS_OUT_DIR/downloads/lineage/y2s"
-base="$HYOS_OUT_DIR/extract/lineage/y2s"
-dest="$base/$HYOS_LINEAGE_VENDOR_VERSION"
+downloads="$HYOS_OUT_DIR/downloads/lineage/$HYOS_DEV_VENDOR_CODENAME"
+base="$HYOS_OUT_DIR/extract/lineage/$HYOS_DEV_VENDOR_CODENAME"
+dest="$base/$vendor_version"
 mkdir -p -- "$downloads" "$base"
 exec 9> "$base/.lineage-vendor.lock"
 flock 9
@@ -64,8 +68,8 @@ lineage_stock() { # lineage_stock ZIP DIRECTORY
 }
 if [[ -f $dest/.stamps/extract.done && $reextract == false ]]; then
     if [[ ! -f $dest/stock/boot.img ]]; then
-        zip=${input:-"$downloads/$HYOS_LINEAGE_VENDOR_VERSION.zip"}
-        sha256sum --check --status <<< "$HYOS_LINEAGE_VENDOR_SHA256  $zip" || fail "$zip does not match HYOS_LINEAGE_VENDOR_SHA256."
+        zip=${input:-"$downloads/$vendor_version.zip"}
+        sha256sum --check --status <<< "$vendor_sha256  $zip" || fail "$zip does not match ${HYOS_DEV_VENDOR_CATALOG}_SHA256."
         lineage_stock "$zip" "$dest"
     fi
     lineage_odm "$dest"
@@ -74,15 +78,15 @@ if [[ -f $dest/.stamps/extract.done && $reextract == false ]]; then
 fi
 
 # 1. Pinned ZIP (local copy first; the nightly URL expires).
-zip=${input:-"$downloads/$HYOS_LINEAGE_VENDOR_VERSION.zip"}
+zip=${input:-"$downloads/$vendor_version.zip"}
 if [[ ! -f $zip ]]; then
     [[ -z $input ]] || fail "$input not found."
-    info "Downloading $HYOS_LINEAGE_VENDOR_VERSION.zip"
+    info "Downloading $vendor_version.zip"
     curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 \
-        --output "$zip.part" "$HYOS_LINEAGE_VENDOR_URL" || fail 'download failed (the nightly may have left the mirror).'
+        --output "$zip.part" "$vendor_url" || fail 'download failed (the nightly may have left the mirror).'
     mv -- "$zip.part" "$zip"
 fi
-sha256sum --check --status <<< "$HYOS_LINEAGE_VENDOR_SHA256  $zip" || fail "$zip does not match HYOS_LINEAGE_VENDOR_SHA256."
+sha256sum --check --status <<< "$vendor_sha256  $zip" || fail "$zip does not match ${HYOS_DEV_VENDOR_CATALOG}_SHA256."
 
 # 2. vendor.new.dat.br + vendor.transfer.list -> vendor.img (same decoder as
 #    scripts/bluetooth_sources.sh: transfer list v4, "new" commands only).
@@ -137,9 +141,9 @@ lineage_odm "$temporary"
 rm -f -- "$img"
 cat > "$temporary/ORIGIN.txt" <<EOF
 LineageOS vendor base for HyOS990 (scripts/lineage_vendor.sh)
-Package: $HYOS_LINEAGE_VENDOR_VERSION.zip
-SHA-256: $HYOS_LINEAGE_VENDOR_SHA256
-URL: $HYOS_LINEAGE_VENDOR_URL
+Package: $vendor_version.zip
+SHA-256: $vendor_sha256
+URL: $vendor_url
 Fingerprint: $(sed -n 's/^ro.vendor.build.fingerprint=//p' "$temporary/fs/vendor/build.prop")
 EOF
 mkdir -p -- "$temporary/.stamps"

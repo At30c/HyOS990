@@ -8,6 +8,7 @@ set -Eeuo pipefail
 ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 source "$ROOT/scripts/dependencies.sh"
+source "$ROOT/scripts/device.sh"
 
 help() {
     cat <<'TXT'
@@ -53,7 +54,7 @@ while [[ $# -gt 0 ]]; do
     esac
     shift 2 || fail "Provide a value for $1."
 done
-[[ $device =~ ^(y2s|y2slte)$ ]] || fail "Invalid device: $device"
+hyos_device_valid "$device" || fail "Invalid device: $device"
 base="$HYOS_OUT_DIR/ota/$device"
 PART_SIZE=${HYOS_OTA_PART_SIZE:-$((2000 * 1024 * 1024))}  # HYOS_OTA_PART_SIZE: tests only
 

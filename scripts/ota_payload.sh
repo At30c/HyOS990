@@ -25,15 +25,16 @@
 # Output next to the full package: HyOS990_<device>_<version>_from_<base>_ota.zip and
 # ota_info_from_<base>.txt.
 #
-# Usage: bash scripts/ota_payload.sh [y2s|y2slte] [--images DIR] [--output DIR] [--no-vabc]
+# Usage: bash scripts/ota_payload.sh [DEVICE] [--images DIR] [--output DIR] [--no-vabc]
 #            [--method xz|zstd|bz2] [--base DIR]
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
+source "$root/scripts/device.sh"
 device=y2s images='' out_dir='' vabc=1 method=xz base_dir=''
 while (( $# )); do
     case $1 in
-        y2s|y2slte) device=$1; shift ;;
+        [a-z0-9]*) device=$1; shift ;;
         --images|--output|--method|--base|--vendor-base)
             (( $# >= 2 )) || { echo "Error: missing value for $1." >&2; exit 2; }
             case $1 in
@@ -62,8 +63,9 @@ fi
 packer="$HYOS_TOOLS_DIR/ota/bin/payload_packer"
 [[ -x $packer ]] || bash "$root/scripts/payload_packer.sh"
 
-# Factory super layout, as in scripts/package.sh.
-GROUP=group_basic GROUP_SIZE=9432989696
+# Super layout of the platform, as in scripts/package.sh.
+hyos_load_device "$device" || exit 1
+GROUP=$HYOS_PLAT_SUPER_GROUP GROUP_SIZE=$HYOS_PLAT_SUPER_GROUP_SIZE
 parts=(system system_ext product vendor odm mi_ext system_dlkm vendor_dlkm)
 read -r -a delta_full <<< "${HYOS_OTA_DELTA_FULL:-system_dlkm}"
 mkdir -p -- "$out_dir"
@@ -124,6 +126,16 @@ if [[ -n $base_dir ]]; then
     raw_images "$base_dir" "$work/source" "${delta_full[@]}" > /dev/null
 fi
 
+# Kernel slots (port/system/Kernel slots for the ShitBootloader): the new system copies its kernel
+# image to prism in the postinstall step, so the loader kexecs the right kernel after the reboot.
+postinstall_args=()
+if [[ -x $port_fs/system/system/bin/hyos_kernel_slot && -s $port_fs/system/system/etc/hyos990/boot_slot.img ]]; then
+    dump.erofs --cat --path=/system/bin/hyos_kernel_slot "$images/system.img" > /dev/null 2>&1 ||
+        { echo "Error: $images/system.img has no /system/bin/hyos_kernel_slot." >&2; exit 1; }
+    postinstall_args=(--postinstall system:system/bin/hyos_kernel_slot:erofs)
+    echo "- postinstall: system/bin/hyos_kernel_slot (kernel slot to prism)" >&2
+fi
+
 # make_payload NAME [packer options...]: signed payload and properties in $work/NAME/.
 make_payload() {
     local name=$1 dir="$work/$1" manifest_size metadata_size; shift
@@ -132,6 +144,7 @@ make_payload() {
         --group-name "$GROUP" --group-size "$GROUP_SIZE" --signing-key "$key" --skip-properties
         --max-timestamp "$max_ts" --security-patch-level "$spl" --output "$dir/payload.bin" "$@")
     (( vabc )) || args+=(--no-vabc)
+    args+=("${postinstall_args[@]}")
     # The generator keeps every compressed chunk in a temporary directory (several GB); /tmp is a
     # small tmpfs here, so the temporaries stay in the work directory under out/.
     TMPDIR="$dir/tmp" "$packer" "${args[@]}"

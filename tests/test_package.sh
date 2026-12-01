@@ -7,6 +7,8 @@ work=$(mktemp -d "$ROOT/out/test-package-base.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/scripts" "$work/bin"
 cp -- "$ROOT/scripts/package.sh" "$ROOT/scripts/progress.sh" "$ROOT/scripts/patch_vbmeta.sh" "$work/scripts/"
+cp -- "$ROOT/scripts/device.sh" "$work/scripts/"
+cp -r -- "$ROOT/devices" "$ROOT/platforms" "$work/"
 export HYOS_OUT_DIR="$work/out" HYOS_PROGRESS=0
 cat > "$work/scripts/dependencies.sh" <<'MOCK'
 export PATH="$ROOT/bin:$PATH"

@@ -1,0 +1,11 @@
+# HyOS990: removes 2G from both SIM slots after boot (port/system/No 2G on the SIMs).
+# shell, like the AOSP console service: cmd phone needs MODIFY_PHONE_STATE, which shell has.
+service hyos_no2g /system/bin/sh /system/bin/hyos_no2g.sh
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+on property:sys.boot_completed=1
+    start hyos_no2g

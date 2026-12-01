@@ -10,6 +10,8 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/scripts" "$work/configs"
 cp -- "$ROOT/build.sh" "$work/build.sh"
 cp -- "$ROOT/scripts/logging.sh" "$work/scripts/"
+cp -- "$ROOT/scripts/device.sh" "$work/scripts/"
+cp -r -- "$ROOT/devices" "$ROOT/platforms" "$work/"
 export HYOS_OUT_DIR="$work/artifacts"
 export TEST_BUILD_LOG="$work/calls.log"
 cat > "$work/scripts/downloader.sh" <<'MOCK'
@@ -81,7 +83,7 @@ diff <(cat "$TEST_BUILD_LOG") <(printf '%s\n' \
     "hyperos download $H --latest --output $work/out" \
     "extract: hyperos check-deps" \
     "extract: hyperos extract --downloads $work/out" \
-    "lineage_vendor: " \
+    "lineage_vendor: y2s" \
     "lineage_kernel: y2s" \
     "port: base $(vb_port y2s)" "port: patches $(vb_port y2s)" "port: apps $(vb_port y2s)" \
     "images: check-deps" "images: build $(vb_images y2s)" \
@@ -147,7 +149,7 @@ echo 'OK: failures stop the build'
 reset
 "$BUILD" extract --keep-intermediate --reextract
 diff <(cat "$TEST_BUILD_LOG") <(printf '%s\n' "extract: hyperos check-deps" \
-    "extract: hyperos extract --keep-intermediate --force" "lineage_vendor: --reextract")
+    "extract: hyperos extract --keep-intermediate --force" "lineage_vendor: y2s --reextract")
 reset
 "$BUILD" extract --dry-run > "$work/dry-extract.log" 2>&1
 diff <(cat "$TEST_BUILD_LOG") <(printf '%s\n' "extract: hyperos check-deps")
@@ -156,7 +158,7 @@ grep -q "\[dry-run\] bash $work/scripts/lineage_vendor.sh" "$work/dry-extract.lo
 # Stages typed out of order run in the official order.
 reset
 "$BUILD" extract download
-[[ $(head -n 1 "$TEST_BUILD_LOG") == "hyperos check-deps $H" && $(tail -n 1 "$TEST_BUILD_LOG") == 'lineage_vendor: ' ]]
+[[ $(head -n 1 "$TEST_BUILD_LOG") == "hyperos check-deps $H" && $(tail -n 1 "$TEST_BUILD_LOG") == "lineage_vendor: y2s" ]]
 echo 'OK: extract stage, passed options and official order'
 
 # deps stage: installs in a real run and only plans in a dry run.

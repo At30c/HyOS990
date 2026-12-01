@@ -1,0 +1,104 @@
+From: HyOS990
+Subject: [PATCH] HYOS_LOADER: loader kernel adjustments for the ShitBootloader
+
+The ShitBootloader loader kernel (configs/kernel/lineage/loader.config, 01/12/2026) only starts the
+real kernel of a slot with kexec.
+- No CACHE log collector or boot timer: its log slots would be judged as an Android boot that never
+  confirmed; the real kernel runs both.
+- ACPM reads the ABOX routing path only when the audio driver is built (the loader has no sound).
+- On kexec the DECON stops its DMA but leaves DSIM and the panel on, so the real kernel finds the
+  panel initialized as after S-Boot (without it the screen stayed black).
+---
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -562,4 +562,11 @@
+ 	  /dev/hyperos_perf receives the HyperOS (Qualcomm perf / Xiaomi uniperf) hints
+ 	  forwarded by the HyOS990 vendor HAL and applies them as timed PM QoS floors (CPU
+ 	  clusters, GPU, MIF) and EMS boosts. Tunables in /sys/kernel/hyperos_perf.
++
++config HYOS_LOADER
++	bool "HyOS990 loader kernel for the ShitBootloader"
++	help
++	  Build for the boot partition loader that only starts the real kernel of a slot
++	  with kexec (configs/kernel/lineage/loader.config). The CACHE log collector and
++	  the boot timer do not start: the real kernel runs them for the Android boot.
+ endmenu
+--- a/drivers/samsung/debug/sec_debug_last_kmsg.c
++++ b/drivers/samsung/debug/sec_debug_last_kmsg.c
+@@ -707,6 +707,10 @@
+ {
+ 	struct task_struct *thread;
+ 
++	/* The loader kernel only kexecs: its boot is not the one to record. */
++	if (IS_ENABLED(CONFIG_HYOS_LOADER))
++		return 0;
++
+ 	thread = kthread_run(hyos_cachelog_thread, NULL, "hyos-cachelog");
+ 	if (IS_ERR(thread))
+ 		pr_err("HyOS990 cachelog: não foi possível criar thread (%ld)\n",
+@@ -843,6 +847,10 @@
+ 	struct task_struct *thread;
+ 	struct proc_dir_entry *entry;
+ 
++	if (IS_ENABLED(CONFIG_HYOS_LOADER)) {
++		pr_info("HyOS990 boot timer: loader kernel, not armed\n");
++		return;
++	}
+ 	if (!hyos_boot_timeout || hyos_boot_skip(saved_command_line)) {
+ 		pr_info("HyOS990 boot timer: desativado neste boot\n");
+ 		return;
+--- a/drivers/soc/samsung/acpm/acpm.c
++++ b/drivers/soc/samsung/acpm/acpm.c
+@@ -373,7 +373,11 @@
+ 	unsigned int cmd[4] = {0, };
+ 
+ 	u32 lcd_status = (u32)action;			/* 0: off, 1: on */
++#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_ABOX)
+ 	u32 abox_status = abox_get_routing_path();	/* 3: BT, 4: USB */
++#else
++	u32 abox_status = 0;				/* HyOS990 loader kernel: no audio */
++#endif
+ 
+ 	config.cmd = cmd;
+ 	config.cmd[0] = (1 << ACPM_IPC_PROTOCOL_TEST);
+--- a/drivers/video/fbdev/exynos/dpu30/decon_core.c
++++ b/drivers/video/fbdev/exynos/dpu30/decon_core.c
+@@ -57,6 +57,7 @@
+ #endif
+ 
+ #include "../../../../iommu/exynos-iommu.h"
++#include <linux/kexec.h>
+ 
+ #define DECON_4K_RESOLUTION_WIDTH  1440
+ #if CONFIG_MODEL_C2S
+@@ -5945,6 +5946,30 @@
+ 	struct decon_device *decon = platform_get_drvdata(pdev);
+ 	struct fb_info *fbinfo = decon->win[decon->dt.dft_win]->fbinfo;
+ 
++#if IS_ENABLED(CONFIG_HYOS_LOADER)
++	/*
++	 * HyOS990 loader kernel: the real kernel started by kexec only uses the panel when it finds it
++	 * initialized by the "bootloader" (reset and disp-det high, panel_drv_set_gpios); otherwise it
++	 * marks the panel unused and the screen stays black (01/12/2026). Stop the DECON and DPP DMA,
++	 * whose IOMMU tables kexec overwrites, and keep DSIM and the command mode panel on; the panel
++	 * keeps showing its last frame and the real kernel re-initializes the DECON.
++	 */
++	if (kexec_in_progress && decon->dt.out_type == DECON_OUT_DSI) {
++		struct decon_mode_info psr;
++
++		/* An idle command mode DECON is in hibernation (DECON_STATE_HIBER): wake it first. */
++		decon_hiber_block_exit(decon);
++		if (IS_DECON_ON_STATE(decon)) {
++			decon_to_psr_info(decon, &psr);
++			if (decon_reg_stop(decon->id, decon->dt.out_idx[0], &psr, true, decon->lcd_info->fps) < 0)
++				decon_warn("%s: DECON did not stop\n", __func__);
++			decon_dpp_stop(decon, false);
++		}
++		decon_info("%s: kexec, DECON stopped, DSIM and panel kept on\n", __func__);
++		return;
++	}
++#endif
++
+ #if defined(CONFIG_EXYNOS_READ_ESD_SOLUTION)
+ 	mutex_lock(&decon->esd.lock);
+ #endif

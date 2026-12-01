@@ -15,6 +15,7 @@ trap 'echo "Image generation interrupted. Run the same command to continue." >&2
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*" >&2; }
 source "$ROOT/scripts/dependencies.sh"
+source "$ROOT/scripts/device.sh"
 source "$ROOT/scripts/progress.sh"
 
 help() {
@@ -31,7 +32,7 @@ ro.hyos.timestamp (scripts/stamp_rom.sh). The timestamp, base of the OTAs, only 
 some partition or the version changes; it is kept in <output>/.stamps/rom.
 
 Options:
-  --device DEVICE     y2s (default) or y2slte
+  --device DEVICE     a device of devices/ (default y2s)
   --port DIRECTORY    port work_dir (default: out/port/<device>)
   --base FILE         Partition sources (default: scripts/port.conf)
   --output DIRECTORY  Destination (default: out/images/<device>)
@@ -65,7 +66,7 @@ while [[ $# -gt 0 ]]; do
 done
 hyos_check_dependencies images "$action"
 [[ $action != check-deps ]] || exit 0
-[[ $device == y2s || $device == y2slte ]] || fail "Invalid device: $device"
+hyos_load_device "$device" || fail "Invalid device: $device"
 port=${port:-"$HYOS_OUT_DIR/port/$device"}
 output=${output:-"$HYOS_OUT_DIR/images/$device"}
 state="$port/state"
@@ -80,10 +81,10 @@ while IFS= read -r line || [[ -n $line ]]; do
     BASE[$(trim "${line%%=*}")]=$(trim "${line#*=}")
 done < "$base_conf"
 pick() { local -a f=(); shopt -s nullglob; f=($1); shopt -u nullglob; (( ${#f[@]} == 1 )) || fail "One extraction expected in $1."; printf '%s' "${f[0]}"; }
-# HyperOS donor and the LineageOS 24.0 vendor (scripts/lineage_vendor.sh), common to both targets;
-# y2slte only differs by the DTBO in packaging.
+# HyperOS donor and the LineageOS 24.0 vendor of the device (scripts/lineage_vendor.sh, VENDOR_CODENAME
+# in devices/<device>/device.conf; y2s and y2slte share it and only differ by the DTBO in packaging).
 declare -A SRC=([hyperos]="$(pick "$HYOS_OUT_DIR/extract/hyperos/nezha/*")"
-    [lineage]="$(pick "$HYOS_OUT_DIR/extract/lineage/y2s/$HYOS_LINEAGE_VENDOR_VERSION")")
+    [lineage]="$(pick "$HYOS_OUT_DIR/extract/lineage/$HYOS_DEV_VENDOR_CODENAME/$(hyos_catalog VENDOR_VERSION)")")
 
 # AVB metadata of the original image, kept by the extractor (HyperOS A/B: <p>_a.toml;
 # LineageOS: <p>.toml).

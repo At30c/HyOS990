@@ -8,14 +8,14 @@ source "$root/scripts/dependencies.sh"
 device=y2s jobs=4 port='' out_dir='' build_stage=all install=false
 while (( $# )); do
     case $1 in
-        y2s|y2slte) device=$1; shift ;;
+        [a-z0-9]*) device=$1; shift ;;
         --install) install=true; shift ;;
         --port-dir|--output|--jobs|--stage)
             (( $# >= 2 )) || { echo "Error: missing value for $1." >&2; exit 2; }
             case $1 in --port-dir) port=$2 ;; --output) out_dir=$2 ;; --jobs) jobs=$2 ;; --stage) build_stage=$2 ;; esac
             shift 2 ;;
         --help|-h)
-            echo 'Usage: bash scripts/graphics_build.sh [y2s|y2slte] [--jobs N] [--stage all|install] [--install] [--port-dir DIR] [--output DIR]'
+            echo 'Usage: bash scripts/graphics_build.sh [DEVICE] [--jobs N] [--stage all|install] [--install] [--port-dir DIR] [--output DIR]'
             exit 0 ;;
         *) echo "Error: unknown option: $1" >&2; exit 2 ;;
     esac

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# HyOS990: kernel slot images for the ShitBootloader loader (01/12/2026).
+# By At30c, GPL-3.0-or-later.
+#
+# The boot partition holds the ShitBootloader (separate repository, HYOS_SBL_DIR, default
+# ../ShitBootloader) with the TEE-less loader kernel (scripts/lineage_kernel.sh --loader). It kexecs
+# the real kernel of the system slot from /mnt/rescue/hyos990-boot/boot_<slot>.img (prism). This
+# script builds both images from the current kernel and port:
+#   <output>/kernel-slot/boot_slot.img  real kernel boot.img (port fstab, HyperOS first stage) wrapped by
+#                                       the SBL, trimmed to its sections (no AVB padding)
+#   <output>/kernel-slot/loader.img     loader kernel with the same ramdisk, for the boot partition
+# and, with --install, puts boot_slot.img over the placeholder of port/system/Kernel slots for the
+# ShitBootloader (system/etc/hyos990/boot_slot.img), before the images stage builds system.img.
+#
+# Usage: bash scripts/kernel_slot.sh DEVICE --port DIR --kernel DIR --boot-base IMG --output DIR [--install]
+set -Eeuo pipefail
+root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
+source "$root/scripts/dependencies.sh"
+fail() { echo "Error: $*" >&2; exit 1; }
+device='' port='' kernel='' boot_base='' output='' install=false
+while (( $# )); do
+    case $1 in
+        [a-z0-9]*) device=$1; shift ;;
+        --port|--kernel|--boot-base|--output)
+            (( $# >= 2 )) || fail "missing value for $1"
+            case $1 in --port) port=$2 ;; --kernel) kernel=$2 ;; --boot-base) boot_base=$2 ;; --output) output=$2 ;; esac
+            shift 2 ;;
+        --install) install=true; shift ;;
+        *) fail "unknown option: $1" ;;
+    esac
+done
+[[ -n $device && -d $port && -d $kernel && -f $boot_base && -n $output ]] || fail 'missing device, --port, --kernel, --boot-base or --output.'
+placeholder="$port/fs/system/system/etc/hyos990/boot_slot.img"
+[[ -e $placeholder ]] || fail "the port has no kernel slot placeholder ($placeholder); module disabled?"
+sbl=${HYOS_SBL_DIR:-"$root/../ShitBootloader"}
+[[ -f $sbl/scripts/build.sh && -f $sbl/src/slots.c ]] || fail "ShitBootloader not found in $sbl (HYOS_SBL_DIR)."
+grep -q 'loader-kernel' "$sbl/scripts/build.sh" || fail "the ShitBootloader in $sbl has no loader mode."
+fw="$port/fs/vendor/firmware"
+for f in cs40l25a.wmfw cs40l20.bin cs40l25a_exc.bin; do [[ -f $fw/$f ]] || fail "vibrator firmware missing: $fw/$f"; done
+
+dest="$output/kernel-slot"
+mkdir -p -- "$dest"
+work=$(mktemp -d "$dest/.work.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+# 1. Loader kernel (incremental, own objects).
+bash "$root/scripts/lineage_kernel.sh" "$device" --loader
+loader_image="$HYOS_OUT_DIR/kernel/out-lineage/$device-loader/Image"
+[[ -f $loader_image ]] || fail "loader kernel missing: $loader_image"
+
+# 2. Real kernel boot.img, exactly as the packages build it (kernel ZIP format, own output).
+bash "$root/scripts/package.sh" build --device "$device" --port "$port" --kernel "$kernel" \
+    --boot-base "$boot_base" --format kernel --output "$work/pkg" >&2
+zip=$(ls "$work"/pkg/HyOS990_kernel_*.zip 2>/dev/null | head -1)
+[[ -f $zip ]] || fail 'package.sh produced no kernel ZIP.'
+unzip -q -o -- "$zip" boot.img -d "$work"
+
+# 3. SBL builds: slot image (real kernel) and loader (boot partition).
+export SBL_NDK_DIR="${SBL_NDK_DIR:-$HYOS_TOOLS_DIR/audio/ndk-r25c}"
+fwargs=(--firmware "$fw/cs40l25a.wmfw" --firmware "$fw/cs40l20.bin" --firmware "$fw/cs40l25a_exc.bin")
+bash "$sbl/scripts/build.sh" --base "$work/boot.img" --out "$work/slot" "${fwargs[@]}" >&2
+bash "$sbl/scripts/build.sh" --base "$work/boot.img" --out "$work/loader" --loader-kernel "$loader_image" "${fwargs[@]}" >&2
+slot_img=$(ls "$work"/slot/ShitBootloader_*.img | head -1)
+loader_img=$(ls "$work"/loader/ShitBootloader_loader_*.img | head -1)
+[[ -f $slot_img && -f $loader_img ]] || fail 'ShitBootloader build output missing.'
+
+# 4. The slot image only needs its sections (boot.img header v2): header page, kernel, ramdisk,
+#    second, recovery DTBO and DTB, each padded to the page size. The AVB padding to the partition
+#    size is dropped (the loader never verifies it).
+u32() { od -An -tu4 -j"$2" -N4 -- "$1" | tr -d ' '; }
+page=$(u32 "$slot_img" 36)
+[[ $(head -c 8 -- "$slot_img") == 'ANDROID!' && $(u32 "$slot_img" 40) == 2 && $page == 2048 ]] || fail 'unexpected slot boot.img header.'
+pad() { echo $(( ($1 + page - 1) / page * page )); }
+size=$(( page + $(pad "$(u32 "$slot_img" 8)") + $(pad "$(u32 "$slot_img" 16)") + $(pad "$(u32 "$slot_img" 24)") \
+    + $(pad "$(u32 "$slot_img" 1632)") + $(pad "$(u32 "$slot_img" 1648)") ))
+head -c "$size" -- "$slot_img" > "$work/boot_slot.img"
+mv -f -- "$work/boot_slot.img" "$dest/boot_slot.img"
+cp -f -- "$loader_img" "$dest/loader.img"
+(cd -- "$dest" && sha256sum boot_slot.img loader.img > SHA256SUMS)
+printf -- '- kernel slot image: %s (%s bytes)\n- loader boot.img:   %s\n' "$dest/boot_slot.img" "$size" "$dest/loader.img" >&2
+
+if $install; then
+    cp -f -- "$dest/boot_slot.img" "$placeholder"
+    printf -- '- installed in the port: %s\n' "${placeholder#"$port/"}" >&2
+fi

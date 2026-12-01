@@ -1,0 +1,43 @@
+From: HyOS990
+Subject: [PATCH] hyos990: postinstall step
+
+--postinstall PARTITION:PATH:FSTYPE sets run_postinstall, postinstall_path and filesystem_type on that
+partition (not optional). HyOS990 uses it to copy the new slot kernel image to the prism partition
+for the ShitBootloader loader (01/12/2026).
+---
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -155,6 +155,9 @@
+ 
+     #[arg(long = "signing-key", help = "RSA private key (PEM or PKCS#8 .pk8) to sign metadata and payload with openssl")]
+     signing_key: Option<PathBuf>,
++
++    #[arg(long = "postinstall", help = "Postinstall step as PARTITION:PATH:FSTYPE (for example system:bin/hyos_kernel_slot:erofs); update_engine mounts the new partition and runs PATH from it")]
++    postinstall: Option<String>,
+ }
+ 
+ /// HyOS990: RSA PKCS#1 v1.5 signature of a SHA-256 digest, as update_engine verifies it
+@@ -1171,6 +1174,23 @@
+         None
+     };
+ 
++    // HyOS990 (patch 0003): postinstall step on one partition of the payload.
++    let mut partition_updates = partition_updates;
++    if let Some(spec) = &args.postinstall {
++        let parts: Vec<&str> = spec.splitn(3, ':').collect();
++        if parts.len() != 3 || parts.iter().any(|p| p.is_empty()) {
++            anyhow::bail!("--postinstall must be PARTITION:PATH:FSTYPE, got {}", spec);
++        }
++        let p = partition_updates
++            .iter_mut()
++            .find(|p| p.partition_name == parts[0])
++            .ok_or_else(|| anyhow::anyhow!("--postinstall: partition {} is not in the payload", parts[0]))?;
++        p.run_postinstall = Some(true);
++        p.postinstall_path = Some(parts[1].to_string());
++        p.filesystem_type = Some(parts[2].to_string());
++        p.postinstall_optional = Some(false);
++    }
++
+     let manifest = DeltaArchiveManifest {
+         block_size: Some(args.block_size),
+         signatures_offset: None,

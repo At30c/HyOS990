@@ -6,6 +6,7 @@
 set -Eeuo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$ROOT/scripts/logging.sh"
+source "$ROOT/scripts/device.sh"
 if [[ ${HYOS_LOG_WRAPPED:-} != "$ROOT/build.sh" ]]; then
     if hyos_log_run "$ROOT/build.sh" build "$@"; then exit 0; else exit $?; fi
 fi
@@ -24,15 +25,16 @@ info() { printf '%s\n' "$*" >&2; }
 help() {
     cat <<'TXT'
 Usage: ./build.sh [STAGE...] [options]
-       ./build.sh <y2s|y2slte> [STAGE...] [options]
+       ./build.sh <device> [STAGE...] [options]
        ./build.sh --list
+       ./build.sh --list-devices
 
 Runs the stages in the official order, one at a time. Without STAGE, runs all of them.
 Available stages: deps, download, extract, kernel, base, patches, apps, images, package
 To run only part of it: name the stages (e.g. ./build.sh apps), a range
 (--from STAGE, --to STAGE) or a module (--module "partition/name", in patches and apps).
 
-The build uses the HyperOS donor, the LineageOS 24.0 y2s vendor and the LineageOS kernel with
+The build uses the HyperOS donor, the LineageOS 24.0 vendor of the device and the LineageOS kernel with
 the HyOS990 series; the Samsung firmware is no longer used (29/11/2026). A few fixed Samsung
 inputs live in configs/avb and configs/samsung-stock.
 
@@ -47,11 +49,11 @@ Stage download (scripts/downloader.sh): the HyperOS donor.
   --output DIRECTORY       Downloads base directory (default: out/downloads/)
 
 Stage extract: the HyperOS package (scripts/extractor.sh, with a progress bar) and the pinned
-LineageOS 24.0 y2s vendor (scripts/lineage_vendor.sh, downloaded when missing).
+LineageOS 24.0 vendor of the device (scripts/lineage_vendor.sh, downloaded when missing).
   --keep-intermediate      Keep the intermediate files after each step
   --reextract              Delete the existing extraction and redo it
   Packages are looked up in the downloads base directory (--output, if given).
-  Result in out/extract/hyperos/<device>/<version>/ and out/extract/lineage/y2s/<version>/.
+  Result in out/extract/hyperos/<device>/<version>/ and out/extract/lineage/<vendor codename>/<version>/.
 
 Stage kernel (scripts/lineage_kernel.sh): the LineageOS kernel with the HyOS990 series (also the
 lineage branch of At30c/HyOS990-kernel), Android Clang 14 r450784d; Image, DTB image and DTBO in
@@ -83,9 +85,10 @@ Stage range:
   --to STAGE               Stop at this stage (inclusive)
 
 General:
-  --device DEVICE          y2s = S20+ 5G (SM-G986B, default); y2slte = S20+ LTE (SM-G985F)
+  --device DEVICE          a device of devices/ (devices/<device>/device.conf; default y2s).
                            Applies to kernel, base, patches, apps, images and package.
-                           The shortcut ./build.sh y2s or ./build.sh y2slte is also accepted.
+                           The shortcut ./build.sh <device> is also accepted.
+  --list-devices           List the devices (name, model, platform)
   --dry-run                Validate and show the commands without installing, downloading or extracting
   --list                   List the stages in execution order
   --help, -h               Show this help
@@ -105,8 +108,8 @@ TXT
 stages=() output='' dry_run=false keep_intermediate=false reextract=false
 device='' port_force=false
 select_device() {
-    case $1 in y2s|y2slte) ;; *) fail "Invalid device: $1. Use y2s or y2slte." ;; esac
-    [[ -z $device || $device == "$1" ]] || fail 'Conflicting device selections; use only y2s or y2slte per run.'
+    hyos_device_valid "$1" || fail "Invalid device: $1. Available: $(hyos_devices | tr '\n' ' ')"
+    [[ -z $device || $device == "$1" ]] || fail 'Conflicting device selections; use one device per run.'
     device=$1
 }
 pkg_fast=false pkg_no_kernel=false pkg_format='' pkg_avb_flags='' pkg_userdata_size=''
@@ -118,6 +121,11 @@ while [[ $# -gt 0 ]]; do
     case $option in
         --help|-h) help; exit 0 ;;
         --list) printf '%s\n' "${STAGES[@]}"; exit 0 ;;
+        --list-devices)
+            for d in $(hyos_devices); do
+                ( hyos_load_device "$d" >/dev/null && printf '%-10s %-8s %-12s %s\n' "$d" "$HYOS_DEV_MODEL" "$HYOS_DEV_PLATFORM" "${HYOS_DEV_NAME:-}" )
+            done
+            exit 0 ;;
         --dry-run) dry_run=true; continue ;;
         --hyperos-latest) hyperos_latest=true; continue ;;
         --keep-intermediate) keep_intermediate=true; continue ;;
@@ -125,7 +133,10 @@ while [[ $# -gt 0 ]]; do
         --repack) port_force=true; continue ;;
         --fast) pkg_fast=true; continue ;;
         --no-kernel) pkg_no_kernel=true; continue ;;
-        y2s|y2slte) select_device "$option"; continue ;;
+        --*) ;;
+        *) if hyos_device_valid "$option"; then select_device "$option"; continue; fi ;;
+    esac
+    case $option in
         --hyperos-config|--hyperos-version|--output) ;;
         --device|--module|--from|--to|--format|--avb-flags|--userdata-size) ;;
         --*) fail "Unknown option: $option" ;;
@@ -216,8 +227,11 @@ stage_download() {
 # LineageOS 24.0 vendor base (docs/lineage-base.md), the only one since 29/11/2026: own work_dir,
 # images and packages under <device>-lineage.
 vb_out=${HYOS_OUT_DIR:-"$ROOT/out"} vb_dev=${device:-y2s}
-vb_ver=$(sed -n 's/^HYOS_LINEAGE_VENDOR_VERSION=//p' "$ROOT/scripts/dependencies.sh")
-[[ -n $vb_ver ]] || fail 'HYOS_LINEAGE_VENDOR_VERSION missing from scripts/dependencies.sh.'
+# Device and platform (devices/<device>/device.conf, platforms/<platform>/platform.conf).
+hyos_load_device "$vb_dev" || fail "device $vb_dev could not be loaded."
+vb_ver=$(sed -n "s/^${HYOS_DEV_VENDOR_CATALOG}_VERSION=//p" "$ROOT/scripts/dependencies.sh")
+[[ -n $vb_ver ]] || fail "${HYOS_DEV_VENDOR_CATALOG}_VERSION missing from scripts/dependencies.sh."
+vb_vendor="$vb_out/extract/lineage/$HYOS_DEV_VENDOR_CODENAME/$vb_ver"
 VB_PORT=(--base "$ROOT/scripts/port.conf" --output "$vb_out/port/$vb_dev-lineage")
 VB_IMAGES=(--base "$ROOT/scripts/port.conf" --port "$vb_out/port/$vb_dev-lineage"
     --output "$vb_out/images/$vb_dev-lineage")
@@ -225,7 +239,7 @@ VB_IMAGES=(--base "$ROOT/scripts/port.conf" --port "$vb_out/port/$vb_dev-lineage
 # the vendor); Image, DTB and DTBO from scripts/lineage_kernel.sh.
 VB_PACKAGE=(--port "$vb_out/port/$vb_dev-lineage" --images "$vb_out/images/$vb_dev-lineage"
     --kernel "$vb_out/kernel/out-lineage/$vb_dev" --output "$vb_out/package/$vb_dev-lineage"
-    --boot-base "$vb_out/extract/lineage/y2s/$vb_ver/stock/boot.img")
+    --boot-base "$vb_vendor/stock/boot.img")
 
 stage_extract() {
     local commands=()
@@ -237,7 +251,7 @@ stage_extract() {
     [[ $reextract == false ]] || commands+=(--force)
     info "--> Extraction hyperos"
     run "${commands[@]}"
-    commands=(bash "$ROOT/scripts/lineage_vendor.sh")
+    commands=(bash "$ROOT/scripts/lineage_vendor.sh" "$vb_dev")
     [[ $reextract == false ]] || commands+=(--reextract)
     info "--> Extraction of the LineageOS 24.0 vendor"
     run "${commands[@]}"
@@ -245,7 +259,7 @@ stage_extract() {
 
 stage_kernel() {
     info "--> LineageOS 24.0 kernel with the HyOS990 series (scripts/lineage_kernel.sh)"
-    run bash "$ROOT/scripts/lineage_kernel.sh" "${device:-y2s}"
+    run bash "$ROOT/scripts/lineage_kernel.sh" "$vb_dev"
 }
 
 port_args() { # arguments shared by the port stages
@@ -276,6 +290,14 @@ stage_images() {
     local commands=("$IMAGES" build)
     [[ -x $IMAGES ]] || fail "Image generator not found: $IMAGES"
     "$IMAGES" check-deps
+    # Kernel slot for the ShitBootloader loader (port/system/Kernel slots for the ShitBootloader):
+    # the real kernel boot.img goes into system before system.img is built (scripts/kernel_slot.sh).
+    if [[ -e $vb_out/port/$vb_dev-lineage/fs/system/system/etc/hyos990/boot_slot.img ]]; then
+        info "--> Kernel slot images (ShitBootloader loader)"
+        run bash "$ROOT/scripts/kernel_slot.sh" "$vb_dev" --port "$vb_out/port/$vb_dev-lineage" \
+            --kernel "$vb_out/kernel/out-lineage/$vb_dev" --output "$vb_out/package/$vb_dev-lineage" \
+            --boot-base "$vb_vendor/stock/boot.img" --install
+    fi
     commands+=("${VB_IMAGES[@]}")
     [[ -z $device ]] || commands+=(--device "$device")
     [[ $pkg_fast == false ]] || commands+=(--fast)
@@ -302,7 +324,7 @@ if [[ $dry_run == false && " ${stages[*]} " != *' deps '* ]]; then
     "$DEPENDENCIES" check-build
 fi
 total=${#stages[@]} index=0
-info "Selected device: ${device:-y2s}"
+info "Selected device: $vb_dev ($HYOS_DEV_MODEL, platform $HYOS_DEV_PLATFORM)"
 for stage in "${stages[@]}"; do
     index=$((index + 1))
     info "==> Stage $index/$total: $stage"

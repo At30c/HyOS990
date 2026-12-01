@@ -1,4 +1,39 @@
-# Virtual A/B on the S20+ (analysis, 23/11/2026)
+# Virtual A/B on HyOS990
+
+## Overview: why virtual A/B
+
+HyperOS updates through `update_engine`, and HyOS990 keeps that path instead of flashing ZIPs in a
+recovery. With virtual A/B:
+
+- **Updates install in the background** while the phone is in use; one reboot switches to the
+  new slot. No recovery, no PC, no lost time.
+- **Rollback is automatic:** the new slot has a limited number of tries. If it never confirms the
+  boot, the old slot boots again with its untouched system.
+- **Incremental updates:** a delta payload from the installed build is downloaded instead of the
+  whole ROM (`scripts/ota_payload.sh --base`).
+- **One storage cost:** "virtual" means slot `_b` lives in the free space of `super` and in
+  compressed COW images, merged after the first good boot. The partitions are not stored twice.
+- The **HyperOS Updater** works as on a Xiaomi phone (`docs/ota-updater.md`). The
+  ShitBootloader loader gives each slot its own kernel too (`port/system/Kernel slots for the
+  ShitBootloader`).
+
+## What a device needs
+
+| Piece | On the S20+ (Exynos 990) |
+| --- | --- |
+| Dynamic partitions in `super`, room for the new slot or a `/data` on device-mapper for the COW images | `super` of 9 GB, group `group_basic_a`/`_b`; FBE + metadata encryption puts `/data` on dm |
+| A slot selector before init | The bootloader knows nothing about slots: the kernel reads `bootloader_control` in `misc` (patch `0001`, `/hyos990.ab` marker in the ramdisk), or the ShitBootloader loader passes `androidboot.slot_suffix` |
+| Boot control HAL | AOSP `android.hardware.boot-service.default` built from the LineageOS sources (`scripts/bootctl_build.sh`) |
+| First stage with snapuserd | The HyperOS Android 17 first-stage init and snapuserd in the boot ramdisk (`scripts/hyperos_ramdisk.sh`) |
+| Kernel features | `DM_USER`, `DM_DEFAULT_KEY`, inline encryption (the LineageOS kernel has them) |
+| fstab and props | `slotselect` on the logical partitions, the HyperOS `ro.virtual_ab.*` props (`vendor/Virtual A-B`) |
+| A recovery that understands the layout | OrangeFox_y2s (`docs/orangefox.md`) |
+| Signed payloads | `payload_packer` (patched) and `scripts/ota_payload.sh`, private release keys |
+
+The rest of this document is the history: feasibility check, implementation, first boot and
+validation.
+
+# History: virtual A/B on the S20+ (analysis, 23/11/2026)
 
 Goal: OTA installed while the system is in use, by the HyperOS `update_engine`, without TWRP,
 with incremental packages (`payload.bin`). Nothing was implemented; this document records the

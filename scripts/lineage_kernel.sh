@@ -3,24 +3,35 @@
 # catalog) for the LineageOS vendor base (docs/lineage-base.md): Image, dtb.img and dtbo.img.
 # By At30c, GPL-3.0-or-later. The kernel keeps GPL-2.0; our patches go in patches/kernel/lineage/.
 #
-# Usage: bash scripts/lineage_kernel.sh [y2s|y2slte] [--jobs N]
+# Usage: bash scripts/lineage_kernel.sh [DEVICE] [--jobs N] [--loader]
 # Output: out/kernel/out-lineage/<device>/{Image,dtb.img,dtbo.img,origin.txt,SHA256SUMS}.
+# --loader: the ShitBootloader loader kernel (configs/kernel/lineage/loader.config, no secure world),
+# own objects and output in <device>-loader (Image, origin.txt, SHA256SUMS).
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
-device=y2s jobs=$(nproc)
+source "$root/scripts/device.sh"
+device=y2s jobs=$(nproc) loader=0
 while (( $# )); do
     case $1 in
-        y2s|y2slte) device=$1; shift ;;
+        [a-z0-9]*) device=$1; shift ;;
         --jobs) jobs=${2:?}; shift 2 ;;
+        --loader) loader=1; shift ;;
         *) echo "Error: unknown option: $1" >&2; exit 2 ;;
     esac
 done
 fail() { echo "Error: $*" >&2; exit 1; }
 hyos_check_dependencies kernel build
-src="$HYOS_OUT_DIR/kernel/lineage-universal9830"
-build="$HYOS_OUT_DIR/kernel/build-lineage/$device"
-out="$HYOS_OUT_DIR/kernel/out-lineage/$device"
+# Kernel source, defconfig, fragments, series and tables from the platform and the device
+# (platforms/<platform>/platform.conf, devices/<device>/device.conf).
+hyos_load_device "$device" || exit 1
+kernel_url=$(hyos_catalog KERNEL_URL) kernel_commit=$(hyos_catalog KERNEL_COMMIT)
+series_dir="$root/$HYOS_PLAT_KERNEL_PATCHES"
+src="$HYOS_OUT_DIR/kernel/$HYOS_PLAT_KERNEL_TREE"
+variant=$device
+(( loader )) && variant=$device-loader
+build="$HYOS_OUT_DIR/kernel/build-lineage/$variant"
+out="$HYOS_OUT_DIR/kernel/out-lineage/$variant"
 mkdir -p "$build" "$out"
 exec 9> "$HYOS_OUT_DIR/kernel/.lineage-kernel.lock"
 flock 9
@@ -28,12 +39,12 @@ flock 9
 # 1. Pinned source, then our own series (patches/kernel/lineage, applied once, recorded in .hyos-series).
 if [[ ! -d $src/.git ]]; then
     git init -q "$src"
-    git -C "$src" remote add origin "$HYOS_LINEAGE_KERNEL_URL"
-    git -C "$src" fetch -q --depth=1 origin "$HYOS_LINEAGE_KERNEL_COMMIT"
+    git -C "$src" remote add origin "$kernel_url"
+    git -C "$src" fetch -q --depth=1 origin "$kernel_commit"
     git -C "$src" checkout -q --detach FETCH_HEAD
 fi
-[[ $(git -C "$src" rev-parse HEAD) == "$HYOS_LINEAGE_KERNEL_COMMIT" ]] || fail "$src is not at the pinned commit."
-series=$( { cat "$root"/patches/kernel/lineage/*.patch 2>/dev/null || true; } | sha256sum | cut -c1-64)
+[[ $(git -C "$src" rev-parse HEAD) == "$kernel_commit" ]] || fail "$src is not at the pinned commit."
+series=$( { cat "$series_dir"/*.patch 2>/dev/null || true; } | sha256sum | cut -c1-64)
 if [[ $(cat "$src/.hyos-series" 2>/dev/null) != "$series" ]]; then
     # Reapplying the whole series gives every patched file a new mtime, and include/linux/seccomp.h
     # (KernelSU) alone makes make rebuild ~3000 objects. The SHA-256 and mtime of each file the
@@ -49,7 +60,7 @@ if [[ $(cat "$src/.hyos-series" 2>/dev/null) != "$series" ]]; then
         printf '%s %s %s\0' "$(sha256sum < "$src/$path" | cut -c1-64)" "$(stat -c %.9Y -- "$src/$path")" "$path"
     done > "$stamps"
     git -C "$src" checkout -q -- . && git -C "$src" clean -q -fd -e .hyos-series
-    for patch_file in "$root"/patches/kernel/lineage/*.patch; do
+    for patch_file in "$series_dir"/*.patch; do
         [[ -f $patch_file ]] || continue
         git -C "$src" apply --whitespace=nowarn "$patch_file" || fail "patch failed: ${patch_file##*/}"
     done
@@ -84,19 +95,36 @@ make_args=(-C "$src" O="$build" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache $C/clang
 # imported legacy commit e5f5ec998de8: code 30401 (30000 + commit count + 289, as the ExtremeKRNL
 # build of the same commit reported) and the closest upstream tag, v3.4.0-legacy (01/12/2026).
 make_args+=(KSU_VERSION_OVERRIDE=30401 KSU_VERSION_TAG_OVERRIDE=v3.4.0-legacy)
-make "${make_args[@]}" exynos9830_defconfig "$device.config" hyos990.config
+make "${make_args[@]}" "$HYOS_PLAT_KERNEL_DEFCONFIG" "$HYOS_DEV_KERNEL_DEVICE_FRAGMENT" ${HYOS_PLAT_KERNEL_FRAGMENT:-}
+if (( loader )); then
+    # The loader fragment goes on top; olddefconfig drops whatever depended on the removed parts.
+    KCONFIG_CONFIG="$build/.config" "$src/scripts/kconfig/merge_config.sh" -m -O "$build" "$build/.config" \
+        "$root/${HYOS_PLAT_KERNEL_LOADER_CONFIG:?the platform has no KERNEL_LOADER_CONFIG}" > /dev/null
+    make "${make_args[@]}" olddefconfig
+    grep -q "^CONFIG_TZDEV=y" "$build/.config" && fail "loader config still has CONFIG_TZDEV."
+    make "${make_args[@]}" -j"$jobs" Image
+    cp -- "$build/arch/arm64/boot/Image" "$out/Image"
+    {
+        printf "source=%s\ncommit=%s\nseries=%s\ndevice=%s\nvariant=loader\n" "$kernel_url" \
+            "$kernel_commit" "$series" "$device"
+        strings -n 8 "$out/Image" | awk "/Linux version/ && !found { print; found = 1 }"
+    } > "$out/origin.txt"
+    (cd "$out" && sha256sum Image > SHA256SUMS)
+    printf "Loader kernel built: %s\n" "$out"
+    exit 0
+fi
 make "${make_args[@]}" -j"$jobs"
 
 # 3. DTB and DTBO images with the LineageOS tables (configs/kernel/lineage/).
 mkdtimg=$(command -v extreme-mkdtimg)
-"$mkdtimg" cfg_create "$out/dtb.img" "$root/configs/kernel/lineage/exynos990.cfg" \
-    -d "$build/arch/arm64/boot/dts/exynos"
-"$mkdtimg" cfg_create "$out/dtbo.img" "$root/configs/kernel/lineage/$device.cfg" \
-    -d "$build/arch/arm64/boot/dts/samsung"
+"$mkdtimg" cfg_create "$out/dtb.img" "$root/$HYOS_PLAT_KERNEL_DTB_TABLE" \
+    -d "$build/$HYOS_PLAT_KERNEL_DTB_DIR"
+"$mkdtimg" cfg_create "$out/dtbo.img" "$root/$HYOS_DEV_KERNEL_DTBO_TABLE" \
+    -d "$build/$HYOS_PLAT_KERNEL_DTBO_DIR"
 cp -- "$build/arch/arm64/boot/Image" "$out/Image"
 {
-    printf 'source=%s\ncommit=%s\nseries=%s\ndevice=%s\n' "$HYOS_LINEAGE_KERNEL_URL" \
-        "$HYOS_LINEAGE_KERNEL_COMMIT" "$series" "$device"
+    printf 'source=%s\ncommit=%s\nseries=%s\ndevice=%s\n' "$kernel_url" \
+        "$kernel_commit" "$series" "$device"
     printf 'compiler=%s\n' "$("$C/clang" --version | sed -n 1p)"
     # awk reads the whole stream: grep -m1 would leave strings with SIGPIPE under pipefail.
     strings -n 8 "$out/Image" | awk '/Linux version/ && !found { print; found = 1 }'

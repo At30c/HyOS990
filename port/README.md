@@ -1,5 +1,10 @@
 # Port modules
 
+Modules live in three layers (docs/porting.md): this directory is the base layer (every device);
+`platforms/<platform>/port/` and `devices/<device>/port/` hold the platform and device layers, with the
+same `<partition>/<module>/` structure. All are ordered together by priority, and a module of a
+later layer replaces the one with the same partition/name.
+
 Since 29/11/2026 the port has a single vendor base, the LineageOS 24.0 y2s vendor
 (`scripts/port.conf`); the Samsung firmware is no longer downloaded or extracted, and the modules
 that only served the Samsung vendor were removed (VNDK v30, SELinux VNDK compatibility, HyperOS
@@ -62,7 +67,7 @@ the order without changing anything.
 
 | Item | Effect |
 |---|---|
-| `module.conf` | `PRIORITY` (optional; without it, the module goes last), `AFTER`, `BEFORE`, `DESCRIPTION`, `ENABLED`, `DEVICES`, `VENDOR_BASES` (`samsung` and/or `lineage`: only with that vendor base, the source of `vendor` in the base file; `build.sh --vendor-base`), `SIGN` (default `true`: signs with the project key every APK the module adds or changes in any partition; `false` keeps the original signature) |
+| `module.conf` | `PRIORITY` (optional; without it, the module goes last), `AFTER`, `BEFORE`, `DESCRIPTION`, `ENABLED`, `DEVICES`, `PLATFORMS` (platform names of `platforms/`), `VENDOR_BASES` (`samsung` and/or `lineage`: only with that vendor base, the source of `vendor` in the base file; `build.sh --vendor-base`), `SIGN` (default `true`: signs with the project key every APK the module adds or changes in any partition; `false` keeps the original signature) |
 | `files/` | Tree copied over the partition root; new files go into `fs_config` (0644, 0755 in `bin/`/`xbin/` and directories) and into `file_context` (context of the closest parent directory) |
 | `remove.txt` | Paths to delete (one per line), along with their `fs_config`/`file_context` entries |
 | `props.txt` | `key=value` sets, `-key` removes; `@path` switches the target file (default: the partition's main build.prop) |
@@ -128,6 +133,8 @@ device-mapper. Switching an installed device to it requires formatting `/data`.
 | `system/BPF on kernel 4.19` | enabled | Rebuilds the `com.android.tethering` APEX: disables the kernel 5.4/5.10/5.15 locks of `netbpfload` and the 5.4 lock of `libnetd_updatable.so`, enables the 4.19 variants of `ingress/egress_stats` in `netd.o` for API 37 and disables the ringbuf consumers of `service-connectivity.jar`; payload and container re-signed with the project keys (base: `tethering_legacy` from the user's fork). See `docs/bpf-kernel-419.md` |
 | `system_ext/Skip Find Device` | enabled | Rebuilds `Provision.apk` so `FindDeviceState.isAvailable(Z)` returns available without querying `content://com.xiaomi.finddevice.provider`, avoiding the main thread hang, and so `StateMachine.run(0)` advances with `transitToNext()` in `FindDeviceState`, avoiding the return to the account step. See `docs/provision-finddevice.md` |
 | `system/Physical SIM toggle` | enabled | Rebuilds `telephony-common.jar`: on IRadio < 1.5, `enableUiccApplications` powers the card down/up with `setSimCardPower` (`HyosSimPower`, source in `java/`, smali generated with the stubs in `stubs/` through `javac`, `android-d8` and `apktool`), `areUiccApplicationsEnabled`/`canToggleUiccApplicationsEnablement` answer, and a card powered down by the user is reported as present with UICC applications disabled. The ICCID stays in `persist.radio.hyos.simoff.<phone>`. See `docs/ims-esim.md` |
+| `system/No 2G on the SIMs` | enabled | `hyos_no2g` init service (shell, after `sys.boot_completed=1`) removes GSM/GPRS/EDGE from the allowed network types of slots 0 and 1 with `cmd phone`; TIM refuses the eSIM on 2G (cause 17) and the per-subscription setting is lost when the subscription id changes. See `docs/ims-esim.md` |
+| `system/Kernel slots for the ShitBootloader` | enabled | Placeholder `system/etc/hyos990/boot_slot.img` (filled by `scripts/kernel_slot.sh` in the images stage) and the A/B OTA postinstall `system/bin/hyos_kernel_slot`, which copies the new slot kernel to `/mnt/rescue/hyos990-boot/boot_<a\|b>.img` for the ShitBootloader loader |
 | `system/TeleService on the Samsung RIL` | enabled | Rebuilds `TeleService.apk`: (1) `NotificationMgr.updateMwi` no longer re-posts the voicemail notification on a refresh when it is already visible (`mwi.pl`; see `docs/phantom-notifications.md`); (2) `QcMiuiEsimManager$QcAidlEsimInner.getCurrentSimType`/`setEsimStateEx` read and wrote the Qualcomm NV item `uim_hw_config` through the `qcrilmsgtunnel` hook (`RADIO_NOT_AVAILABLE` on Exynos); on the Samsung RIL (`ril.simslottype2` set) they go to `HyosEsimSamsung` (source in `java/`, smali generated like the module above, edits in `hooks.pl`): current type from `ril.simslottype2`, switch accepted when the modem already uses the requested state. Switching slot 2 from the UI is not implemented. See `docs/ims-esim.md` |
 | `system_ext/Physical SIM toggle (Qualcomm path)` | enabled | Rebuilds `qti-telephony-common.jar` so `QtiSubscriptionManagerService.setUiccApplicationsEnabled` always takes the AOSP path instead of the Qualcomm UICC provisioner, absent on Exynos |
 | `system_ext/No Qualcomm servicetracker` | enabled | Rebuilds `miui-services.jar` with `ServicetrackerQcom.isLowRamDevice` forced to true, so ActivityManager stops reporting to the Qualcomm servicetracker HAL, absent on Exynos (about 5 SELinux denials per second before); `ro.config.low_ram` is untouched |

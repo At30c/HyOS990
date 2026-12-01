@@ -15,6 +15,7 @@ trap 'echo "Packaging interrupted. Run the same command to redo it." >&2; exit 1
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*" >&2; }
 source "$ROOT/scripts/dependencies.sh"
+source "$ROOT/scripts/device.sh"
 source "$ROOT/scripts/progress.sh"
 
 help() {
@@ -23,7 +24,7 @@ Usage: scripts/package.sh [build] [options]
        scripts/package.sh check-deps
 
 Options:
-  --device DEVICE     y2s (default) or y2slte
+  --device DEVICE     a device of devices/ (default y2s)
   --images DIRECTORY  Partition images (default: out/images/<device>)
   --port DIRECTORY    port work_dir, source of the ramdisk fstab (default: out/port/<device>)
   --kernel DIRECTORY  Kernel output (default: out/kernel/out/<device>)
@@ -68,7 +69,8 @@ while [[ $# -gt 0 ]]; do
 done
 hyos_check_dependencies package "$action"
 [[ $action != check-deps ]] || exit 0
-case $device in y2s) model=G986B ;; y2slte) model=G985F ;; *) fail "Invalid device: $device" ;; esac
+hyos_load_device "$device" || fail "Invalid device: $device"
+model=$HYOS_DEV_MODEL
 case $format in all|odin|odin-direct|zip|kernel) ;; *) fail "--format must be all, odin, odin-direct, zip or kernel." ;; esac
 [[ $format != kernel || $with_kernel == true ]] || fail '--format kernel requires the kernel.'
 [[ $userdata_size == auto || $userdata_size =~ ^[0-9]{1,15}$ ]] || fail '--userdata-size must be auto or bytes.'
@@ -85,12 +87,12 @@ pick() { local -a f=(); shopt -s nullglob; f=($1); shopt -u nullglob; (( ${#f[@]
 # Fixed AVB inputs in configs/avb (29/11/2026, the Samsung firmware is no longer used): the factory
 # SM-G986B vbmeta.img (same for both targets; patched to flags 3 below) and the AVB footer templates
 # of the factory boot and dtbo (partition size, algorithm, salt), taken from G986BXXSNHYB2.
-avb_dir="$ROOT/configs/avb"
-stock_vbmeta="$avb_dir/vbmeta-SM-G986B.img"
+avb_dir="$ROOT/$HYOS_PLAT_AVB_DIR"
+stock_vbmeta="$avb_dir/$HYOS_PLAT_AVB_VBMETA"
 [[ -f $stock_vbmeta && -f $avb_dir/boot.toml && -f $avb_dir/dtbo.toml ]] || fail "AVB inputs missing in $avb_dir."
 
-# Factory super layout (META/dynamic_partitions_info.txt of the G986B firmware).
-SUPER_SIZE=9437184000 GROUP=group_basic GROUP_SIZE=9432989696
+# Super layout of the platform (platforms/<platform>/platform.conf).
+SUPER_SIZE=$HYOS_PLAT_SUPER_SIZE GROUP=$HYOS_PLAT_SUPER_GROUP GROUP_SIZE=$HYOS_PLAT_SUPER_GROUP_SIZE
 mkdir -p -- "$output"
 output=$(readlink -f -- "$output")
 exec {package_lock}> "$output/.package.lock"
@@ -204,14 +206,15 @@ if $with_kernel; then
     "$ROOT/scripts/avb.sh" sign "$work/boot.img" boot "$avb_dir/boot.toml" --fixed-size || fail 'AVB signing of boot failed.'
     for f in dtbo dtbo_lte; do
         [[ -f $kernel/$f.img ]] || continue
-        # A standalone LTE build produces its overlay as dtbo.img.
+        # A device whose DTBO has another name in the kernel ZIP (DTBO_NAME, for example dtbo_lte)
+        # gets it from its own dtbo.img.
         dtbo_name=$f
-        if [[ $device == y2slte && $f == dtbo && ! -f $kernel/dtbo_lte.img ]]; then dtbo_name=dtbo_lte; fi
+        if [[ $f == dtbo && $HYOS_DEV_DTBO_NAME != dtbo && ! -f $kernel/$HYOS_DEV_DTBO_NAME.img ]]; then dtbo_name=$HYOS_DEV_DTBO_NAME; fi
         cp -- "$kernel/$f.img" "$work/k-$dtbo_name.img"
         "$ROOT/scripts/avb.sh" sign "$work/k-$dtbo_name.img" dtbo "$avb_dir/dtbo.toml" --fixed-size || fail "AVB signing of $f failed."
     done
-    if [[ $device == y2s ]]; then cp -- "$work/k-dtbo.img" "$work/dtbo.img"
-    else [[ -f $work/k-dtbo_lte.img ]] || fail "dtbo_lte.img missing in $kernel."; cp -- "$work/k-dtbo_lte.img" "$work/dtbo.img"; fi
+    [[ -f $work/k-$HYOS_DEV_DTBO_NAME.img ]] || fail "$HYOS_DEV_DTBO_NAME.img missing in $kernel."
+    cp -- "$work/k-$HYOS_DEV_DTBO_NAME.img" "$work/dtbo.img"
 fi
 # The Samsung/TWRP default keeps the original vbmeta and disables its verification.
 # The image signatures are still verified locally, without claiming that the
@@ -319,6 +322,19 @@ build_zip() {
             brotli -q "$br_level" -c "$images/$p.img" > "$z/$p.new.dat.br"
     done
     for f in boot.img dtbo.img vbmeta.img; do [[ -f $work/$f ]] && cp -- "$work/$f" "$z/$f"; done
+    # Kernel slots (port/system/Kernel slots for the ShitBootloader, scripts/kernel_slot.sh): the boot
+    # partition gets the ShitBootloader loader, and the real kernel of slot _a goes to CACHE (read on
+    # the first boot) and to prism when it is already the hyos_rescue ext4 (the system copies it there
+    # at boot otherwise). The image must be the one inside this system.img.
+    kslot=false
+    if $with_kernel && [[ -s $port/fs/system/system/etc/hyos990/boot_slot.img ]]; then
+        [[ -f $output/kernel-slot/loader.img ]] && cmp -s -- "$output/kernel-slot/boot_slot.img" "$port/fs/system/system/etc/hyos990/boot_slot.img" ||
+            fail "kernel slot images in $output/kernel-slot do not match the port; redo the images stage."
+        cp -- "$output/kernel-slot/loader.img" "$z/boot.img"
+        cp -- "$output/kernel-slot/boot_slot.img" "$z/boot_slot.img"
+        kslot=true
+        info "- boot: ShitBootloader loader, kernel slot image for CACHE and prism"
+    fi
     {
         printf 'ui_print(" ");\nui_print("HyOS990 for the S20+ (%s)");\nui_print(" ");\n' "$model"
         printf 'if !is_substring("%s", getprop("ro.bootloader")) then\n    abort("This package is for the %s (ro.bootloader=" + getprop("ro.bootloader") + ").");\nendif;\n' "$model" "$model"
@@ -349,6 +365,12 @@ build_zip() {
         printf 'ui_print("Flashing vbmeta (flags=%s)...");\nassert(package_extract_file("vbmeta.img", "/dev/block/by-name/vbmeta"));\n' "$avb_flags"
         if [[ -f $z/boot.img ]]; then
             printf 'ui_print("Flashing boot and dtbo...");\nassert(package_extract_file("boot.img", "/dev/block/by-name/boot"));\nassert(package_extract_file("dtbo.img", "/dev/block/by-name/dtbo"));\n'
+            if $kslot; then
+                printf 'ui_print("Installing the kernel of slot _a for the ShitBootloader...");\n'
+                printf 'run_program("/sbin/sh", "-c", "mount /cache 2>/dev/null; mkdir -p /cache/shitbootloader; exit 0");\n'
+                printf 'assert(package_extract_file("boot_slot.img", "/cache/shitbootloader/boot_a.img"));\n'
+                printf 'run_program("/sbin/sh", "-c", "l=$(dd if=/dev/block/by-name/prism bs=1 skip=1144 count=11 2>/dev/null); [ \"$l\" = hyos_rescue ] || exit 0; mkdir -p /tmp/hyos_prism && mount -t ext4 /dev/block/by-name/prism /tmp/hyos_prism || exit 0; mkdir -p /tmp/hyos_prism/hyos990-boot && cp /cache/shitbootloader/boot_a.img /tmp/hyos_prism/hyos990-boot/boot_a.img; rm -f /tmp/hyos_prism/hyos990-boot/boot_b.img; sync; umount /tmp/hyos_prism; exit 0");\n'
+            fi
         else
             printf 'ui_print("Package without kernel (--no-kernel): boot and dtbo not flashed.");\n'
         fi

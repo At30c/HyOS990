@@ -368,3 +368,11 @@ IRadio does not implement (`IS_VONR_ENABLED`, `SET_LINK_CAPACITY_REPORTING_CRITE
   UMTS|HSDPA|HSUPA|HSPA|LTE|HSPA+|TD_SCDMA|LTE_CA|NR (`user=873348`, stored in the subscription
   database). Not yet a ROM change; to check: survival across reboots (HyperOS NetworkModeManager
   re-applies a mode at boot) and whether 3G CS has the same refusal.
+
+### 01/12/2026 (later): the per-subscription setting is lost
+
+The eSIM lost its service again in the evening. Its subscription had a new id (2), still allowing 2G
+(`user=906119`), and the no-2G value was left on id 1 (now the physical SIM). The module
+`port/system/No 2G on the SIMs` applies the no-2G types by slot at every boot (`hyos_no2g` service,
+shell, `cmd phone set-allowed-network-types-for-users`), so a new subscription id no longer matters.
+Script tested live; the service ships with the next build.
