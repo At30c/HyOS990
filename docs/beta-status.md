@@ -2,7 +2,15 @@
 
 HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`), on the LineageOS 24.0
 vendor and kernel. Current version: **0.2.2**. Install guide: [docs/install.md](install.md).
+Downloads: [beta 0.2.2 folder](https://gofile.io/d/dQycO1N9) (ROM ZIP, OrangeFox Odin package, `SHA256SUMS`).
 Report bugs in the [Issues](https://github.com/At30c/HyOS990/issues).
+
+SHA-256 of the beta 0.2.2 files (check them against this page, not only the copy in the folder):
+
+```
+f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte_20261130.zip
+108b6c73c59bf712fab0b3c5cccc52249bad3d57c267b7396c1c3f4135be3a7f  OrangeFox_y2slte_recovery.tar
+```
 
 **This beta is only for the S20+ LTE (SM-G985F).** There is no build for the S20+ 5G (SM-G986B,
 `y2s`) or any other model yet, and the installer refuses other devices.

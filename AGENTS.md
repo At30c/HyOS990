@@ -5325,3 +5325,5 @@ User request: continue the OTA project (ShitStockMod model).
     and fell back to its own security_patch prop (2026-11). OrangeFox_y2s `import_tee.sh` now ships the TA;
     decryption with the PIN validated on the device. The Odin tar carries that recovery (SHA-256
     `108b6c73...3a7f`). Details in the OrangeFox_y2s AGENTS.
+  - Beta downloads hosted by the user on gofile (https://gofile.io/d/dQycO1N9); linked from
+    `docs/install.md` and `docs/beta-status.md`, with the SHA-256 of both files on the status page.

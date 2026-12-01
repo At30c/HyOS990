@@ -22,10 +22,12 @@ the installer checks the model and refuses other devices.
 
 - A computer with Odin 3.14 or newer (Windows) or `odin4`/Heimdall (Linux, macOS), Samsung USB
   drivers on Windows, `adb` (Android platform-tools) and a good USB cable.
-- From the HyOS990 release:
-  - `OrangeFox_<device>_recovery.tar` (OrangeFox recovery plus the `vbmeta.img` with verification
-    disabled, for Odin);
-  - `HyOS990_<device>_<date>.zip` (full ROM, installed from the recovery);
+- From the [download folder](https://gofile.io/d/dQycO1N9) (beta 0.2.2, S20+ LTE only):
+  - `OrangeFox_y2slte_recovery.tar` (OrangeFox recovery, the `vbmeta.img` with verification
+    disabled and a small `cache.img` that boots the recovery after the flash, for Odin);
+  - `HyOS990_y2slte_20261130.zip` (full ROM, installed from the recovery);
+  - `SHA256SUMS`: check both files before flashing (`sha256sum -c SHA256SUMS` on Linux/macOS,
+    `certutil -hashfile FILE SHA256` on Windows);
   - optionally the KernelSU-Next Manager APK listed in the release notes.
 - The Samsung firmware for your model and region, in case you want to go back (see the last
   section). Download it before you start.
