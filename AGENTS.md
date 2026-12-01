@@ -5343,3 +5343,7 @@ User request: continue the OTA project (ShitStockMod model).
   v0.0.1. `scripts/lineage_kernel.sh` now passes `KSU_VERSION_OVERRIDE=30401` and
   `KSU_VERSION_TAG_OVERRIDE=v3.4.0-legacy` (the values the ExtremeKRNL build of commit e5f5ec9
   reported); kernel rebuilt, the build log shows both; not flashed (the next ROM ZIP carries it).
+- Kernel through the Updater (01/12): designed (boot.img wrapped by the ShitBootloader shipped in vendor,
+  flashed by a vendor service after the new slot is confirmed, previous kernel saved on prism, the SBL
+  restoring it after a failed boot) and set aside by the user: the SBL stays with the smart recovery for
+  now, and A/B updates keep leaving the kernel alone (single `boot` partition, no rollback).
