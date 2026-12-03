@@ -3,7 +3,13 @@
 Modules live in three layers (docs/porting.md): this directory is the base layer (every device);
 `platforms/<platform>/port/` and `devices/<device>/port/` hold the platform and device layers, with the
 same `<partition>/<module>/` structure. All are ordered together by priority, and a module of a
-later layer replaces the one with the same partition/name.
+later layer replaces the one with the same partition/name. A device with `INHERITS=<device>` (y2slte
+inherits y2s) gets the inherited device layer before its own. Since 02/12/2026 this layer only holds
+the HyperOS and generic Android modules (28); the Exynos 990, Samsung and LineageOS vendor modules
+(37, among them panel density, resolution switch and fingerprint position, fed by
+`device.conf`) are in `platforms/exynos990/port/`, and the Galaxy S20+ hand-tuned resources (3:
+calibration, brightness curve, island) in `devices/y2s/port/`. Module scripts reach the repository with `HYOS_ROOT_DIR`, never with
+`$HYOS_MODULE_DIR/../../..` (the depth differs per layer).
 
 Since 29/11/2026 the port has a single vendor base, the LineageOS 24.0 y2s vendor
 (`scripts/port.conf`); the Samsung firmware is no longer downloaded or extracted, and the modules
@@ -18,9 +24,12 @@ allocator V2, mapper Stable-C and Composer V5. It runs in patches, keeps the cam
 allocator, disables the HIDL Composer and registers RC/VINTF/contexts. It builds when the
 publication is missing or the sources/recipes/headers change. See docs/aidl-graphics.md.
 
-`vendor/LineageOS` holds the LineageOS components the LineageOS 24.0 vendor lacks; today only the
-`bootctl/` part: the AOSP boot control HAL built by scripts/bootctl_build.sh from the LineageOS
-trees. `vendor/Virtual A-B` (after it) adds `slotselect` to the logical fstab entries (dropping the
+`vendor/LineageOS` holds the LineageOS components the LineageOS 24.0 vendor lacks or that HyOS990
+replaces, one part per subdirectory: `bootctl/` (AOSP boot control HAL, scripts/bootctl_build.sh),
+`fingerprint/` (HyOS990 fingerprint HAL from the LineageOS Samsung one, HyperOS finger events and
+the Xiaomi extension, scripts/fingerprint_hal_build.sh, docs/fingerprint-hal.md) and `vibrator/`
+(HyOS990 vibrator HAL, whole CS40L25 wavetable, scripts/vibrator_build.sh, docs/vibrator-hal.md;
+`product/HyperOS haptics` sets the HyperOS `sys.haptic.*`). `vendor/Virtual A-B` (after it) adds `slotselect` to the logical fstab entries (dropping the
 AVB flags) and copies the A/B props of the HyperOS vendor; `product/Virtual A-B` removes
 `ro.product.ab_ota_partitions`. See docs/virtual-ab.md.
 
@@ -67,10 +76,10 @@ the order without changing anything.
 
 | Item | Effect |
 |---|---|
-| `module.conf` | `PRIORITY` (optional; without it, the module goes last), `AFTER`, `BEFORE`, `DESCRIPTION`, `ENABLED`, `DEVICES`, `PLATFORMS` (platform names of `platforms/`), `VENDOR_BASES` (`samsung` and/or `lineage`: only with that vendor base, the source of `vendor` in the base file; `build.sh --vendor-base`), `SIGN` (default `true`: signs with the project key every APK the module adds or changes in any partition; `false` keeps the original signature) |
+| `module.conf` | `PRIORITY` (optional; without it, the module goes last), `AFTER`, `BEFORE`, `DESCRIPTION`, `ENABLED`, `DEVICES`, `PLATFORMS` (platform names of `platforms/`), `VENDOR_BASES` (`samsung` and/or `lineage`: only with that vendor base, the source of `vendor` in the base file; `build.sh --vendor-base`), `REQUIRES` (`<KEY>=<value>` pairs: only for devices whose device.conf has that hardware, for example `NFC_CHIP=slsi`, `AB=virtual`), `SIGN` (default `true`: signs with the project key every APK the module adds or changes in any partition; `false` keeps the original signature) |
 | `files/` | Tree copied over the partition root; new files go into `fs_config` (0644, 0755 in `bin/`/`xbin/` and directories) and into `file_context` (context of the closest parent directory) |
 | `remove.txt` | Paths to delete (one per line), along with their `fs_config`/`file_context` entries |
-| `props.txt` | `key=value` sets, `-key` removes; `@path` switches the target file (default: the partition's main build.prop) |
+| `props.txt` | `key=value` sets, `-key` removes; `@path` switches the target file (default: the partition's main build.prop); `${HYOS_DEV_<KEY>}`/`${HYOS_PLAT_<KEY>}` expand to the `device.conf`/`platform.conf` value |
 | `fs_config.txt`, `file_contexts.txt` | Lines that replace (same first column) or add entries. Extraction format: in `system`, key relative to the image root (`system/bin/x`); in the others, with the partition name (`vendor/bin/x`); in `file_context`, always an escaped absolute path (`/vendor/bin/x`) |
 | `compile.sh` | `apps` stage: builds APK/JAR in `HYOS_BUILD_DIR` (cleaned when the module changes), reading the partitions with the patches already applied in `HYOS_PORT_DIR`, and leaves the result in `HYOS_OUTPUT_DIR/<partition>/<path>`, installed and recorded in the work_dir. Only runs when the module changed |
 | `apply.sh` | Run last, with `HYOS_PARTITION_DIR`, `HYOS_MODULE_DIR`, `HYOS_PORT_DIR`, `HYOS_BUILD_DIR` (build directory, cleaned when the module changes) and `HYOS_DEVICE`; `HYOS_EXTRACT_HYPEROS` and `HYOS_EXTRACT_LINEAGE` point to the extractions (to copy large files without keeping them in the repository); the few Samsung reference files live in `configs/samsung-stock` and `configs/avb` |
@@ -133,11 +142,13 @@ device-mapper. Switching an installed device to it requires formatting `/data`.
 | `system/BPF on kernel 4.19` | enabled | Rebuilds the `com.android.tethering` APEX: disables the kernel 5.4/5.10/5.15 locks of `netbpfload` and the 5.4 lock of `libnetd_updatable.so`, enables the 4.19 variants of `ingress/egress_stats` in `netd.o` for API 37 and disables the ringbuf consumers of `service-connectivity.jar`; payload and container re-signed with the project keys (base: `tethering_legacy` from the user's fork). See `docs/bpf-kernel-419.md` |
 | `system_ext/Skip Find Device` | enabled | Rebuilds `Provision.apk` so `FindDeviceState.isAvailable(Z)` returns available without querying `content://com.xiaomi.finddevice.provider`, avoiding the main thread hang, and so `StateMachine.run(0)` advances with `transitToNext()` in `FindDeviceState`, avoiding the return to the account step. See `docs/provision-finddevice.md` |
 | `system/Physical SIM toggle` | enabled | Rebuilds `telephony-common.jar`: on IRadio < 1.5, `enableUiccApplications` powers the card down/up with `setSimCardPower` (`HyosSimPower`, source in `java/`, smali generated with the stubs in `stubs/` through `javac`, `android-d8` and `apktool`), `areUiccApplicationsEnabled`/`canToggleUiccApplicationsEnablement` answer, and a card powered down by the user is reported as present with UICC applications disabled. The ICCID stays in `persist.radio.hyos.simoff.<phone>`. See `docs/ims-esim.md` |
-| `system/No 2G on the SIMs` | enabled | `hyos_no2g` init service (shell, after `sys.boot_completed=1`) removes GSM/GPRS/EDGE from the allowed network types of slots 0 and 1 with `cmd phone`; TIM refuses the eSIM on 2G (cause 17) and the per-subscription setting is lost when the subscription id changes. See `docs/ims-esim.md` |
-| `system/Kernel slots for the ShitBootloader` | enabled | Placeholder `system/etc/hyos990/boot_slot.img` (filled by `scripts/kernel_slot.sh` in the images stage) and the A/B OTA postinstall `system/bin/hyos_kernel_slot`, which copies the new slot kernel to `/mnt/rescue/hyos990-boot/boot_<a\|b>.img` for the ShitBootloader loader |
+| `system/No 2G on the SIMs` | enabled | `hyos_no2g` init service (shell, after `sys.boot_completed=1`) sets the AOSP ENABLE_2G reason without 2G on every subscription through `service call phone` (transaction codes read from `framework.jar` by `apply.sh`); HyperOS rewrites the user reason with GSM at phone restarts, and TIM refuses the eSIM on 2G (cause 17). See `docs/ims-esim.md` |
+| `system/Kernel slots for the ShitBootloader` | enabled | Placeholders `system/etc/hyos990/boot_slot.img` and `loader.img` (the loader the system installs in `boot` after a confirmed boot, 0.2.5; both filled by `scripts/kernel_slot.sh` in the images stage) and the A/B OTA postinstall `system/bin/hyos_kernel_slot`, which copies the new slot kernel to `/mnt/rescue/hyos990-boot/boot_<a\|b>.img` for the ShitBootloader loader |
 | `system/TeleService on the Samsung RIL` | enabled | Rebuilds `TeleService.apk`: (1) `NotificationMgr.updateMwi` no longer re-posts the voicemail notification on a refresh when it is already visible (`mwi.pl`; see `docs/phantom-notifications.md`); (2) `QcMiuiEsimManager$QcAidlEsimInner.getCurrentSimType`/`setEsimStateEx` read and wrote the Qualcomm NV item `uim_hw_config` through the `qcrilmsgtunnel` hook (`RADIO_NOT_AVAILABLE` on Exynos); on the Samsung RIL (`ril.simslottype2` set) they go to `HyosEsimSamsung` (source in `java/`, smali generated like the module above, edits in `hooks.pl`): current type from `ril.simslottype2`, switch accepted when the modem already uses the requested state. Switching slot 2 from the UI is not implemented. See `docs/ims-esim.md` |
 | `system_ext/Physical SIM toggle (Qualcomm path)` | enabled | Rebuilds `qti-telephony-common.jar` so `QtiSubscriptionManagerService.setUiccApplicationsEnabled` always takes the AOSP path instead of the Qualcomm UICC provisioner, absent on Exynos |
 | `system_ext/No Qualcomm servicetracker` | enabled | Rebuilds `miui-services.jar` with `ServicetrackerQcom.isLowRamDevice` forced to true, so ActivityManager stops reporting to the Qualcomm servicetracker HAL, absent on Exynos (about 5 SELinux denials per second before); `ro.config.low_ram` is untouched |
+| `system_ext/No Xiaomi iorapd` | enabled | Removes the Xiaomi `iorapd` (launch preread) and its `init.launch_boost.rc`: it needs the Xiaomi `/dev/iorap_dev` driver and restarted every ~5 s with `flags_health_check`. See `docs/battery-20261203.md` |
+| `system_ext/SurfaceFlinger privacy mode cache` | enabled | One-instruction patch of `libmisurfaceflinger.so` (SHA-256 checked): `setPrivacyMode` caches the mode when the Xiaomi `IMiHwcExtension` is missing, instead of logging two lines on every composition. See `docs/battery-20261203.md` |
 
 The `vendor/64-bit only ABI` and `odm/64-bit only ABI` modules (priority 15, both targets,
 `SIGN=false`) adjust the app ABI, zygote64 and dex2oat64, without removing ARM32 drivers.

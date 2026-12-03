@@ -19,7 +19,6 @@ Usage: scripts/fingerprint_seh.sh build
      scripts/fingerprint_seh.sh touch-loop [REPETITIONS]
      scripts/fingerprint_seh.sh bridge [CX CY RADIUS [DELAY_MS]]
      scripts/fingerprint_seh.sh bridge-stop
-     scripts/fingerprint_seh.sh smali
      scripts/fingerprint_seh.sh check-deps
 
 build       Builds out/tools/fingerprint-test/sehtest.jar.
@@ -33,8 +32,6 @@ bridge      Builds configs/fingerprint/java (javac + d8) and starts on the devic
             DELAY_MS (default 80) so it does not abort the HAL wait together with the sensor
             interrupt. Log in /data/local/tmp/fodtouch.log.
 bridge-stop Stops the bridge and shows the log.
-smali       Generates, from port/system/Samsung SehLights compatibility/java,
-            the HyosFodTouch smali used by the module (javac + d8 + apktool).
 TXT
 }
 
@@ -66,26 +63,10 @@ build_bridge() {
     (cd -- "$work/dex" && zip -q -X "$out_dir/fodtouch.jar.new" classes.dex) && mv -f -- "$out_dir/fodtouch.jar.new" "$out_dir/fodtouch.jar"
     rm -rf -- "$work"
 }
-generate_smali() {
-    local work module="$ROOT/port/system/Samsung SehLights compatibility"
-    mkdir -p -- "$out_dir"
-    work=$(mktemp -d "$out_dir/smali.XXXXXX")
-    mkdir -p -- "$work/stubs" "$work/classes" "$work/dex"
-    javac -nowarn --release 8 -d "$work/stubs" $(find "$ROOT/configs/fingerprint/stubs" -name '*.java') >&2
-    javac -nowarn --release 8 -cp "$work/stubs" -d "$work/classes" "$module/java/HyosFodTouch.java" >&2
-    android-d8 --min-api 29 --output "$work/dex" $(find "$work/classes" -name '*.class') >&2
-    (cd -- "$work/dex" && zip -q -X ../fod.jar classes.dex)
-    apktool d -q -f -o "$work/dec" "$work/fod.jar" >&2 || fail 'apktool failed to decompile.'
-    rm -f -- "$module"/smali/HyosFodTouch*.smali
-    cp -- "$work"/dec/smali/com/android/server/power/HyosFodTouch*.smali "$module/smali/"
-    rm -rf -- "$work"
-    ls -- "$module"/smali/HyosFodTouch*.smali
-}
 push_jar() { [[ -f $jar ]] || build_jar >/dev/null; adb push "$jar" /data/local/tmp/sehtest.jar >/dev/null; }
 
 case $action in
     build) build_jar ;;
-    smali) generate_smali ;;
     request)
         [[ $# -eq 2 ]] || fail 'Provide CMD and PARAM.'
         push_jar

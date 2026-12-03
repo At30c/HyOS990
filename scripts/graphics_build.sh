@@ -80,7 +80,7 @@ install_graphics() (
         awk -v k="$path" '$1 != k' "$fc" > "$tmp"
         printf '%s %s\n' "$path" "$context" >> "$tmp"
         cat "$tmp" > "$fc"; rm -- "$tmp"
-    done < "$root/port/vendor/AIDL graphics/file_contexts.txt"
+    done < "$root/platforms/exynos990/port/vendor/AIDL graphics/file_contexts.txt"
     contexts="$vendor/etc/selinux/vendor_service_contexts"
     touch "$contexts"
     sed -i '/^[[:space:]]*mapper\/exynos990_compat[[:space:]]/d' "$system/etc/selinux/plat_service_contexts"
@@ -142,7 +142,7 @@ install_lineage() {
         awk -v k="$path" '$1 != k' "$fc" > "$tmp"
         printf '%s %s\n' "$path" "$context" >> "$tmp"
         cat "$tmp" > "$fc"; rm -- "$tmp"
-    done < "$root/port/vendor/AIDL graphics/file_contexts.txt"
+    done < "$root/platforms/exynos990/port/vendor/AIDL graphics/file_contexts.txt"
     contexts="$vendor/etc/selinux/vendor_service_contexts"
     touch "$contexts"
     for item in 'mapper/exynos990_compat hal_graphics_mapper_service' \
@@ -294,7 +294,7 @@ if [[ $build_stage != install ]]; then
     printf 'Graphics chain built: %s\n' "$published"
 fi
 if [[ $install == true || $build_stage == install ]]; then
-    if [[ ${HYOS_MODULE_DIR:-} == "$root/port/vendor/AIDL graphics" ]]; then
+    if [[ ${HYOS_MODULE_DIR:-} == "$root/platforms/exynos990/port/vendor/AIDL graphics" ]]; then
         install_graphics
     else
         exec 9>&-

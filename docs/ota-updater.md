@@ -325,6 +325,62 @@ With the ShitBootloader loader in the boot partition (see AGENTS), each system s
 kernel: `/mnt/rescue/hyos990-boot/boot_<a|b>.img` on prism. The payload marks `system` with
 `run_postinstall` (`system/bin/hyos_kernel_slot`, EROFS, not optional), so update_engine mounts the
 new system after writing it and runs the script with the target slot. The script copies
-`system/etc/hyos990/boot_slot.img` of the new system to prism. A failed copy fails the update
-instead of leaving the loader without the new kernel. Neither the Updater nor `update_engine_client`
-needs a change: both run the postinstall unless `RUN_POST_INSTALL=0` is passed.
+`system/etc/hyos990/boot_slot.img` of the new system to prism. Neither the Updater nor
+`update_engine_client` needs a change: both run the postinstall unless `RUN_POST_INSTALL=0` is passed.
+
+Two points found when 0.2.3 failed on the device (01/12/2026, "Optimizing system" in the Updater,
+`Postinst command failed with code: 127`):
+
+- **Label.** update_engine mounts the new EROFS system with `defcontext=`, so the label stored in the
+  image counts. The program must be `postinstall_exec`, like `otapreopt_script`: update_engine may
+  not execute `system_file`, the `execve` failed with `EACCES`, and libbrillo reports that as 127.
+  The AVC was lost to the audit rate limit. The module's `file_contexts.txt` sets the label.
+- **Policy of the old system.** The postinstall runs in the `postinstall` domain of the policy of the
+  system being updated, not the new one. 0.2.2 has no prism rules for `postinstall` (`search` on
+  `cache_file` denied), so a write failure only warns and exits 0; failing would cancel the whole
+  update. The new system copies its own kernel to prism at boot (`hyos_rescue.sh kernel-slot`). With
+  the ShitBootloader loader, an update from 0.2.2 therefore needs `boot_b.img` copied by hand before
+  the reboot; otherwise the loader falls back to slot `_a` and update_engine rolls the update back.
+
+## The loader reaches the boot partition through the system (02/12/2026, 0.2.5)
+
+An A/B payload cannot write `boot` (a single partition outside the slots), and the postinstall runs
+under the old system's policy. Devices updated by OTA from a plain-boot install therefore never got
+the ShitBootloader loader, and a newer loader could not reach devices that already had one. Since
+0.2.5 the system carries the loader boot.img in `system/etc/hyos990/loader.img` (filled by
+`scripts/kernel_slot.sh` next to `boot_slot.img`), and the new system installs it itself:
+
+- `on property:sys.boot_completed=1` runs `hyos_rescue.sh loader` (vendor rescue module, domain
+  `hyos_rescue`, `exec_background`). Nothing happens when `boot` already starts with the shipped
+  loader, when a kernel trial is pending, or when this loader's SHA-256 is in
+  `/cache/shitbootloader/loader_tried` (its trial failed before).
+- It installs only on a confirmed boot of the active slot: `bootloader_control` in misc (magic
+  `BCAB`, the running slot has `successful_boot` and the highest priority), and only when prism holds
+  this system's kernel for the running slot (`boot_<slot>.img` equal to `boot_slot.img`).
+- Order: checked copy of the whole boot partition to prism `boot_prev.img`; kernel trial
+  `/cache/shitbootloader/kernel_trial` (`slot=_<slot>`, `restore=boot_prev.img`) and `loader_tried`;
+  `dd` of the loader with fsync, read back and compared. On a mismatch `boot_prev.img` is written
+  back at once and the trial removed. If the next two boots through the new loader fail, the loader
+  itself restores `boot_prev.img` (ShitBootloader rollback; tested on the device on 02/12/2026).
+- The running slot comes from `/proc/cmdline` (`androidboot.slot_suffix`, put there by the kernel
+  patch `0001` or the loader's kexec). `toybox_vendor` has no `getprop`: the `kernel-slot` copy at
+  boot used it and never ran before 0.2.5 (no `kernel slot copied` log, a hand-written `boot_b.img`
+  survived the boot), which is fixed by the same change.
+- SELinux (vendor CIL of the rescue module): `proc_cmdline` read, `misc_block_device` read,
+  `boot_block_device` read/write, files in `cache_file`. Reading misc from a vendor domain is against
+  an AOSP neverallow; init compiles the split policy without neverallow checks, as for the other
+  rules of the port.
+- The service runs as `root cache`: `/cache` is `system:cache 0770` and the domain has no
+  `dac_override`, so as `root root` it could not enter `/cache` (found in the device test below).
+
+Device test (02/12/2026): plain boot written back (sha256 14268d50…), 0.2.4 slot `_b` booted without
+the loader; the 0.2.5 incremental applied with update_engine_client (188 s, `kSuccess`) and its
+postinstall wrote `boot_a.img` to prism by itself (`hyos_kernel_slot: kernel for slot a written to
+prism`, the 0.2.4 policy allows it). On the 0.2.5 boot of slot `_a` the install copied `boot_prev.img`,
+then refused safely: `cannot write the kernel trial; not installed` (`dac_override` and
+`dac_read_search` denied on `/cache`); boot unchanged. Fixed in the RC (group `cache`), not rebuilt:
+the rest was checked by running `hyos_rescue.sh loader` as root (KernelSU), which wrote the trial and
+the loader (sha256 769297fe…, read back). Next boot: the loader kexec'd slot `_a` (`kernel trial of
+slot _a started`); the boot after: `kernel trial of slot _a passed (confirmed boot)`, trial file
+removed, loader kept in `boot`. The automatic install with the `cache` group still needs one boot of a
+build that has it.

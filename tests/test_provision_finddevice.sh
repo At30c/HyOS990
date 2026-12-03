@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -Eeuo pipefail
 ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
+export HYOS_ROOT_DIR=$ROOT  # module scripts find the repository with it (docs/porting.md)
 source "$ROOT/scripts/dependencies.sh"
 module="$ROOT/port/system_ext/Skip Find Device"
 source_apk="$ROOT/out/extract/hyperos/nezha/OS4.0.5.0.XPACNXM/fs/system_ext/priv-app/Provision/Provision.apk"

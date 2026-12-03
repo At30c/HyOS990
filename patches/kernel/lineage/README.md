@@ -29,6 +29,9 @@ KernelSU-Next keeps its own license (GPL-2.0, `drivers/kernelsu/LICENSE`).
 | `0020` | camera: `ois_mcu_probe` fails with -ENODEV instead of dereferencing a camera core that did not probe (panic seen in a kernel started by kexec) | own |
 | `0021` | `CONFIG_HYOS_LOADER` (only in the ShitBootloader loader kernel, `configs/kernel/lineage/loader.config`): no CACHE log collector or boot timer, ACPM without the ABOX routing read when there is no sound, and on kexec the DECON stops its DMA but leaves DSIM and the panel on so the real kernel finds it initialized as after S-Boot | own |
 | `0022` | pinctrl-exynos: every GPIO EINT starts masked and not pending, and the shared handler is requested after the per-bank IRQ domains (a pending EINT inherited through kexec dereferenced a NULL domain) | own |
+| `0023` | Under the ShitBootloader loader (`sbl.kexec=1`), the automatic failure reboots of `0011` (bootloader/fastboot requests, `recovery,<reason>`, the boot timer) restart normally, so the loader counts the failed boot and rolls back; a plain `recovery` and kernels without the loader are unchanged | own |
+| `0024` | `hyos990.config`: `VSOCKETS`, `VIRTIO_MMIO` (only selects the virtio core) and `VIRTIO_VSOCKETS`: AF_VSOCK for the Android 17 Perfetto `traced`, which always opens a vsock producer endpoint and otherwise exits and restarts every ~5 s (`docs/battery-20261203.md`) | own |
+| `0025` | `sec_ts` (Y79A): the low power sensitivity defaults to 1 and is written on every low power entry. The firmware forgets it on a chip reset and only uses it at the entry, while userspace sends it only on the wakefulness changes system_server sees; double tap and the reader press stopped intermittently (`docs/d2tw-aod-samsung.md`) | own |
 
 Not needed with this kernel (already present): `epoll_pwait2`, capabilities 38–40, `close_range`,
 `pidfd`, `cgroup.kill`, `path_umount`, the `gpu_mem_total` tracepoint (`CONFIG_TRACE_GPU_MEM=y`),

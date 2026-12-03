@@ -1,0 +1,14 @@
+# HyOS990 vibrator HAL (modules/exynos990/vibrator), same service name as the LineageOS one.
+on init
+    chown system system /sys/class/timed_output/vibrator/cp_trigger_index
+    chown system system /sys/class/timed_output/vibrator/cp_trigger_queue
+    chown system system /sys/class/timed_output/vibrator/cp_trigger_duration
+    chown system system /sys/class/timed_output/vibrator/enable
+    chown system system /sys/class/timed_output/vibrator/intensity
+    chown system system /sys/class/timed_output/vibrator/num_waves
+
+service vendor.vibrator-default /vendor/bin/hw/android.hardware.vibrator-service.samsung
+    class hal
+    user system
+    group system
+    shutdown critical

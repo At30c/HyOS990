@@ -45,6 +45,24 @@ if [[ ! -d $src/.git ]]; then
 fi
 [[ $(git -C "$src" rev-parse HEAD) == "$kernel_commit" ]] || fail "$src is not at the pinned commit."
 series=$( { cat "$series_dir"/*.patch 2>/dev/null || true; } | sha256sum | cut -c1-64)
+# Device kernel patches (device.conf KERNEL_DEVICE_PATCHES, optional): the devices of a platform
+# share the checkout above, so a device with its own patches gets its own git worktree of it
+# (out/kernel/<KERNEL_TREE>-<device>, same pinned commit) with the platform series and then its own.
+# A device without them keeps building from the shared tree, unchanged.
+device_series_dir=''
+if [[ -n ${HYOS_DEV_KERNEL_DEVICE_PATCHES:-} ]]; then
+    device_series_dir="$root/$HYOS_DEV_KERNEL_DEVICE_PATCHES"
+    tree="$src-$device"
+    if [[ ! -e $tree ]]; then
+        git -C "$src" worktree prune
+        git -C "$src" worktree add -q --detach "$tree" "$kernel_commit"
+    fi
+    [[ -f $tree/.git && $(git -C "$tree" rev-parse HEAD) == "$kernel_commit" ]] ||
+        fail "$tree is not a worktree of $src at the pinned commit."
+    src=$tree
+    series=$( { printf '%s\n' "$series"; for p in "$device_series_dir"/*.patch; do
+        [[ -f $p ]] && { printf '%s\n' "${p##*/}"; cat -- "$p"; }; done; } | sha256sum | cut -c1-64)
+fi
 if [[ $(cat "$src/.hyos-series" 2>/dev/null) != "$series" ]]; then
     # Reapplying the whole series gives every patched file a new mtime, and include/linux/seccomp.h
     # (KernelSU) alone makes make rebuild ~3000 objects. The SHA-256 and mtime of each file the
@@ -60,9 +78,9 @@ if [[ $(cat "$src/.hyos-series" 2>/dev/null) != "$series" ]]; then
         printf '%s %s %s\0' "$(sha256sum < "$src/$path" | cut -c1-64)" "$(stat -c %.9Y -- "$src/$path")" "$path"
     done > "$stamps"
     git -C "$src" checkout -q -- . && git -C "$src" clean -q -fd -e .hyos-series
-    for patch_file in "$series_dir"/*.patch; do
+    for patch_file in "$series_dir"/*.patch ${device_series_dir:+"$device_series_dir"/*.patch}; do
         [[ -f $patch_file ]] || continue
-        git -C "$src" apply --whitespace=nowarn "$patch_file" || fail "patch failed: ${patch_file##*/}"
+        git -C "$src" apply --whitespace=nowarn "$patch_file" || fail "patch failed: ${patch_file#"$root/"}"
     done
     kept=0 changed=0
     while IFS= read -r -d '' entry; do
@@ -107,6 +125,7 @@ if (( loader )); then
     {
         printf "source=%s\ncommit=%s\nseries=%s\ndevice=%s\nvariant=loader\n" "$kernel_url" \
             "$kernel_commit" "$series" "$device"
+        [[ -z $device_series_dir ]] || printf "device_patches=%s\n" "$HYOS_DEV_KERNEL_DEVICE_PATCHES"
         strings -n 8 "$out/Image" | awk "/Linux version/ && !found { print; found = 1 }"
     } > "$out/origin.txt"
     (cd "$out" && sha256sum Image > SHA256SUMS)
@@ -125,6 +144,7 @@ cp -- "$build/arch/arm64/boot/Image" "$out/Image"
 {
     printf 'source=%s\ncommit=%s\nseries=%s\ndevice=%s\n' "$kernel_url" \
         "$kernel_commit" "$series" "$device"
+    [[ -z $device_series_dir ]] || printf 'device_patches=%s\n' "$HYOS_DEV_KERNEL_DEVICE_PATCHES"
     printf 'compiler=%s\n' "$("$C/clang" --version | sed -n 1p)"
     # awk reads the whole stream: grep -m1 would leave strings with SIGPIPE under pipefail.
     strings -n 8 "$out/Image" | awk '/Linux version/ && !found { print; found = 1 }'

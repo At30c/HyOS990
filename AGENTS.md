@@ -1,5 +1,29 @@
 # HyOS990 project guidelines and record
 
+## Scope of this file and who changes the base (03/12/2026)
+
+- **This file covers only the base**: the builder (`build.sh`, `scripts/`), the base and platform
+  module layers (`port/`, `platforms/`), `patches/`, `modules/`, `configs/`, `tests/`, `security/`
+  and the shared `docs/`. Entries from 03/12/2026 on record only base changes.
+- **Each device has its own guide and record** in `devices/<device>/AGENTS.md`:
+  - its hardware;
+  - what can and cannot be done for it;
+  - every delivery on it (date, request, files, checks, pending), kept as the device's memory for
+    agents.
+  
+  Device work (its `device.conf`, `devices/<device>/port/`, `devices/<device>/kernel/`) is
+  recorded there, not here. This applies to everyone, the repository owner and their agents
+  included. Before working on a device, read its `AGENTS.md` (and the one of the device it
+  `INHERITS`). The history before 03/12/2026, when the S20+ was the only device, stays below.
+- **Only the repository owner (At30c) changes the base.** A device maintainer changes only their
+  own `devices/<device>/`. Someone who needs a base change (a new device.conf key, a shared module,
+  a builder feature such as legacy partitions or single-slot devices) does not edit the base. They
+  bring the idea to the owner through a direct communication channel: a GitHub Issue on
+  At30c/HyOS990 or a direct message to the owner. The owner decides and makes the change, recorded
+  here.
+- A change that touches both the base and a device is recorded in both files, each with its own
+  part.
+
 - 29/11/2026 — Build 0.2.0 for the beta (user: "faça logo isso para agilizamos o beta").
   - `system/Temporary debugging` disabled (`ro.adb.secure=0` no longer shipped; ADB asks for
     authorization again). Its RC forcing `persist.sys.usb.config=adb` was a USB fix for the
@@ -3535,7 +3559,7 @@ Last update: 17/11/2026.
 ## Mandatory rules for agents and contributors
 
 1. Language: Brazilian Portuguese (pt-BR) is used **only** in the chat with the user. Code, identifiers, comments, program messages, file names, commit messages and documentation are written in English. Third-party code or docs do not change the chat language.
-2. Read this file and `CLAUDE.md` before changing the project. See `README.md` for the script interface.
+2. Read this file and `CLAUDE.md` before changing the project, and `devices/<device>/AGENTS.md` before working on a device. See `README.md` for the script interface. Base changes are reserved to the repository owner; device work is recorded in the device's own `AGENTS.md` (section "Scope of this file and who changes the base" at the top).
 3. **Every change must be documented in the same delivery.** Update the current state, the decisions, the pending items and the history of this file according to the impact. Update the README when usage or behavior changes; keep the `CLAUDE.md` summary consistent. This also applies to documentation-only changes. One entry may group the changes of a single delivery, without requiring recursive entries for the documentation itself.
 4. Record what changed, the reason, the files involved, the checks performed and the limitations. Do not present something planned as implemented or a simulated check as a real download test.
 5. Keep scripts in Bash inside `scripts/`. The only exception is `build.sh`, at the root, the entry point that only orchestrates the stages and delegates the work to the scripts in `scripts/`. Do not introduce Python, pip or venv: the user asked for their removal to avoid environment problems.
@@ -5466,3 +5490,489 @@ User request: continue the OTA project (ShitStockMod model).
   an overview at the top of `docs/virtual-ab.md` (why virtual A/B and the pieces a device needs; the
   rest kept as history), and a "Recovery and updates" section plus an OrangeFox step in
   `docs/porting.md`. README links both.
+- Rescue ZIPs (01/12, user request before the first test of the loader OTA): `scripts/rescue_zip.sh`
+  writes `out/package/<device>-lineage/rescue/`:
+  - `HyOS990_rescue_boot_*`: plain boot.img + DTBO, ShitBootloader counters reset, slots unchanged;
+  - `HyOS990_rescue_slot_a_*`: the same, then `bootloader_control` and the virtual A/B message
+    zeroed and `/metadata/ota` removed, so the next boot starts slot `_a`. This is the rollback when
+    an update's slot `_b` does not boot.
+
+  Built from the plain ROM boot.img of 01/12 (`da91c2e7...`, booted directly that day with KernelSU
+  30401) and its DTBO (`a8baf9f6...`). Not flashed; the edify steps are the same as the ROM ZIP's.
+- Release 0.2.3 (01/12, user request: publish through the normal OTA flow, not a private repository).
+  - A first attempt went to a private release in `At30c/ShitBootloader`; it was deleted, after three
+    small files had uploaded.
+  - `configs/version.conf` VERSION 0.2.3. Build from images to the zip package; the recovery ZIP
+    flashes the ShitBootloader loader (user decision; this ZIP path is untested on the device).
+  - `ota_payload.sh --base out/ota/base/0.2.2`: full 5.9 GB and incremental 709 MB, both with the
+    kernel-slot postinstall.
+  - `ota_publish.sh prepare/upload`, then `gh release edit 0.2.3 --draft=false --latest` on
+    `At30c/HyOS990-OTA`. The manifest URL serves 0.2.3 with the incremental from 0.2.2. The
+    incremental base is now 0.2.3 (0.2.2 deleted by save-base).
+  - Changelog `out/ota/changelog-y2slte-0.2.3.txt`: eSIM without 2G, rescue partition SELinux,
+    kernel image on prism.
+  - The OTA does not touch the boot partition. On a phone with the loader in boot (the
+    maintainer's), the update is the first real test of the postinstall and of slot `_b` through the
+    loader; rescue ZIPs in `out/package/y2slte-lineage/rescue/`.
+  - The loose test OTA in `out/ota/test-kslot/` (0.2.2 → 0.2.2, `hyos_apply_ota.sh`) is superseded.
+- 0.2.3 failed on the device (01/12, user report: the Updater stops at "Optimizing system").
+  - `/data/misc/update_engine_log/update_log/update_engine.20261201-163535`: download, write and
+    verification passed, then `Running "/postinstall/system/bin/hyos_kernel_slot 1 3"` ended with
+    `si_status: 127`, `kPostinstallRunnerError`, and the update was reset (slot `_a`, state none).
+    The script printed nothing: the `execve` itself failed (libbrillo exits 127 when exec fails).
+    No AVC: the audit rate limit had dropped 176127 events.
+  - Cause: the image labels the script `system_file`, and update_engine only executes and
+    transitions on `postinstall_exec`/`postinstall_file` (`plat_sepolicy.cil`). AOSP labels
+    `otapreopt_script` `postinstall_exec`. The update_engine binary holds both `context=` and
+    `defcontext=` postinstall mount options; the failure fits the EROFS mount keeping image labels
+    (inferred, confirmed only when 0.2.4 passes the postinstall). Live reproduction: the script in the
+    `postinstall` domain (tmpfs, real labels, `runcon`) runs.
+  - Second problem found in that reproduction: the postinstall runs under the policy of the system
+    being updated. 0.2.2 has no prism rules for `postinstall` (`avc: denied { search } ...
+    tcontext=u:object_r:cache_file:s0` on `/mnt/rescue`), so no update from 0.2.2 could write
+    `boot_b.img`.
+  - Fix: `file_contexts.txt` in `system/Kernel slots for the ShitBootloader` (`postinstall_exec`);
+    `hyos_kernel_slot` now only warns and exits 0 when prism is not writable (prism not mounted:
+    exit 0 too). Retested live under the 0.2.2 policy: rc 0, nothing written.
+  - With the loader, an update from 0.2.2 needs `boot_b.img` copied by hand before the reboot, or
+    the loader falls back to slot `_a` and update_engine rolls back (safe). From 0.2.4 on, the base
+    system has the rules.
+  - The 0.2.2 incremental base had been replaced by save-base; it was rebuilt from slot `_a` of the
+    maintainer's phone (`dd` of the eight logical partitions, the source the 0.2.3 delta verified).
+  - `docs/ota-updater.md` (kernel slots section) records both points. VERSION 0.2.4, changelog
+    `out/ota/changelog-y2slte-0.2.4.txt`.
+  - Device test (01/12/2026): the 0.2.2 -> 0.2.4 incremental applied with update_engine_client
+    (174 s, `kSuccess`); the postinstall ran (`Running "/postinstall/system/bin/hyos_kernel_slot 1 3"`,
+    which confirms the label fix), was denied on `/mnt/rescue` by the 0.2.2 policy as expected, warned
+    and exited 0. `boot_b.img` was copied by hand (same SHA-256 as `etc/hyos990/boot_slot.img` of
+    0.2.4). After the user's reboot: slot `_b`, `ro.hyos.version` 0.2.4, boot completed, merge done
+    (`Update state: none`), prism mounted, `hyos_no2g` ran; the AVC denials are the known ones of the
+    30/11 sweep, none from postinstall or prism. Before publishing, the rebuilt 0.2.2 base was checked against the published 0.2.2 full OTA manifest: seven partitions identical; system_dlkm differs only in the ext4 superblock/metadata blocks written at mount, and `ota_payload.sh` already ships it full (no source check). The kernel changes after 0.2.2 (0020-0022) only matter for kexec boots, so testers on the 0.2.2 boot.img are unaffected. Published on 02/12/2026 (At30c/HyOS990-OTA release 0.2.4, latest; full + incremental from 0.2.2); save-base now holds 0.2.4.
+
+## 02/12/2026 — Platform/device layers, phase 2: modules out of the base layer
+
+- Request: continue opening the builder to other devices (phase 2 of `docs/porting.md`).
+- Layers: `scripts/device.sh` exports `HYOS_ROOT_DIR`, reads the optional `INHERITS=<device>` of
+  `device.conf` (one level, same platform; checked) into `HYOS_DEVICE_LAYERS`, and gained
+  `hyos_module_dir <partition>/<name>`. `scripts/port.sh` adds the inherited device layer before the
+  device's own: base, platform, inherited device, device. `devices/y2slte/device.conf` has
+  `INHERITS=y2s` (same S20+, other modem), so both use `devices/y2s/port/`.
+- Moved (lists in `docs/porting.md`, "Where the modules live"):
+  - `platforms/exynos990/port/` (34): Exynos 990, Samsung and LineageOS vendor modules
+    (`vendor/LineageOS`, AIDL graphics, the Xiaomi HALs over Samsung drivers, SehLights, Samsung RIL
+    modules, 4.19 kernel workarounds, prism and kernel slots, LineageOS SELinux/fstab/props).
+  - `devices/y2s/port/` (6): Panel density, Resolution switch, Stock display calibration, Samsung
+    brightness compatibility, Samsung dynamic island, Samsung fingerprint on HyperOS.
+  - `port/` keeps 28 HyperOS/generic modules.
+- Every `DEVICES=y2s y2slte` line was removed (the layers limit the modules). Module scripts use
+  `${HYOS_ROOT_DIR:?}` instead of `$HYOS_MODULE_DIR/../../..` (depth differs per layer). Paths fixed
+  in `scripts/audio_build.sh`, `bluetooth_sources.sh`, `fingerprint_seh.sh`, `graphics_build.sh`,
+  comments of `build.sh`/`ota_payload.sh`/`package.sh`, tests (`test_cache_logs`,
+  `test_display_brightness`, `test_graphics_install`; `test_lpa_global` and
+  `test_provision_finddevice` export `HYOS_ROOT_DIR`), docs and module READMEs. Labels written into
+  the images (CIL comments, `hyos_rescue.sh`) still say `port/...`, so the image contents stay equal.
+- Checks: `scripts/port.sh plan` of y2s and y2slte identical before/after (67 modules, same order);
+  `INHERITS` and `hyos_module_dir` checked, including a self-inheritance refusal; 20/21 suites pass
+  (`test_audio_binder` is the older failure recorded in phase 1: the legacy HIDL audio build can no
+  longer run, `ro.vndk.version` is missing from the LineageOS vendor). Real build
+  `./build.sh y2slte --from base --to images --fast` (systemd unit, rc 0): port tree identical in
+  paths, modes and links; 16 files differ, the build stamps and the outputs of the `compile.sh`
+  modules (rebuilt because their scripts changed). Against the 0.2.4 images (save-base): every
+  APK/JAR/APEX has identical entries (CRC), except the tethering APEX payload, whose only differing
+  file is `service-connectivity.jar` with identical entries (zip timestamps only).
+- Pending: phase 3 (hardware values into `device.conf`), device kernel patches, MAINTAINER files,
+  removing the legacy HIDL audio build and its test.
+
+## 02/12/2026 — Platform/device layers, phase 3: hardware values as device.conf keys
+
+- Request: phase 3 of `docs/porting.md` (hardware values out of the module code).
+- `scripts/device.sh`: `INHERITS=` now also loads the inherited device's keys first (defaults the
+  device overrides); every `HYOS_DEV_*`/`HYOS_PLAT_*` is unset before loading (no leak between
+  devices in one shell). `devices/y2slte/device.conf` only keeps what differs (+ `PRODUCT_MODEL`).
+- `scripts/port.sh`: `props.txt` expands `${HYOS_DEV_<KEY>}`/`${HYOS_PLAT_<KEY>}` (unset key: error
+  naming the file); the keys a module mentions, with their values, enter its hash
+  (`conf_keys_hash`; modules without keys keep their hash).
+- New keys, `devices/y2s/device.conf`: `PRODUCT_MODEL`, `PANEL_WIDTH`/`PANEL_HEIGHT`/`PANEL_DENSITY`,
+  `PANEL_RESOLUTION_SWITCH`, `FOD_SENSOR`/`FOD_POSITION`/`FOD_SIZE`/`FOD_TOUCH_RADIUS`/`FOD_SENSOR_RECT`;
+  `platforms/exynos990/platform.conf`: `RESCUE_PARTITION`, `RESCUE_BLOCK_TYPE`.
+- Modules: `system/ROM identification` reads `PRODUCT_MODEL` (no more y2s/y2slte table);
+  `product/Panel density`, `product/Resolution switch` (props + `apply.sh` list),
+  `vendor/Samsung fingerprint on HyperOS` read the keys and moved to `platforms/exynos990/port/`
+  (platform 37, device 3: calibration, brightness curve, island);
+  `system/Samsung SehLights compatibility/compile.sh` replaces the S20+ constants of the HyosFodTouch
+  smali (CX/CY/RADIUS, 1440/3200 scaling, `set_fod_rect`) from the keys, each pattern exactly once;
+  `vendor/Xiaomi rescue partition on prism` and the ROM ZIP edify of `scripts/package.sh` use
+  `RESCUE_PARTITION`/`RESCUE_BLOCK_TYPE` (`hyos_rescue.sh` carries `@RESCUE_PARTITION@`, filled by
+  the apply). The vibrator firmware listed for phase 3 no longer exists (Samsung-era).
+- Checks: smali substitution with the S20+ values byte-identical to the stored smali, and correct
+  with fake values; generated resolution block identical; `test_port` gained key expansion,
+  missing-key refusal and a value change in a sandbox copy of the builder; `test_stamp_rom` covers
+  `PRODUCT_MODEL`; 20/21 suites (`test_audio_binder`: the known legacy failure); port plan identical
+  except the Panel density description; real build `--from base --to images --fast` rc 0: port tree
+  identical, the 16 differing files are the stamps and the `compile.sh` outputs with identical
+  entries (tethering APEX: zip timestamps), vendor rescue files and props unchanged.
+- Docs: `docs/porting.md` (key tables, "Hardware values: keys, not module code", layers, adding a
+  device, state), `port/README.md`. Pending: device kernel patches, MAINTAINER files, removing the
+  legacy HIDL audio build and its test.
+
+## 02/12/2026 — Kernel rollback for the ShitBootloader loader (kernel trial tested on the device, slot rollback pending)
+
+- Request: get the kernel rollback ready before the loader goes to the testers through an OTA. User
+  decisions: with the loader, automatic failures restart normally (the loader counts and rolls back);
+  the loader may rewrite `boot` from a backup, with a byte-by-byte check.
+- ShitBootloader (own repository, its AGENTS/README updated): rollback of an unconfirmed slot to the
+  other slot after 2 failed boots, kernel trial (`/cache/shitbootloader/kernel_trial`: `slot=`,
+  `restore=` file on prism, `started=1` added by the loader) that restores `boot`, `rollback` note,
+  Boot problem only when nothing can be rolled back, test hook `test_fail_boots`.
+- Kernel patch `0023-failures-restart-normally-under-the-shitbootloader.patch` (SHA256SUMS, README):
+  with `sbl.kexec=1`, the redirects of `0011` (bootloader/fastboot, `recovery,<reason>`) and the boot
+  timer restart normally; plain `recovery` and kernels without the loader unchanged.
+- `port/system/Failures to recovery`: `reboot_on_failure` and `critical` now ask for `bootloader`
+  (the kernel decides: recovery with `0011`, normal restart under the loader with `0023`); a plain
+  `recovery` stays for real requests. `fatal-reboot-target` is `bootloader` (the boot.img command
+  line is ignored by S-Boot; the kexec command line comes from the loader's `/proc/cmdline`).
+  `tests/test_recovery_failures.sh` updated.
+- Build `./build.sh y2slte --from kernel --to images --fast` (systemd unit, rc 0): real and loader
+  kernels carry the new strings; `kernel-slot/loader.img` and `boot_slot.img` carry the new SBL
+  (rollback, trial, hook). `test_recovery_failures` and `test_package` pass.
+- Device test of the kernel trial (02/12/2026, maintainer's phone, slot `_b`): backups of `boot`
+  (19f9676b…) and prism `boot_b.img` (f0b9c1b7…) in `out/diagnostics/rollback-test-20261202/`; new
+  `loader.img` (769297fe…) flashed to `boot`, new `boot_slot.img` (b61d3263…) as `boot_b.img`,
+  `boot_test.img` = `loader.img`, `kernel_trial` (`slot=_b`, `restore=boot_test.img`) and
+  `test_fail_boots=2`. Result in `sbl.log`: "kernel trial of slot _b started", two "simulated failed
+  boot" (failures 1, 2), then "restore: …boot_test.img written to boot (61865984 bytes) and checked",
+  "rollback: kernel trial of slot _b failed 2 times; boot restored", reboot, kexec of `_b` and a
+  normal Android boot. Afterwards: `boot` 769297fe…, `kernel_trial` and `test_fail_boots` gone,
+  `boot_failures` 0, `rollback` note present, `sbl.kexec=1`, slot `_b`. The restore was of an
+  identical image, so it proves the path (write, check, reboot), not recovery from a broken kernel.
+- Pending: slot rollback with the next A/B OTA (`test_fail_boots=2` before its reboot), then the
+  0.2.5 loader installer.
+
+## 02/12/2026 — 0.2.5: the system installs the ShitBootloader loader in boot (not tested on the device yet)
+
+- Request: release 0.2.5 with the loader, so the devices updated by OTA from a plain boot get it
+  (most updates are tested on the maintainer's phone first). An A/B payload cannot write `boot` and
+  the postinstall runs under the old policy, so the new system installs it after a confirmed boot.
+- `platforms/exynos990/port/system/Kernel slots for the ShitBootloader`: new placeholder
+  `system/etc/hyos990/loader.img`; `scripts/kernel_slot.sh --install` fills it with
+  `kernel-slot/loader.img` (fails when the placeholder is missing); `scripts/package.sh` refuses a
+  `kernel-slot/loader.img` that differs from a non-empty port copy.
+- `platforms/exynos990/port/vendor/Xiaomi rescue partition on prism`: `hyos_rescue.sh loader`, run by
+  `on property:sys.boot_completed=1` (`exec_background`, domain `hyos_rescue`). Skips when `boot`
+  already starts with the shipped loader, a kernel trial is pending, or `loader_tried` has this
+  loader's SHA-256. Requires the running slot to be the confirmed active one (misc
+  `bootloader_control`: magic, `successful_boot`, highest priority) and its kernel on prism. Then:
+  checked copy of `boot` to prism `boot_prev.img`, `kernel_trial` (`slot=`, `restore=boot_prev.img`)
+  and `loader_tried`, `dd` with fsync, read back and compare; a mismatch writes `boot_prev.img` back.
+  CIL: `proc_cmdline` read, `misc_block_device` read, `boot_block_device` read/write, `cache_file`
+  files; platform type checks extended.
+- Bug found and fixed: `toybox_vendor` has no `getprop`, so `hyos_rescue.sh kernel-slot` always
+  exited at the slot check and never copied the running slot's kernel to prism (no log on the device;
+  a hand-written `boot_b.img` survived the boot on 02/12). Both subcommands now read
+  `androidboot.slot_suffix` from `/proc/cmdline`.
+- `configs/version.conf`: 0.2.5.
+- Checks: `sh -n`/`bash -n`; on the device (0.2.4, read only, as root with `toybox_vendor`) the
+  `head | cmp -`, `stat`, `sha256sum`, misc `od` reads and the slot logic gave the expected results
+  (boot equal to the loader, magic `42434142`, slot `_b` priority 15 successful). Build
+  `./build.sh y2slte --from base --to images --fast`: see below.
+- Docs: `docs/ota-updater.md` (new section), README, port/README.
+- Pending: device test (put a plain boot back, install 0.2.5, watch the install, the trial and its
+  end on the next confirmed boot). Prepared on 02/12 for that test: a plain boot.img with the current
+  kernel in `out/diagnostics/loader-install-test-20261202/boot.img` (sha256 14268d50…, package.sh
+  `--format kernel`), the recovery ZIP `HyOS990_y2slte_20261202.zip` and the 0.2.5 payloads (full and
+  from 0.2.4) being generated; the test was postponed by the user. Regenerated on 02/12 19:26 after the
+  fingerprint and vibrator HALs, the 2G fix and `product/HyperOS haptics` (log `out/logs/pkg-025b.log`, rc 0):
+  recovery ZIP `HyOS990_y2slte_20261202.zip` (6.73 GB), full OTA `HyOS990_y2slte_0.2.5_ota.zip` (5.87 GB)
+  and incremental `HyOS990_y2slte_0.2.5_from_0.2.4_ota.zip` (825 MB). Publishing only with the user's
+  confirmation.
+
+## 02/12/2026 — 2G came back on the eSIM: ENABLE_2G reason (tested live, build pending)
+
+- Report: the chip keeps falling to 2G (0.2.4). Device: slot 1 allowed types had GSM/GPRS/EDGE again,
+  CS DENIED, emergency only. Cause in the radio log: after the phone process restart at 04:30,
+  HyperOS `InternalTelephonyUtils.updateAllowedNetworkTypesFromDb` (`miui-telephony-common.jar`) put
+  `preferred_network_mode2=32` (with GSM) back as the user reason; it also does that at SIM events.
+  The boot-time `cmd phone set-allowed-network-types-for-users` therefore did not hold.
+- `port/system/No 2G on the SIMs`: `hyos_no2g.sh` sets the AOSP ENABLE_2G reason (3) to every type
+  except GPRS/EDGE/CDMA/1xRTT/GSM (1015732) on every subscription through `service call phone`
+  (set and get by reason); the framework intersects it with the user reason. New `apply.sh` reads the
+  ITelephony transaction codes from the build's `framework.jar` (apktool on the dex with the stub;
+  93/94 on 0.2.4) and checks the method signatures. module.conf, port/README and
+  `docs/ims-esim.md` updated.
+- Live check: the reason set on subscription 2 gave effective types without 2G and the eSIM went
+  IN_SERVICE on LTE in 20 s; the new script (codes 93/94) ran as shell; the persisted value is in
+  `dumpsys isub`. The disabled physical SIM's subscription is refused while inactive.
+- Pending: confirm after a reboot with the built image (log `hyos_no2g: subscription N: 2G disabled`
+  only when it changes), and in 0.2.5.
+
+## 02/12/2026 — HyOS990 fingerprint and vibrator HALs (built, not tested on the device)
+
+- Requests: "a driver that serves HyperOS" for the fingerprint (enrollment fails, unlock with
+  enrolled prints works; no framework patch), and richer haptics ("a vibração da HyperOS é muito
+  simples"; option 2 chosen: own HAL plus calibration). The user is away: device tests and the
+  vibrator calibration are planned together.
+- Review first: the fingerprint files are unchanged since the first commit (only SPDX headers), and
+  the HyosFodTouch smali of the current build is identical to the published 0.2.4 one. The y2s
+  vendor does not set `ro.vendor.fingerprint.request_touch_event`, so the sensor detects the
+  finger by itself; HyosFodTouch only failed (`NoSuchElementException`, HIDL HAL gone).
+- Fingerprint HAL (`modules/exynos990/fingerprint`, `scripts/fingerprint_hal_build.sh`, group 17
+  `fingerprint-hal`, `configs/fingerprint-hal/CMakeLists.txt`): LineageOS Samsung AIDL HAL
+  (c2813c53, Apache-2.0) plus Samsung capture events → `onAcquired(VENDOR, 22/23)` (what HyperOS
+  `FingerprintServiceStubImpl` expects), `IXiaomiFingerprint` V1 (reconstructed AIDL), sec_ts
+  reader mode before enroll/authenticate (`ro.vendor.fingerprint.tsp_fod_rect` from
+  `FOD_SENSOR_RECT`), full logging of the Samsung messages; sysprop replaced by a header.
+  Installed by the new `fingerprint/` part of `vendor/LineageOS` (service context and CIL).
+  HyosFodTouch removed from `system/Samsung SehLights compatibility` (smali, java, compile.sh
+  section, the two calls in HyosTouchPower) and the `smali` subcommand from `fingerprint_seh.sh`.
+- Vibrator HAL (`modules/exynos990/vibrator`, `scripts/vibrator_build.sh`, group 16 `vibrator`,
+  `configs/vibrator/CMakeLists.txt`): every AOSP effect, HyperOS ids 6–9/11, the 8 primitives
+  through `cp_trigger_queue`, table in `/vendor/etc/hyos_haptics.conf`, durations from the firmware.
+  Installed by the new `vibrator/` part (genfscon for the queue/duration/num_waves nodes). New
+  module `product/HyperOS haptics` (platform layer) with the nezha `sys.haptic.*`.
+- `scripts/port.sh`: the `vendor/LineageOS` hash now covers both HAL sources and recipes.
+- Checks: both HALs build with `-Wall` (vibrator `-Werror`) and pass the symbol audit; vibrator
+  sysfs and queue checked on the device as root; full build `--from base --to images --fast` rc 0
+  (log `out/logs/build-fpvib4.log`) after three fixes: `/tmp` full of scratch decompilations (zipalign
+  "quota exceeded"), the SehLights class count (+2 now) and the `HyperOS haptics` props first written
+  to a new `product/build.prop` (`@build.prop` removed: product props belong in `etc/build.prop`).
+  Built vendor: both HALs, `hyos_haptics.conf`, the extension service context and VINTF, the queue
+  genfscon, `ro.vendor.fingerprint.tsp_fod_rect`; 37 `sys.haptic.*` in `product/etc/build.prop`.
+  `tests/test_display_brightness.sh` passes.
+- Docs: `docs/fingerprint-hal.md`, `docs/vibrator-hal.md`, README, port/README.
+- Pending: device test of both (fingerprint enrollment with the new logs; vibrator live run from
+  `/data/local/tmp` and calibration of `hyos_haptics.conf`), then images/OTA.
+
+## 02/12/2026 — Device test of 0.2.5: loader install, fingerprint HAL, vibrator calibration
+
+- Request: test the 0.2.5 packages on the device as soon as the user got home; later the user asked
+  not to generate a new build ("Não precisa gerar uma nova build"), so the mandatory images routine
+  was skipped at the user's request and the packages of 19:26 stay as they are.
+- Loader install (`docs/ota-updater.md`, device test paragraph): plain boot written back (backup of
+  the loader boot in `out/diagnostics/loader-install-test-20261202/device/boot_loader_backup.img`, sha
+  769297fe…, same as the build's `loader.img`), 0.2.4 slot `_b` booted without the loader, the 0.2.5
+  incremental applied (188 s, `kSuccess`) and its postinstall wrote `boot_a.img` to prism by itself.
+  On the 0.2.5 boot the automatic install copied `boot_prev.img` and refused safely ("cannot write the
+  kernel trial"): `/cache` is `system:cache 0770` and `hyos_rescue` has no `dac_override`. Fix:
+  `platforms/exynos990/port/vendor/Xiaomi rescue partition on prism/apply.sh` runs the service as
+  `root cache` (not rebuilt). The rest of the flow passed by running the script as root: loader
+  written and read back, kexec of slot `_a`, trial started and then passed on the next confirmed boot.
+  Pending: one boot of a build with the `cache` group to see the automatic install end to end.
+- Fingerprint HAL (`docs/fingerprint-hal.md`): passed. Enrollment, unlock (screen off and AOD) and the
+  HyperOS touch animation work; log in `out/logs/fphal-test-20261202/logcat.txt` (VENDOR 22/23 →
+  HyperOS 100/101, `IXiaomiFingerprint.extCmd`, no denials). Closes the old enrollment failure.
+- Vibrator HAL (`docs/vibrator-hal.md`, "Calibration"): HyperOS uses it (keyboard effect 7, SystemUI
+  HEAVY_CLICK). Calibrated with the user by playing candidate waves on the chip and running the HAL
+  live with `/data/local/tmp/hyos_haptics.conf`: CLICK and primitive click 10 → 58, DOUBLE_CLICK
+  14 → 122, THUD 61 → 77, keyboard (7) 41 → 9; TICK and HEAVY_CLICK kept. Approved in daily use.
+  `modules/exynos990/vibrator/hyos_haptics.conf` updated; not rebuilt (the installed vendor still has
+  the old table until the next build; the live HAL lasts until a reboot).
+- Changed files: the rescue module `apply.sh`, `hyos_haptics.conf`, `docs/ota-updater.md`,
+  `docs/fingerprint-hal.md`, `docs/vibrator-hal.md`, AGENTS.md, CLAUDE.md. Nothing committed or
+  published.
+
+## 02/12/2026 — HyperOS camera app on the Samsung HAL (in progress, not in the port)
+
+- Request: the Xiaomi camera app works badly (no post-processing, no front camera, lenses not
+  declared); the user chose a HAL-side fix ("Pode sim") over replacing the app.
+- New camera module wrapper `modules/exynos990/camera` (`camera_wrapper.c`, `hyos_camera.conf`),
+  built by the new `scripts/camera_build.sh` (group 18 `camera` in `scripts/dependencies.sh`:
+  LineageOS hardware/samsung camera3 headers at the fingerprint commit, AOSP system/media
+  android-15.0.0_r1 headers). `camera.unihal.default.so` is loaded first by the LineageOS Samsung
+  provider, forwards to `camera.exynos990.so` and adds Xiaomi vendor tags (`tag`, `set`, `copy`).
+- Live test (private mount namespace for the provider only; details in `docs/camera-hyperos.md`):
+  lens roles 0/1/20/21 recognized, front camera and lens buttons work (user), 18 output sizes and
+  4032x3024 capture configured after copying `android.scaler.availableStreamConfigurations` to
+  `xiaomi.scaler.availableStreamConfigurations`.
+- Blocker: every capture path of the app needs the Xiaomi post-processing (MIVI2 waits for the full
+  picture from the HAL-side mivifwk and keeps a 1440x1080 preview frame after a 40 s timeout; MIVI1
+  crashes without `IMiPostProcService`). Options (port the nezha engine/service, patch the app's
+  still path, or another camera app) are written in the doc; decision pending with the user.
+- Mistake recorded: bind-mounting a tmpfs copy over the global `/vendor/lib64/hw` broke the gralloc
+  mapper loading of later processes (cameraserver and the camera app crashed); fixed by a reboot.
+  The KernelSU test module was removed (modules do not mount on this kernel).
+- Not installed by any port module, not built into images, nothing committed. Logs:
+  `out/logs/camera-miui-20261202/`; decompiled app: `out/analysis/miuicamera-20261202/`.
+- 03/12/2026: the user chose the app patch (option 2). Live test: MIVI2/algoup off (`Te/c.e1`, `d0`)
+  and `isParallelSessionEnable()` false in the six modules → JPEG from the Samsung ISP, 4032x3024
+  photos (`docs/camera-hyperos.md`, "Decision and app patch"). Open: portrait crashes ("unknown
+  beauty type: 1"), zoom past 2x breaks with the tele role (tele role commented out: digital zoom up
+  to 5x). Not in the port yet; nothing committed.
+- 03/12/2026 (later): portrait fix in the test APK (type 1 "no beauty" skipped in fragment `Z`):
+  portrait opens but cannot shoot (no role 61 camera). Tele: NonSAT mode stops at 2x and fails the
+  Xiaomi focal table lookup. User chose a logical (SAT) camera and a MIVI study for portrait:
+  single-camera bokeh is Qualcomm NPU only; stereo depth/bokeh libraries look portable. Plan and
+  next steps in `docs/camera-hyperos.md` ("Portrait and tele: the plan"); first step is a concurrent
+  open test of the Samsung cameras.
+- 03/12/2026: concurrent camera test done (`modules/exynos990/camera/tests/concurrency_test.c`): main + tele, main +
+  ultra wide and main + front open, configure and stream together at the HAL level with no errors.
+  The SAT camera can keep the next lens warm; details and the provider-identity run procedure in the doc.
+- 03/12/2026: logical SAT camera implemented in the wrapper (`logical_camera.c`) and tested live:
+  the app adopts it, but each lens switch freezes the preview ~1 s (flush + close/open, the camera
+  ION memory does not hold two full-size configured lenses). A probe found hidden Samsung logical
+  cameras (20 = 0+52+2, 21, 23) that could replace it. **The user paused the camera adaptation
+  here.** Nothing is in the port; state and resumption notes in `docs/camera-hyperos.md`. Device put
+  back on the original provider; the patched APK bind mount goes away on reboot.
+
+## 03/12/2026 — Battery check: traced and iorapd crash loops
+
+- Request: higher battery use noticed in the last updates; logs scanned for repetition
+  (`docs/battery-20261203.md`, data in `out/diagnostics/battery-20261203/`).
+- `traced` (no AF_VSOCK in the kernel for its vsock endpoint) and `iorapd` (Xiaomi, no
+  `/dev/iorap_dev`) restart every ~5 s since boot (311 times each in 26 min), each restart also
+  running `flags_health_check`. Stopped live (until reboot). Permanent fix pending the user's choice
+  (disable iorapd; kernel AF_VSOCK or `persist.traced.enable=0` for traced). Load average ~15 is
+  TEEGRIS D-state kernel threads, not CPU.
+- Fixes applied the same day (user request): `system_ext/No Xiaomi iorapd` (new module, not built),
+  kernel patch `0024` (AF_VSOCK; built, booted under a kernel trial, `traced` stable and a Perfetto
+  trace works) and `system_ext/SurfaceFlinger privacy mode cache` (one-instruction patch of
+  `libmisurfaceflinger.so` so `setPrivacyMode` caches the mode without IMiHwcExtension; tested live).
+  Pending: the next build (images regenerate the slot kernel with `0024`), the trial confirmation on
+  the next boot, and syncing `At30c/HyOS990-kernel` with `0024` before a release (GPL source).
+
+## 03/12/2026 — D2TW intermittent: low power sensitivity on every entry
+
+- Report: D2TW dead again, then back later in the same boot. Investigation and ruled-out causes in
+  `docs/d2tw-aod-samsung.md` ("Intermittent loss on the LineageOS kernel"): the firmware saw the
+  taps (`get_lp_dump`) but recognized no gesture and raised no interrupt until
+  `set_low_power_sensitivity,1` came before a low power entry; the bridge does not see every entry.
+- Changes: LineageOS kernel patch `0025` (sensitivity default 1, written on every entry; SHA256SUMS
+  and series README updated) and `HyosTouchPower.smali` without the dead `tsp/enabled` write.
+  Kernel build queued after the 0.2.6 OTA job; then a new images build and OTA are needed (the
+  current 0.2.6 payload lacks both). Not tested on the device.
+- Side effects of the investigation, all undone: wet detection disabled over I2C (volatile), FOD
+  disabled and re-enabled, a plain boot test (loader restored, 769297fe).
+
+## 03/12/2026 — 0.2.6 installed; NFC needs /dev/st21nfc and mi_nfc
+
+- 0.2.6 (NFC service, iorapd removal, privacy mode patch, vsock kernel #24, calibrated haptics,
+  loader cache group) built from base, incremental 0.2.5 → 0.2.6 (2.7 GB, base saved in
+  `out/ota/base/0.2.5`) applied with update_engine_client (417 s, kSuccess, postinstall wrote
+  `boot_b.img`), booted slot `_b` (kernel #24, traced running, iorapd gone), merged. Not published.
+- NFC: `com.android.nfc` ran but never started NfcService: `NfcApplication.onCreate` requires
+  `/dev/st21nfc` (ST chip node). With a live link to `/dev/sec-nfc` it started, loaded
+  `libstnfc_nci_jni`, read the Samsung `libnfc-nci.conf` and bound the Samsung AIDL HAL (ver 1),
+  then crashed in a loop: `MiNfcAdapterService` adds the `mi_nfc` service, which the LineageOS
+  vendor has no context for (nezha: `vendor_service_contexts`, `nfc_service`). The live link was
+  removed (the loop stopped). New module `platforms/exynos990/port/vendor/HyperOS NFC on the Samsung
+  chip` (895, lineage): `hyos_nfc.rc` links `/dev/st21nfc` → `/dev/sec-nfc` on early-boot and
+  `apply.sh` adds `mi_nfc u:object_r:nfc_service:s0`. A live test with SELinux permissive was not
+  allowed; the fix goes through the build.
+- 0.2.7 (kernel #25 with `0025`, `HyosTouchPower` without the `tsp/enabled` write, the NFC vendor
+  module) building; base 0.2.6 saved in `out/ota/base/0.2.6`; VERSION 0.2.7.
+
+## 03/12/2026 — 0.2.7 published (untested parts noted)
+
+- User request: publish 0.2.6; its packages had been deleted by the 0.2.7 OTA run
+  (`ota_payload.sh` removes older `HyOS990_*_ota.zip` at start), so the user chose 0.2.7 instead,
+  and then to publish it without a device test (D2TW `0025` and the NFC vendor module untested).
+- `ota_payload.sh --base out/ota/base/0.2.4` (the public version): full 5.87 GB + incremental
+  0.2.4 → 0.2.7 2.87 GB; `ota_publish.sh prepare --changelog out/ota/changelog-y2slte-0.2.7.txt`,
+  `upload` (draft, sizes checked), `gh release edit 0.2.7 --draft=false --latest`. The public
+  manifest serves 0.2.7 with the 0.2.4 incremental. save-base kept only 0.2.7 (bases 0.2.4–0.2.6
+  deleted). A test package 0.2.6 → 0.2.7 and an on-device install script are in
+  `out/ota/test-0.2.7/` (the ZIP was too big to send through the chat; the Updater cannot install
+  local packages yet).
+- GPL: `At30c/HyOS990-kernel` `lineage` gained patches `0020`–`0025` as six commits (`f3dcfeec5`,
+  pushed with the user's authorization); the tree matches the built kernel #25 except files the
+  local checkout lacks (`HYOS990.md`, dotfiles, `tools/power/acpi`).
+- `docs/beta-status.md`: current version 0.2.7, NFC and D2TW lines updated.
+
+## 03/12/2026 — Platform/device layers, phase 4: the builder open to new devices
+
+- Request: the last phase of `docs/porting.md` (open the builder to other devices). Its pending list:
+  device kernel patches, the universal S20+ kernel ZIP, a maintainer per device; a sweep of the
+  scripts found two more device names in code (the vendor fstab name, the gatekeeper build).
+- Device kernel patches: `KERNEL_DEVICE_PATCHES=<dir>` (device.conf, optional, inherited with
+  `INHERITS=`). `scripts/lineage_kernel.sh` gives such a device its own `git worktree` of the shared
+  checkout (`out/kernel/<KERNEL_TREE>-<device>`, pinned commit), applies the platform series then the
+  device's, records `device_patches=` in `origin.txt`; the series hash adds the device patch names and
+  contents. Devices without patches keep the shared tree and the same series hash (no reapply).
+  `scripts/device.sh` refuses a `KERNEL_DEVICE_PATCHES` that is not a directory.
+- Maintainers: `MAINTAINER` (required) and `MAINTAINER_CONTACT` in device.conf (y2s: At30c, the
+  HyOS990 Issues page; y2slte inherits); `NAME` is now required too. `./build.sh --list-devices` prints
+  name and maintainer (a broken `.conf` prints its error). `port/system/ROM identification` adds
+  `ro.hyos.maintainer` (declared in `plat_property_contexts`, before `ro.hyos.model`, the stamp anchor)
+  and `scripts/stamp_rom.sh` writes `maintainer=` into `hyos_build_info.txt`.
+- Kernel ZIP: on the LineageOS kernel each device has its own Image (`y2slte.config` sets
+  `CONFIG_MODEL_Y2SLTE`; the y2s and y2slte Images differ), so the ExtremeKRNL-era universal ZIP
+  (one Image, DTBO chosen by model) no longer applies. Removed `scripts/installer/kernel-dtbo.edify`,
+  the `dtbo`/`dtbo_lte` loop of `scripts/package.sh` and the `DTBO_NAME` key; the kernel ZIP is always
+  `HyOS990_kernel_<device>_<date>.zip` with an abort on another model. The ROM and kernel installers
+  print `NAME` instead of a fixed "S20+".
+- Vendor fstab: platform key `VENDOR_FSTAB=fstab.exynos990` (required, checked as `fstab.<name>`), used
+  by `scripts/package.sh`, `port/vendor/Virtual A-B` (base layer, had the Exynos name) and
+  `platforms/exynos990/port/vendor/HyperOS partitions on LineageOS`.
+- `scripts/gatekeeper_build.sh [DEVICE]`: links against `extract/lineage/<VENDOR_CODENAME>` instead of
+  a fixed `y2s`.
+- Left as they are: the Exynos 990 helper builds (called by platform modules, sources in
+  `modules/exynos990/`), and `scripts/audio_build.sh` (legacy, removal pending).
+- Checks: a temporary device `zztest` (y2slte + one device patch) with a fake `make`: worktree created at
+  the pinned commit, platform series and the device patch applied there, shared tree untouched, a rerun
+  did not reapply; the worktree and test device removed. `tests/test_package.sh` updated (dual DTBO case
+  removed, device name in the ROM edify, kernel ZIP abort and message) and `tests/test_stamp_rom.sh`
+  (maintainer prop and build info, 7 contexts) updated; 21 suites pass except the known
+  `test_audio_binder` (legacy audio build) and `test_audio_dependencies`, which fails only with its output
+  redirected to a file and passes through a pipe (no audio file changed). Mandatory
+  `./build.sh y2slte --from base --to images --fast` (systemd unit, rc 0): `ro.hyos.maintainer=At30c` in
+  the system build.prop, `maintainer=At30c` in `hyos_build_info.txt`, the vendor fstab with mi_ext and
+  slotselect as before. Nothing tested on a device (the kernel is unchanged for y2s/y2slte).
+- Docs: `docs/porting.md` (tables, device kernel series, adding a device, state: phase 4 done),
+  README (devices, kernel ZIP), `docs/packages.md`.
+
+## 03/12/2026 — Device partition and hardware keys, per-device AGENTS.md, base reserved to the owner
+
+- Request: after a check of the S20+-specific parts of the platform layer ("Faça uma verificação de
+  patches específicos do S20+"), make the changes; also describe the device partitions in
+  `device.conf` (dynamic or legacy as on the S10+, A/B, changed partitions), create one `.md` per
+  device with what can and cannot be done that agents also use as memory (this applies to us too),
+  keep this file for base changes only, and state that only the repository owner changes the base
+  (others ask through a direct channel).
+- Check result:
+  - No kernel patch is S20+-only. `0025` touches only `sec_ts/y79a` (S20, S20+, S20 Ultra); the
+    Note20 family uses `y79a_c`.
+  - The base layer has no device values.
+  - The platform layer had the SM-G986B super layout and vbmeta, plus modules that need S20-family
+    hardware: S.LSI NFC (the Note20 has NXP `pn547`), CS40L25 haptics, the QBT2000 ultrasonic
+    fingerprint (the S20 FE has neither), and the eSIM on slot 2.
+- Partition keys (`device.conf`):
+  - `PARTITION_SCHEME=dynamic|legacy` and `AB=virtual|none`. `scripts/device.sh` refuses `legacy`
+    and `none` as not built yet.
+  - `PARTITIONS`: `scripts/port.sh` refuses a partition of `scripts/port.conf` that is not listed;
+    `scripts/ota_payload.sh` takes its payload partition list from it (same order as before).
+  - `SUPER_SIZE`, `SUPER_GROUP`, `SUPER_GROUP_SIZE`, `AVB_DIR` and `AVB_VBMETA` moved from
+    `platform.conf` (they come from one model's firmware). `scripts/package.sh` and
+    `scripts/ota_payload.sh` read `HYOS_DEV_*`.
+  - The super sizes are checked as numbers. y2slte inherits all of them.
+- Hardware keys and `REQUIRES=`:
+  - y2s gets `NFC_CHIP=slsi`, `HAPTICS=cs40l25` and `ESIM_SLOT=2`; `FOD_SENSOR=qbt2000` already
+    existed.
+  - New `module.conf` key `REQUIRES=<KEY>=<value>[|<value>] ...` (`scripts/port.sh`, checked
+    format): a module applies only if every key matches.
+  - Set on the three NFC modules, the three fingerprint modules, `product/HyperOS haptics`,
+    `vendor/eSIM on slot 2`, and `AB=virtual` on `vendor/Virtual A-B`, `product/Virtual A-B` and
+    `mi_ext/OTA A-B partitions`.
+  - `vendor/LineageOS` skips its `bootctl`, `fingerprint` and `vibrator` parts when the device does
+    not have `AB=virtual`, `FOD_SENSOR=qbt2000` or `HAPTICS=cs40l25`.
+- Per-device files and ownership:
+  - `devices/y2s/AGENTS.md`: rules, hardware table, what can and cannot be done, state, record.
+  - `devices/y2slte/AGENTS.md`: inheritance, state as the beta device, pending device checks,
+    record.
+  - New top section of this file, "Scope of this file and who changes the base", and rule 2.
+  - `docs/porting.md`: new keys, "Who changes what", the steps for adding a device, state.
+  - Also updated: README, `port/README.md` and `CLAUDE.md`.
+- Checks:
+  - Plans: `scripts/port.sh plan` for y2s and y2slte gives the same 74 modules as the phase 4 build.
+  - Fake device `zztest`: with `NFC_CHIP=pn547`, empty `HAPTICS` and `ESIM_SLOT`, and
+    `FOD_SENSOR=optical`, the plan drops exactly the 8 hardware modules. `PARTITION_SCHEME=legacy`,
+    `AB=none` and `PARTITIONS=system vendor` are refused with their messages. The test device was
+    removed afterwards.
+  - `tests/test_port.sh` gained the REQUIRES (match, no match, unset key, malformed value) and
+    PARTITIONS refusal cases.
+  - Full suite: every suite passes except the known `test_audio_binder` and
+    `test_audio_dependencies`. `test_graphics_install` failed only while the build ran at the same
+    time (shared graphics output) and passes alone.
+  - Mandatory `./build.sh y2slte --from base --to images --fast` (unit `hyos-build-devkeys`, log
+    `out/logs/build-devkeys.log`): rc 0. The vendor still has the boot control HAL, `hyos_nfc.rc`,
+    `hyos_haptics.conf`, the fingerprint and vibrator HALs (all three LineageOS parts applied) and 11
+    slotselect fstab entries.
+  - Nothing tested on a device.

@@ -1,7 +1,7 @@
 # Android 17 BPF on kernel 4.19
 
 Check from 15/11/2026, on HyperOS OS4.0.5.0.XPACNXM (nezha, Android 17), and the module
-`port/system/BPF on kernel 4.19`, which disables the locks found. Explicit base: the
+`platforms/exynos990/port/system/BPF on kernel 4.19`, which disables the locks found. Explicit base: the
 `tethering_legacy` module of the fork `At30c/ShitStockModOrSomething` (author Ats0c_, fork of
 UN1CA, GPL-3.0-or-later), written for One UI 9. Its byte patterns are tied to the SHA-256 of
 the Samsung binaries and do not fit HyperOS, so they were surveyed again. **Not tested on

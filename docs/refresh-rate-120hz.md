@@ -49,7 +49,7 @@ The user reported that the panel stays at 60 Hz, even at FHD+ with 120 Hz chosen
 
 ## Fix
 
-The module `port/vendor/Display feature properties on LineageOS` applies to the LineageOS base
+The module `platforms/exynos990/port/vendor/Display feature properties on LineageOS` applies to the LineageOS base
 only, at priority 893, after `vendor/Xiaomi display feature HAL`. It does three things:
 
 1. Declares `vendor_displayfeature_prop` with the `property_type`, `vendor_property_type` and

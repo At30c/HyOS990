@@ -1,0 +1,43 @@
+From: At30c <At30c@users.noreply.github.com>
+Subject: [PATCH] sec_ts: low power sensitivity on every low power entry
+
+Double tap to wake and the reader press stopped working intermittently on
+HyperOS: the Y79A firmware forgets the low power sensitivity on a chip reset
+and only uses it when it enters low power, while userspace sends
+set_low_power_sensitivity only on the system_server wakefulness changes it
+sees, which are not every entry. The touch saw the taps (get_lp_dump) but
+recognized no gesture until the command came again before an entry
+(03/12/2026). Default the stored value to 1 and write it on every entry.
+
+Signed-off-by: At30c <At30c@users.noreply.github.com>
+---
+diff --git a/drivers/input/touchscreen/sec_ts/y79a/sec_ts.c b/drivers/input/touchscreen/sec_ts/y79a/sec_ts.c
+index 090e5e325..dea4cda49 100644
+--- a/drivers/input/touchscreen/sec_ts/y79a/sec_ts.c
++++ b/drivers/input/touchscreen/sec_ts/y79a/sec_ts.c
+@@ -2512,6 +2512,8 @@ static int sec_ts_probe(struct i2c_client *client, const struct i2c_device_id *i
+ 
+ 	ts->client = client;
+ 	ts->plat_data = pdata;
++	/* HyOS990: low power sensitivity on by default (re-sent on every low power entry). */
++	ts->lp_sensitivity = 1;
+ 	ts->crc_addr = 0x0001FE00;
+ 	ts->fw_addr = 0x00002000;
+ 	ts->para_addr = 0x18000;
+@@ -3140,6 +3142,16 @@ int sec_ts_set_lowpowermode(struct sec_ts_data *ts, u8 mode)
+ 	if (mode) {
+ 		if (ts->prox_power_off) 
+ 			sec_ts_set_prox_power_off(ts, 1);
++		/*
++		 * HyOS990: the firmware forgets the low power sensitivity on a chip reset and only
++		 * applies it before entering low power; userspace (set_low_power_sensitivity) does
++		 * not see every entry, so double tap and the reader press failed until the next
++		 * command. Write the stored value on every entry.
++		 */
++		if (ts->lp_sensitivity &&
++		    ts->sec_ts_i2c_write(ts, SEC_TS_CMD_SET_LOW_POWER_SENSITIVITY,
++					 &ts->lp_sensitivity, 1) < 0)
++			input_err(true, &ts->client->dev, "%s: low power sensitivity failed\n", __func__);
+ 
+ 		sec_ts_set_utc_sponge(ts);
+ 

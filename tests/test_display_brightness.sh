@@ -31,8 +31,8 @@ run() {
     HYOS_PARTITION_DIR="$work/product" HYOS_PORT_DIR="$work" \
         HYOS_BUILD_DIR="$work/build" HYOS_DEVICE=y2slte \
         HYOS_BRIGHTNESS_ARRAYS="$arrays" \
-        HYOS_MODULE_DIR="$ROOT/port/product/Samsung brightness compatibility" \
-        bash "$ROOT/port/product/Samsung brightness compatibility/apply.sh"
+        HYOS_MODULE_DIR="$ROOT/devices/y2s/port/product/Samsung brightness compatibility" \
+        bash "$ROOT/devices/y2s/port/product/Samsung brightness compatibility/apply.sh"
 }
 
 run

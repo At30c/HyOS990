@@ -1,0 +1,4 @@
+# update_engine mounts the new EROFS system with defcontext=, so the image label counts: like
+# otapreopt_script, the postinstall program must be postinstall_exec (update_engine may not run
+# system_file; it failed with code 127 on 01/12/2026, the "Optimizing system" step of the Updater).
+/system/bin/hyos_kernel_slot u:object_r:postinstall_exec:s0

@@ -20,3 +20,6 @@ d49cf08792b01ca8f2c390a3db64b93e789bd8ba8a673dadc1ec6c7267b3ffe9  0018-kexec-pow
 0791c6058f26c08cae8974c03c55c7849779f3182c3cfa2c8540c2b8a4b0de45  0020-ois-mcu-null-camera-core.patch
 bab935d7e19659958275358cfaba2636307b0abae7407341990293766abc839e  0021-hyos-loader-kernel.patch
 70c88b5c91476d5399737a1ca00938579c3734cf7a7ff2aca42c9b1908acd342  0022-pinctrl-exynos-eint-after-domains.patch
+8a14aa45420b272e5416f9eddb3d54837339c7402e384d3153d59d8b942f3674  0023-failures-restart-normally-under-the-shitbootloader.patch
+f4fac8b9e4f09011a88d2eb63c31e0e6e4a953f3edb49891ecf13cd9805d40d6  0024-configs-AF_VSOCK-for-Perfetto-traced.patch
+5f4d8c88723678871cb8d01bc40097b288e3ab63b381f60487ec0b84cd78eb9a  0025-sec_ts-low-power-sensitivity-on-every-entry.patch

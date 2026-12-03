@@ -1,7 +1,7 @@
 # HyOS990 beta: what works and what does not
 
 HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`), on the LineageOS 24.0
-vendor and kernel. Current version: **0.2.2**. Install guide: [docs/install.md](install.md).
+vendor and kernel. Current version: **0.2.7** (through the Updater; fresh installs start from the 0.2.2 ZIP below and update from there). Install guide: [docs/install.md](install.md).
 Downloads: [beta 0.2.2 folder](https://gofile.io/d/dQycO1N9) (ROM ZIP, OrangeFox Odin package, `SHA256SUMS`).
 Report bugs in the [Issues](https://github.com/At30c/HyOS990/issues).
 
@@ -42,7 +42,7 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 
 - **Xiaomi camera app**: does not work, because its post-processing is Qualcomm-only. Use another
   camera app for now; this is being looked at.
-- **NFC**: not working.
+- **NFC**: the HyperOS NFC service is included since 0.2.7 and set up for the Samsung chip; not yet confirmed on a device (report if it fails).
 - **Play Integrity** fails, so DRM drops to Widevine L3 (Netflix and other streaming apps play in
   low resolution). To be looked at.
 - **Android Auto**: not available, because the HyperOS base is the China ROM, not the global one.
@@ -53,8 +53,14 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
   E-AC-3 audio/video formats.
 - **AV1 video** decodes in software only (slower in some apps).
 - **Always-on display** may light up by itself in some cases (under investigation).
-- **Double tap to wake** and the AOD touch features are being reworked for the LineageOS kernel.
+- **Double tap to wake**: 0.2.7 fixes it stopping at random (the touch low-power sensitivity is now set on every screen-off); not yet confirmed on a device.
 - **Dolby/MiSound effects** are not mapped to the Samsung Dolby on this vendor yet.
+- **Fingerprint after updating from 0.2.4 or older**: 0.2.5 and later use a new fingerprint
+  driver (HAL), which Android sees as a new sensor. This has two known effects:
+  - Banking apps and other apps that use biometrics ask you to log in again, once. This is the
+    expected Android safety behavior, not a bug.
+  - Enrolling another fingerprint may fail at once with "could not, try again" (reported on
+    03/12/2026, being investigated). Your existing fingerprint keeps working.
 - Incremental updates: the Updater supports them, but for now each update downloads the full
   system (about 6 GB).
 

@@ -24,14 +24,14 @@ on property:sys.example=1
 RC
 printf 'service v /vendor/bin/v\n    reboot_on_failure reboot,recovery,vendor-failed\n' > "$HYOS_PORT_DIR/vendor/etc/init/v.rc"
 bash "$ROOT/port/system/Failures to recovery/apply.sh"
-grep -qx '    reboot_on_failure reboot,recovery,bootstrap-apexd-failed' "$rc"
-grep -qx '    reboot_on_failure reboot,recovery,vold-failed' "$rc"
-grep -qx '    critical window=0 target=recovery' "$rc"
-grep -qx '    critical target=recovery' "$rc"
+grep -qx '    reboot_on_failure reboot,bootloader,bootstrap-apexd-failed' "$rc"
+grep -qx '    reboot_on_failure reboot,bootloader,vold-failed' "$rc"
+grep -qx '    critical window=0 target=bootloader' "$rc"
+grep -qx '    critical target=bootloader' "$rc"
 grep -qx '    shutdown critical' "$rc"
 grep -qx '    reboot bootloader' "$rc"
 grep -qx '# reboot_on_failure reboot,bootloader,comment' "$rc"
-grep -qx '    reboot_on_failure reboot,recovery,vendor-failed' "$HYOS_PORT_DIR/vendor/etc/init/v.rc"
+grep -qx '    reboot_on_failure reboot,bootloader,vendor-failed' "$HYOS_PORT_DIR/vendor/etc/init/v.rc"
 hash=$(sha256sum < "$rc")
 bash "$ROOT/port/system/Failures to recovery/apply.sh"
 [[ $(sha256sum < "$rc") == "$hash" ]]

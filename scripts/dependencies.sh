@@ -150,6 +150,49 @@ HYOS_BOOTCTL_AIDL_HASH=2400346954240a5de495a1debc81429dd012d7b7
 HYOS_BOOTCTL_API=33
 HYOS_BOOTCTL=(bash git perl patch cpio cmake ninja android-ndk android-aidl find sort xargs sha256sum cp mkdir
     mktemp rm mv ln chmod flock readlink tail sed awk grep comm od unzip debugfs fsck.erofs)
+# Group 16 — HyOS990 vibrator HAL (scripts/vibrator_build.sh, modules/exynos990/vibrator): AIDL
+# android.hardware.vibrator V2 for the Cirrus CS40L25 (cs40l2x timed_output), built with the NDK of
+# the audio group. The frozen V2 interface comes from the LineageOS hardware/interfaces tree, at the
+# commit of the boot control sources; the HAL code starts from the LineageOS Samsung vibrator HAL.
+HYOS_VIBRATOR_SOURCE_PROJECTS=(
+    'hardware/interfaces|https://github.com/LineageOS/android_hardware_interfaces.git|a0221f11248a924532444fc7de85d41998b9fe1e|vibrator/aidl'
+    'system/libbase|https://android.googlesource.com/platform/system/libbase|8f0ba417480079999ba552f1087ae592091b9d02|include'
+)
+HYOS_VIBRATOR_AIDL_VERSION=2
+# Last line of vibrator/aidl/aidl_api/android.hardware.vibrator/2/.hash at the pinned commit.
+HYOS_VIBRATOR_AIDL_HASH=ea8742d6993e1a82917da38b9938e537aa7fcb54
+HYOS_VIBRATOR_API=33
+HYOS_VIBRATOR=("${HYOS_BOOTCTL[@]}")
+# Group 17 — HyOS990 fingerprint HAL (scripts/fingerprint_hal_build.sh, modules/exynos990/fingerprint):
+# the LineageOS Samsung AIDL fingerprint HAL with the HyperOS finger events and the Xiaomi extension.
+# Frozen AIDL interfaces (headers only; the vendor NDK libraries are linked) from LineageOS
+# hardware/interfaces at the boot control commit; HAL sources copied from LineageOS hardware/samsung
+# aidl/fingerprint at c2813c5373cf59a4d739df4dd6944d69c8e0de24.
+HYOS_FPHAL_SOURCE_PROJECTS=(
+    'hardware/interfaces|https://github.com/LineageOS/android_hardware_interfaces.git|a0221f11248a924532444fc7de85d41998b9fe1e|biometrics/fingerprint/aidl biometrics/common/aidl biometrics/common/util keymaster/aidl'
+    'system/libbase|https://android.googlesource.com/platform/system/libbase|8f0ba417480079999ba552f1087ae592091b9d02|include'
+)
+# package|frozen api dir (under hardware/interfaces)|version|last line of its .hash
+HYOS_FPHAL_AIDL=(
+    'android.hardware.biometrics.fingerprint|biometrics/fingerprint/aidl/aidl_api/android.hardware.biometrics.fingerprint/4|4|41a730a7a6b5aa9cebebce70ee5b5e509b0af6fb'
+    'android.hardware.biometrics.common|biometrics/common/aidl/aidl_api/android.hardware.biometrics.common/4|4|8a6cd86630181a4df6f20056259ec200ffe39209'
+    'android.hardware.keymaster|keymaster/aidl/aidl_api/android.hardware.keymaster/4|4|d60ca1bb57f94508910cac7b8910c85e2a49a11f'
+)
+# Hash of the Xiaomi extension as the HyperOS client stub declares it (miui-services.jar).
+HYOS_FPHAL_XIAOMI_HASH=1ed45089cc89154986c15fc1c591d72e9ac7ae0d
+HYOS_FPHAL_API=33
+HYOS_FPHAL=("${HYOS_BOOTCTL[@]}")
+# Group 18 — HyOS990 camera module wrapper (scripts/camera_build.sh, modules/exynos990/camera):
+# camera.unihal, loaded first by the LineageOS Samsung camera provider, forwards to the Samsung HAL3
+# module and adds the Xiaomi camera vendor tags of /vendor/etc/hyos_camera.conf. Headers: the
+# LineageOS Samsung camera3 libhardware headers (hardware/samsung, fingerprint commit) and AOSP
+# system/media camera metadata (android-15.0.0_r1).
+HYOS_CAMERA_SOURCE_PROJECTS=(
+    'hardware/samsung|https://github.com/LineageOS/android_hardware_samsung.git|c2813c5373cf59a4d739df4dd6944d69c8e0de24|aidl/camera/libhardware_headers'
+    'system/media|https://android.googlesource.com/platform/system/media|0287f16fc74c607c04a9570ee3ae914e1285cd2c|camera/include'
+)
+HYOS_CAMERA_API=33
+HYOS_CAMERA=("${HYOS_BOOTCTL[@]}")
 # Group ota-payload — payload.bin generator for virtual A/B OTA (update_engine): rhythmcache/payload_packer
 # (Rust, Apache-2.0), pinned commit, HyOS990 patches and Cargo.lock in patches/ota/payload_packer/;
 # built by scripts/payload_packer.sh with cargo --locked into out/tools/ota/ (CARGO_HOME inside).
@@ -280,6 +323,9 @@ hyos_dependencies_for() {
         audio-build) HYOS_REQUIRED=("${HYOS_AUDIO[@]}") ;;
         graphics) HYOS_REQUIRED=("${HYOS_GRAPHICS[@]}") ;;
         bootctl) HYOS_REQUIRED=("${HYOS_BOOTCTL[@]}") ;;
+        vibrator) HYOS_REQUIRED=("${HYOS_VIBRATOR[@]}") ;;
+        fingerprint-hal) HYOS_REQUIRED=("${HYOS_FPHAL[@]}") ;;
+        camera) HYOS_REQUIRED=("${HYOS_CAMERA[@]}") ;;
         extract) HYOS_REQUIRED=("${HYOS_EXTRACT[@]}" unzip md5sum mkdir mv rm flock avbroot) ;;
         extract-hyperos) HYOS_REQUIRED=("${HYOS_EXTRACT[@]}" mkdir mv rm flock avbroot) ;;
         extract-lineage) HYOS_REQUIRED=("${HYOS_EXTRACT[@]}" unzip brotli perl curl sha256sum mkdir mv rm flock avbroot) ;;
@@ -363,7 +409,7 @@ hyos_check_dependencies() {
     local group=$1 details temporary
     # Before building/assembling, validate the whole catalog once.
     case "$group/${2:-}" in
-        kernel/build|audio-build/build|graphics/build|bootctl/build)
+        kernel/build|audio-build/build|graphics/build|bootctl/build|vibrator/build|fingerprint-hal/build|camera/build)
             set -- repository build
             group=repository ;;
     esac
@@ -718,6 +764,9 @@ hyos_group_tools() {
         audio) printf '%s\n' "${HYOS_AUDIO[@]}" ;;
         graphics) printf '%s\n' "${HYOS_GRAPHICS[@]}" ;;
         bootctl) printf '%s\n' "${HYOS_BOOTCTL[@]}" ;;
+        vibrator) printf '%s\n' "${HYOS_VIBRATOR[@]}" ;;
+        fingerprint-hal) printf '%s\n' "${HYOS_FPHAL[@]}" ;;
+        camera) printf '%s\n' "${HYOS_CAMERA[@]}" ;;
         fingerprint-test) printf '%s\n' "${HYOS_APK[@]}" adb mktemp javac android-d8 ;;
         adb-wifi) printf '%s\n' adb awk sed mkdir ;;
         device-check) printf '%s\n' adb awk sed grep mkdir date diff ;;
@@ -725,7 +774,7 @@ hyos_group_tools() {
         ota-updater) printf '%s\n' "${HYOS_APK[@]}" unzip zip mktemp javac android-d8 ;;
         ota-publish) printf '%s\n' unzip jq split md5sum stat ln mktemp gh ;;
         lpa-global) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum cut sed find mktemp ;;
-        all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl; do hyos_group_tools "$group"; done ;;
+        all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera; do hyos_group_tools "$group"; done ;;
     esac
 }
 
@@ -871,7 +920,7 @@ hyos_build_android_tools() {
 hyos_dependencies_main() {
     local action=${1:---help} group=${2:-all} os arch tool check_group
     [[ $# -le 2 ]] || { hyos_fail 'Too many arguments.'; return 1; }
-    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
+    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
     check_group=$group
     [[ $group != all ]] || check_group=repository
     case $action in
@@ -879,13 +928,13 @@ hyos_dependencies_main() {
             hyos_check_dependencies repository build
             return ;;
         --help|-h)
-            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global]\n'
+            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global]\n'
             printf 'install uses apt (with sudo) first; yq, updater, apktool, apksigner, zipalign and avbroot come from pinned downloads into out/tools/;\n'
             printf 'lpunpack and lpmake are built from the pinned android-tools. HYOS_OUT_DIR or HYOS_TOOLS_DIR change the destination.\n'
             return 0 ;;
         list)
             local name
-            local -a listed_groups=(system hyperos extract tests kernel package apk avb audio graphics bootctl)
+            local -a listed_groups=(system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera)
             [[ $group == all ]] || listed_groups=("$group")
             for name in "${listed_groups[@]}"; do
                 case $name in
@@ -900,6 +949,9 @@ hyos_dependencies_main() {
                     audio) printf 'Group 10 — HIDL audio build:\n' ;;
                     graphics) printf 'Group 11 — AIDL graphics chain:\n' ;;
                     bootctl) printf 'Group 15 — AOSP boot control HAL:\n' ;;
+                    vibrator) printf 'Group 16 — HyOS990 vibrator HAL:\n' ;;
+                    fingerprint-hal) printf 'Group 17 — HyOS990 fingerprint HAL:\n' ;;
+                    camera) printf 'Group 18 — HyOS990 camera module wrapper:\n' ;;
                 esac
                 while read -r tool; do
                     printf '  - %s (%s)\n' "$tool" "$(hyos_tool_origin "$tool")"
@@ -945,7 +997,7 @@ hyos_dependencies_main() {
     [[ " ${HYOS_PLAN_SOURCE[*]} " != *' android-tools '* ]] || hyos_build_android_tools
     [[ " ${HYOS_PLAN_SOURCE[*]} " != *' erofs-utils '* ]] || "$HYOS_ROOT/scripts/erofs_utils.sh"
     hyos_check_dependencies "$check_group" install || return 1
-    if [[ $group == audio || $group == graphics || $group == bootctl || $group == all ]]; then
+    if [[ $group == audio || $group == graphics || $group == bootctl || $group == vibrator || $group == fingerprint-hal || $group == camera || $group == all ]]; then
         if [[ -n ${HYOS_RUN_LOG:-} ]]; then
             printf 'Preparing and checking audio sources...\n'
             if ! bash "$HYOS_ROOT/scripts/audio_sources.sh" prepare >> "$HYOS_RUN_LOG" 2>&1 ||

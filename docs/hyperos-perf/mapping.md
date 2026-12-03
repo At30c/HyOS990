@@ -115,7 +115,7 @@ Other `BoostFramework` hints with no donor row (accepted, mapped after measuring
 - **Schedtune groups were missing** (`/dev/stune/{top-app,foreground,background,...}` never
   created: the Android 11 Samsung system `init.rc` made them, the HyperOS one does not), so no
   task profile reached the EMS boosts of `init.exynos990.rc`. Fixed by
-  `port/system/EAS schedtune groups`.
+  `platforms/exynos990/port/system/EAS schedtune groups`.
 - **Thermal scenes**: HyperOS writes its scene to `thermal_message/sconfig` (system_server
   `MiuiBatteryServiceImpl`, PowerKeeper); the scene → config mapping is in encrypted
   `thermal-*.conf`. `hyperos_perf` now counts each scene (`stats`: `scene N count`), shows the

@@ -4,6 +4,7 @@
 # synthetic files (without the global ROM).
 set -Eeuo pipefail
 ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
+export HYOS_ROOT_DIR=$ROOT  # module scripts find the repository with it (docs/porting.md)
 work=$(mktemp -d "$ROOT/out/.test-lpa.XXXXXX"); trap 'rm -rf "$work"' EXIT
 failed() { printf 'FAILED: %s\n' "$*" >&2; exit 1; }
 M="$ROOT/port/product/Xiaomi eSIM LPA"

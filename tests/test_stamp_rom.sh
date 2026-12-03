@@ -14,11 +14,13 @@ for target in y2s:SM-G986B y2slte:SM-G985F; do
     printf 'ro.build.version.incremental=OS4\n' > "$p/system/build.prop"
     printf 'ro.build.fingerprint u:object_r:build_prop:s0 exact string\n' > "$p/system/etc/selinux/plat_property_contexts"
     cp -r "$M/files/." "$p/"
-    HYOS_PARTITION_DIR=$p HYOS_DEVICE=$dev bash "$M/apply.sh"
+    if HYOS_PARTITION_DIR=$p HYOS_DEVICE=$dev bash "$M/apply.sh" 2>/dev/null; then failed "accepted without PRODUCT_MODEL in $dev"; fi
+    HYOS_PARTITION_DIR=$p HYOS_DEVICE=$dev HYOS_DEV_PRODUCT_MODEL=$model HYOS_DEV_MAINTAINER=At30c bash "$M/apply.sh"
     grep -qx "ro.hyos.device=$dev" "$p/system/build.prop" || failed "ro.hyos.device in $dev"
     grep -qx "ro.hyos.model=$model" "$p/system/build.prop" || failed "ro.hyos.model in $dev"
-    [[ $(grep -c '^ro\.hyos\.' "$p/system/etc/selinux/plat_property_contexts") == 6 ]] || failed "contexts in $dev"
-    if HYOS_PARTITION_DIR=$p HYOS_DEVICE=$dev bash "$M/apply.sh" 2>/dev/null; then failed "reapplication accepted in $dev"; fi
+    grep -qx "ro.hyos.maintainer=At30c" "$p/system/build.prop" || failed "ro.hyos.maintainer in $dev"
+    [[ $(grep -c '^ro\.hyos\.' "$p/system/etc/selinux/plat_property_contexts") == 7 ]] || failed "contexts in $dev"
+    if HYOS_PARTITION_DIR=$p HYOS_DEVICE=$dev HYOS_DEV_PRODUCT_MODEL=$model HYOS_DEV_MAINTAINER=At30c bash "$M/apply.sh" 2>/dev/null; then failed "reapplication accepted in $dev"; fi
 done
 
 # Stamp: version, optional codename, timestamp, without duplicates.
@@ -35,6 +37,7 @@ HYOS_VERSION_CONF=$conf bash "$ROOT/scripts/stamp_rom.sh" --port "$port" --devic
 grep -qx 'ro.hyos.version=1.2.4' "$prop" && grep -qx 'ro.hyos.codename=Test' "$prop" && grep -qx 'ro.hyos.timestamp=2000' "$prop" || failed 'restamp'
 grep -qx 'device=y2slte' "$port/fs/system/system/etc/hyos_build_info.txt" || failed 'build_info'
 grep -qx 'model=SM-G985F' "$port/fs/system/system/etc/hyos_build_info.txt" || failed 'build_info model'
+grep -qx 'maintainer=At30c' "$port/fs/system/system/etc/hyos_build_info.txt" || failed 'build_info maintainer'
 # OTA manifest: {device} replaced, without duplicates; empty removes it; non-https URL refused.
 printf 'VERSION=1.2.4\nCODENAME=Test\nOTA_MANIFEST=https://example.invalid/ota-{device}.json\n' > "$conf"
 for ts in 2100 2200; do HYOS_VERSION_CONF=$conf bash "$ROOT/scripts/stamp_rom.sh" --port "$port" --device y2slte --timestamp $ts 2>/dev/null; done

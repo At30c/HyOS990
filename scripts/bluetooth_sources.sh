@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
-manifest="$root/port/vendor/LineageOS/bluetooth/bluetooth.sha256"
+manifest="$root/platforms/exynos990/port/vendor/LineageOS/bluetooth/bluetooth.sha256"
 base="$HYOS_TOOLS_DIR/audio-lineage/lineage-19.1-20220323"
 dest="$base/bluetooth-arm32"
 verify() { (cd -- "$1" && sha256sum --check --strict --status "$manifest"); }

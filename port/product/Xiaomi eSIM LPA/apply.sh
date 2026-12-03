@@ -18,7 +18,7 @@
 #   in the Qualcomm vendor and the Samsung vendor does not.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
-ROOT=$(cd -- "$HYOS_MODULE_DIR/../../.." && pwd)
+ROOT=${HYOS_ROOT_DIR:?}
 lpa=$(bash "$ROOT/scripts/lpa_global.sh" check) ||
     fail 'global LPA not prepared: scripts/lpa_global.sh prepare (needs the global ROM downloaded).'
 p=$HYOS_PARTITION_DIR

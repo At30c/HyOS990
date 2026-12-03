@@ -1,0 +1,7 @@
+# Xiaomi iorapd (launch preread, init.launch_boost.rc): exits with status 1 ("Cannot open
+# /dev/iorap_dev", a Xiaomi kernel driver) and init restarted it every ~5 s, each time also running
+# flags_health_check UPDATABLE_CRASHING (311 restarts in 26 minutes on 03/12/2026,
+# docs/battery-20261203.md). The rc only defines the service, its start/stop on
+# persist.sys.stability.PrereadEnable and a chmod of /data/dalvik-cache/arm64 for it.
+bin/iorapd
+etc/init/init.launch_boost.rc

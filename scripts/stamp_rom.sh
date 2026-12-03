@@ -48,6 +48,7 @@ info="$system/etc/hyos_build_info.txt"
 [[ -f $info ]] || fail "hyos_build_info.txt missing (system/ROM identification module not applied?)."
 dev_prop=$(sed -n 's/^ro\.hyos\.device=//p' "$prop")
 model=$(sed -n 's/^ro\.hyos\.model=//p' "$prop")
+maintainer=$(sed -n 's/^ro\.hyos\.maintainer=//p' "$prop")
 [[ $dev_prop == "$device" ]] || \
     fail "ro.hyos.device ($dev_prop) does not match $device (system/ROM identification module applied?)."
 
@@ -72,6 +73,7 @@ rm -f "$tmp"
     [[ -z $codename ]] || printf 'codename=%s\n' "$codename"
     printf 'device=%s\n' "$dev_prop"
     printf 'model=%s\n' "$model"
+    [[ -z $maintainer ]] || printf 'maintainer=%s\n' "$maintainer"
     printf 'timestamp=%s\n' "$timestamp"
     printf 'build_date=%s\n' "$(date -u -d "@$timestamp" --iso-8601=seconds)"
 } > "$info"

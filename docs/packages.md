@@ -23,7 +23,7 @@ Created on 14/11/2026. Nothing was flashed to the device.
 |---|---|
 | `AP_HyOS990_<device>_<date>.tar.md5` | Default Odin/TWRP: sparse F2FS `userdata.img` with ZIP at `/data/media/0/HyOS990.zip`, sparse ext4 `cache.img` with OpenRecoveryScript, `boot`, `dtbo` and `vbmeta`, in LZ4 |
 | `HyOS990_<device>_<date>.zip` | Recovery: AOSP updater, `dynamic_partitions_op_list`, `<p>.new.dat.br` + `.transfer.list`, `vbmeta`, `boot` and `dtbo`; checks the model |
-| `HyOS990_kernel_<date>.zip` | Only `boot` and `dtbo` for the S20+ 5G and LTE (`scripts/installer/kernel-dtbo.edify`) |
+| `HyOS990_kernel_<device>_<date>.zip` | Only `boot` and `dtbo` of one device; aborts on another model (`MODEL` of `device.conf`) |
 
 - **Odin:** format copied from the G986B factory AP: GNU tar (`ustar  `), images
   in frame LZ4 with 1 MB blocks and content size (`lz4 -B6

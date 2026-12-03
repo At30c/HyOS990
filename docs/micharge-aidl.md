@@ -44,7 +44,7 @@ name; unknown keys return "" and setters for them are kept in memory. `charge_fu
 
 ## Module
 
-`port/vendor/Xiaomi charge HAL` (LineageOS base): `vendor.xiaomi.hardware.micharge-service.hyos990`,
+`platforms/exynos990/port/vendor/Xiaomi charge HAL` (LineageOS base): `vendor.xiaomi.hardware.micharge-service.hyos990`,
 rc, VINTF fragment (V2, the framework matrix accepts 1–2), the
 `hyos_micharge` domain (servicemanager, the system_server/system_app/platform_app/priv_app
 clients, read battery/thermal sysfs, write `batt_full_capacity` relabeled `sysfs_battery_writable`

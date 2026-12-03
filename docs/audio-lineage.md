@@ -76,7 +76,7 @@ bash scripts/audio_build.sh y2slte --install
 bash scripts/audio_build.sh y2slte --stage install
 ```
 
-`--port-dir` and `--output` are still available. The audio part of `port/vendor/LineageOS/` (`audio/apply.sh`)
+`--port-dir` and `--output` are still available. The audio part of `platforms/exynos990/port/vendor/LineageOS/` (`audio/apply.sh`)
 calls this routine in the patches stage; if `current` does not exist, it prepares the build
 first. The publication is specific to the target folder, without automatically selecting
 the result of the other device.

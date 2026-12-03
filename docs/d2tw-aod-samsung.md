@@ -53,3 +53,27 @@ With `set_low_power_sensitivity,1` sent live to `sec_ts`, the result went from a
 to 10 in 12 (4/5 without cable and 6/6 with cable). The `HyosTouchPower` bridge now sends this
 command on every screen-off, before writing `1` to `enabled`. The driver does not reapply
 `lp_sensitivity` after a chip reset. Validation with the new image is pending.
+
+## Intermittent loss on the LineageOS kernel (03/12/2026)
+
+Report: D2TW "stopped out of nowhere". Live checks (screen off, Dozing): `sec_ts` entered low power
+(`ENTER(30)`, Sponge `0x30` = double tap + press, `lpm:1 aot:1`) but no interrupt came with the taps
+(the IRQ counter in `/proc/interrupts` did not move) and the reader press did nothing either, while
+`get_lp_dump` listed the taps (pairs `0088`/`0080` with coordinates) and only one recognized gesture
+(`3303…`) per boot. Ruled out one by one: the wet flag (disabled over I2C, register `0x30` without
+`SETFUNC_WET`; it also works with `wet:1`), the USB cable/charger, FOD (`fod_enable,0`), the touch
+firmware (IC = bin, `SE23770128`), the kexec boot (same with the plain boot from S-Boot) and a full
+battery disconnect. It came back later in the same boot, right after a
+`set_low_power_sensitivity,1` from the bridge preceded a low power entry (`AOT` event, screen woke).
+
+Cause: the Y79A firmware loses the low power sensitivity on a chip reset and uses it only when it
+enters low power; `HyosTouchPower` sends it only on the global wakefulness changes it sees, and
+the logcat showed long stretches of screen on/off with low power entries and no bridge call. A send
+made while already in low power (the manual test) does not apply.
+
+Fixes (not built yet):
+- LineageOS kernel patch `0025`: `ts->lp_sensitivity` defaults to 1 at probe and
+  `sec_ts_set_lowpowermode()` writes it before every entry;
+- `HyosTouchPower`: the write to `/sys/class/sec/tsp/enabled` (ExtremeKRNL node, absent on the
+  LineageOS kernel, EACCES on every wakefulness change) is removed; the LineageOS power HAL already
+  writes `/sys/class/sec/tsp/input/enabled`.

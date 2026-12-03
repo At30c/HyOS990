@@ -1,25 +1,28 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# HyOS990: allowed network types of both SIM slots without 2G (port/system/No 2G on the SIMs).
-# UMTS|HSDPA|HSUPA|HSPA|LTE|HSPA+|TD_SCDMA|LTE_CA|NR (TelephonyManager NETWORK_TYPE_BITMASK_*).
-mask=11010101001110000100
-# The subscriptions appear some seconds after boot (the eSIM later than the physical SIM): retry
-# each slot for up to 3 minutes, both slots at once. A disabled SIM has no subscription and is
-# skipped.
-for slot in 0 1; do (
-    tries=0
-    while [ $tries -lt 36 ]; do
-        cur=$(cmd phone get-allowed-network-types-for-users -s $slot 2>&1)
-        case $cur in
-            *"No valid subscription"*) ;;
-            *GSM*|*GPRS*|*EDGE*)
-                cmd phone set-allowed-network-types-for-users -s $slot $mask >/dev/null 2>&1 &&
-                    log -t hyos_no2g "slot $slot: 2G removed (was $cur)"
-                break ;;
-            *) log -t hyos_no2g "slot $slot: already without 2G"; break ;;
+# HyOS990: no 2G on the SIM subscriptions (port/system/No 2G on the SIMs).
+# Uses the AOSP "allow 2G" reason (TelephonyManager ALLOWED_NETWORK_TYPES_REASON_ENABLE_2G = 3): the
+# framework intersects it with the other reasons, so it holds when HyperOS rewrites the user reason
+# (InternalTelephonyUtils.updateAllowedNetworkTypesFromDb puts preferred_network_mode<N>, with GSM,
+# back at every phone process start and SIM event; seen on 02/12/2026). The value is kept per
+# subscription in the subscription database; this runs at every boot for new subscription ids (an
+# eSIM profile gets a new id after some changes).
+# Mask: every NETWORK_TYPE_BITMASK type except GPRS, EDGE, CDMA, 1xRTT and GSM.
+mask=1015732 hex=000f7fb4
+# ITelephony transaction codes of this framework (filled by the module's apply.sh).
+get=@GET@ set=@SET@
+# The subscriptions appear some seconds after boot (the eSIM later than the physical SIM): retry for
+# up to 3 minutes. Inactive subscriptions (slot -1, a disabled SIM) are set too when the framework
+# accepts it, so they come back without 2G.
+tries=0
+while [ $tries -lt 36 ]; do
+    for id in $(dumpsys isub | sed -nE 's/.*SubscriptionInfoInternal: id=([0-9]+) .*/\1/p' | sort -u); do
+        case $(service call phone $get i32 $id i32 3) in *"$hex"*) continue ;; esac
+        service call phone $set i32 $id i32 3 i64 $mask s16 com.android.shell >/dev/null 2>&1
+        case $(service call phone $get i32 $id i32 3) in
+            *"$hex"*) log -t hyos_no2g "subscription $id: 2G disabled" ;;
         esac
-        tries=$((tries + 1))
-        sleep 5
     done
-) & done
-wait
+    tries=$((tries + 1))
+    sleep 5
+done

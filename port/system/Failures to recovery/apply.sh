@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# User decision (26/11/2026): init fatal routes reboot into recovery (the kernel also
-# converts bootloader/fastboot requests to recovery). Keeps the reasons.
+# User decision (26/11/2026): init fatal routes reboot into recovery, through the kernel: they ask
+# for "bootloader" (keeping the reasons) and the kernel decides (patch 0011: recovery; patch 0023,
+# 02/12/2026: a normal restart when the ShitBootloader loader started the kernel, so the loader
+# counts the failure and rolls back). A plain "recovery" stays for real requests (user, apps).
 set -Eeuo pipefail
 while IFS= read -r -d '' file; do
     grep -qE '^[[:space:]]*(reboot_on_failure[[:space:]]|critical([[:space:]]|$))' "$file" || continue
@@ -15,11 +17,11 @@ while IFS= read -r -d '' file; do
             if (i==2 && (parts[i]=="bootloader" || parts[i]=="recovery" || parts[i]=="fastboot")) continue
             reason=reason "," parts[i]
         }
-        sub(/reboot_on_failure[[:space:]]+[^[:space:]]+/, "reboot_on_failure reboot,recovery" reason)
+        sub(/reboot_on_failure[[:space:]]+[^[:space:]]+/, "reboot_on_failure reboot,bootloader" reason)
     }
     /^[[:space:]]*critical([[:space:]]|$)/ {
-        if ($0 ~ /(^|[[:space:]])target=/) sub(/target=[^[:space:]#]+/, "target=recovery")
-        else sub(/critical/, "critical target=recovery")
+        if ($0 ~ /(^|[[:space:]])target=/) sub(/target=[^[:space:]#]+/, "target=bootloader")
+        else sub(/critical/, "critical target=bootloader")
     }
     { print }
     ' "$file" > "$tmp"

@@ -227,7 +227,7 @@ Symptom: after a reboot, the eSIM (TIM, `subId=2`) disappeared and did not come 
 - Final state: eSIM mobile data still without packet registration (`NOT_REG_MT_NOT_SEARCHING_OP`),
   with the mobile data switch off (`mobile_data=0`), which was not changed. The physical SIM in
   slot 0 is rejected by the carrier with reason 2 ("IMSI unknown in HLR"), typical of a deactivated chip.
-- Boot service (same day, at the user's request): module `port/vendor/eSIM on slot 2`
+- Boot service (same day, at the user's request): module `platforms/exynos990/port/vendor/eSIM on slot 2`
   (priority 900). It installs `/vendor/bin/hyos_esim` (the same source, with the `--esim-boot` mode) and
   `hyos990-esim.rc` (`oneshot`, `user radio`, started on `sys.boot_completed=1`). The boot
   mode only acts with `persist.ril.esim.slotswitch=tsds2` and waits up to 3 min for a stable state of
@@ -376,3 +376,29 @@ The eSIM lost its service again in the evening. Its subscription had a new id (2
 `port/system/No 2G on the SIMs` applies the no-2G types by slot at every boot (`hyos_no2g` service,
 shell, `cmd phone set-allowed-network-types-for-users`), so a new subscription id no longer matters.
 Script tested live; the service ships with the next build.
+
+### 2G came back: HyperOS rewrites the user reason (02/12/2026)
+
+The user reported the eSIM on 2G again with 0.2.4. On the device, slot 1 had GSM/GPRS/EDGE allowed
+and CS registration DENIED (emergency only). The radio log shows why the boot-time setting did not
+hold: when the phone process restarted (04:30), `NetworkModeManager` and
+`InternalTelephonyUtils.updateAllowedNetworkTypesFromDb` (`miui-telephony-common.jar`) read
+`Settings.Global preferred_network_mode2=32` (NR_LTE_TDSCDMA_GSM_WCDMA) through
+`DefaultSimManager.getPreferredNetworkModeFromDb` and set it as the **user** reason again. The same
+happens at SIM events.
+
+Fix: `hyos_no2g.sh` now sets the AOSP **ENABLE_2G** reason (3, the reason behind the AOSP "Allow 2G"
+switch) to every type except GPRS, EDGE, CDMA, 1xRTT and GSM (1015732). The framework intersects all
+reasons in `getEffectiveAllowedNetworkTypes`, so the HyperOS rewrites of the user reason no longer
+bring 2G back. There is no `cmd phone` command for that reason, so the script uses
+`service call phone` with `ITelephony.setAllowedNetworkTypesForReason(subId, reason, long, String)`
+and `getAllowedNetworkTypesForReason(subId, reason)`; the module's `apply.sh` reads both transaction
+codes from the `ITelephony$Stub` of the build's `framework.jar` (93 and 94 on 0.2.4) and checks the
+signatures, so a framework update cannot make it call another method. The value is stored per
+subscription (`allowedNetworkTypesForReasons=user=906119,enable_2g=1015732` in `dumpsys isub`); the
+script runs at every boot for new subscription ids. An inactive subscription (the disabled physical
+SIM) is refused by the framework and gets the reason when it becomes active and the device boots.
+
+Live on 02/12/2026: after the call, the effective types of subscription 2 dropped 2G
+(`filteredRaf = UMTS|...|LTE_CA`) and the eSIM went from OUT_OF_SERVICE to IN_SERVICE on LTE within
+20 s; the script (codes 93/94) ran as shell and left the value in place.

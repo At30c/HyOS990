@@ -1,0 +1,5 @@
+# HyOS990: the HyperOS NFC service (Nfc_st, built for ST chips) only starts NfcService when
+# /dev/st21nfc exists (NfcApplication.onCreate); it never opens it, the NFC HAL drives the chip.
+# On the S20+ the chip is the Samsung S.LSI one at /dev/sec-nfc (created by ueventd at coldboot).
+on early-boot
+    symlink /dev/sec-nfc /dev/st21nfc

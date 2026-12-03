@@ -23,7 +23,7 @@ OneUI with the voicemail notification (user note).
 
 ## Fix
 
-`port/system/TeleService on the Samsung RIL`, `mwi.pl`: at the start of `updateMwi(IZZ)V`, a
+`platforms/exynos990/port/system/TeleService on the Samsung RIL`, `mwi.pl`: at the start of `updateMwi(IZZ)V`, a
 refresh (`isRefresh=true`) of a notification already visible for that subscription returns without
 posting. Real indicator changes arrive with `isRefresh=false` and still post or cancel it; a
 notification the user dismissed is no longer brought back by refreshes. The edit needs at least 6

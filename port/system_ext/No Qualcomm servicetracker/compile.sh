@@ -9,7 +9,7 @@
 # system), so only that field is forced to true in the class initializer. HyOS990 project code.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
-ROOT=$(cd -- "$HYOS_MODULE_DIR/../../.." && pwd)
+ROOT=${HYOS_ROOT_DIR:?}
 source "$ROOT/scripts/dependencies.sh"
 hyos_check_dependencies apk check-deps 2>/dev/null || hyos_check_dependencies apk check-deps
 

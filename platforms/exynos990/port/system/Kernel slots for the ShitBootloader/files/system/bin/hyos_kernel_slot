@@ -1,0 +1,24 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# HyOS990: A/B OTA postinstall (port/system/Kernel slots for the ShitBootloader, 01/12/2026).
+# update_engine mounts the new system on /postinstall and runs this with the target slot (0 or 1)
+# and a status fd. The kernel image of the new slot goes to prism, where the ShitBootloader loader
+# reads it on the next boot: /mnt/rescue/hyos990-boot/boot_<a|b>.img.
+# It runs in the postinstall domain of the policy of the system being updated, not the new one.
+# Builds before 0.2.4 have no prism rules for postinstall, so a write failure only warns: failing
+# here would cancel the whole update ("Optimizing system" in the Updater), and the new system copies
+# its own kernel to prism at boot (vendor/Xiaomi rescue partition on prism, kernel-slot).
+src=${0%/bin/*}/etc/hyos990/boot_slot.img
+case $1 in 0) s=a ;; 1) s=b ;; *) echo "hyos_kernel_slot: unknown target slot '$1'" >&2; exit 1 ;; esac
+# A build without the kernel slot feature ships an empty placeholder: nothing to do.
+[ -s "$src" ] || exit 0
+# prism not mounted: nothing to update (a plain boot.img does not use it).
+grep -q ' /mnt/rescue ext4 ' /proc/mounts || exit 0
+warn() { echo "hyos_kernel_slot: $*; the kernel of slot $s was not written to prism" >&2; exit 0; }
+dir=/mnt/rescue/hyos990-boot dst=/mnt/rescue/hyos990-boot/boot_$s.img
+mkdir -p $dir || warn "cannot create $dir"
+cat "$src" > $dst.tmp && sync && mv $dst.tmp $dst && sync || { rm -f $dst.tmp; warn "copy failed"; }
+chmod 0600 $dst
+cmp -s "$src" $dst || { rm -f $dst; warn "the copy differs"; }
+echo "hyos_kernel_slot: kernel for slot $s written to prism"
+exit 0

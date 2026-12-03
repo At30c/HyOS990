@@ -133,7 +133,7 @@ install_audio() (
     echo 'HIDL 6.0 audio installed in the vendor; hal_audio_default domain preserved.'
 )
 integrate_audio() {
-    if [[ ${HYOS_MODULE_DIR:-} == "$root/port/vendor/LineageOS" ]]; then
+    if [[ ${HYOS_MODULE_DIR:-} == "$root/platforms/exynos990/port/vendor/LineageOS" ]]; then
         install_audio "$1"
     else
         # The port records files, modes and contexts; avoids installing without metadata.

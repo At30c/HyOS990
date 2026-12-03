@@ -9,7 +9,7 @@
 # the module, so a key change needs the port redone from base.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
-root=$(cd -- "${HYOS_MODULE_DIR:?}/../../.." && pwd)
+root=${HYOS_ROOT_DIR:?}
 keys=${HYOS_KEYS_DIR:-"$HOME/.hyos990-keys"}
 if [[ -z ${HYOS_OTA_CERT:-} && -f $keys/releasekey.x509.pem ]]; then
     cert="$keys/releasekey.x509.pem"   # private release key (scripts/release_keys.sh)

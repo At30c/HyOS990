@@ -1,0 +1,6 @@
+# Native panel resolution for the HyperOS FOD code. SystemUI (MiuiGxzwUtils) and system_server
+# (FodFingerprintServiceStubImpl) scale persist.vendor.sys.fp.fod.* (1440x3200 coordinates) by
+# this "WxH" value; without it they take the current mode as the physical size, so at FHD+ the
+# fingerprint circle landed below the screen (y 2351..2611 on a 2400 px display).
+# PANEL_WIDTH x PANEL_HEIGHT of devices/<device>/device.conf.
+persist.sys.miui_default_resolution=${HYOS_DEV_PANEL_WIDTH}x${HYOS_DEV_PANEL_HEIGHT}

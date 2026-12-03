@@ -1,0 +1,138 @@
+From: HyOS990 <hyos990@hyos990>
+Subject: [PATCH] Samsung: failures restart normally under the ShitBootloader loader
+
+User decision (02/12/2026), for the kernel rollback of the ShitBootloader: on a kernel started by
+the loader's kexec ("sbl.kexec=1" on the command line), the automatic failure reboots that patch
+0011 sends to recovery (bootloader/fastboot requests of init fatal failures and critical services,
+"recovery,<reason>" of reboot_on_failure, and the HyOS990 boot timer) restart normally instead. The
+next start is the loader again: it counts the failed boot and rolls back the unconfirmed slot or
+the kernel trial. A plain "recovery" (a user or app request) still goes to recovery, and without
+the loader nothing changes.
+---
+--- a/drivers/samsung/debug/sec_debug_last_kmsg.c
++++ b/drivers/samsung/debug/sec_debug_last_kmsg.c
+@@ -9,6 +9,8 @@
+  * published by the Free Software Foundation.
+  */
+ 
++#include <linux/string.h>
++#include <linux/init.h>
+ #include <linux/kernel.h>
+ #include <linux/uaccess.h>
+ #include <linux/slab.h>
+@@ -830,10 +832,15 @@
+ 		if (hyos_boot_expired(ktime_get_boottime_seconds())) {
+ 			if (atomic_cmpxchg(&hyos_boot_state, 0, 2) != 0)
+ 				return 0;
+-			pr_emerg("HyOS990 boot timer: prazo de %u segundos vencido; recovery\n",
+-				hyos_boot_timeout);
+-			/* kernel_restart solicita a cópia dos logs, com espera limitada. */
+-			kernel_restart("recovery");
++			pr_emerg("HyOS990 boot timer: prazo de %u segundos vencido; %s\n",
++				hyos_boot_timeout, strstr(saved_command_line, "sbl.kexec=1") ?
++				"normal restart (ShitBootloader)" : "recovery");
++			/*
++			 * kernel_restart solicita a cópia dos logs, com espera limitada.
++			 * HyOS990 (02/12/2026): with the ShitBootloader loader (sbl.kexec=1) the
++			 * restart is normal, so the loader counts the failed boot and rolls back.
++			 */
++			kernel_restart(strstr(saved_command_line, "sbl.kexec=1") ? NULL : "recovery");
+ 			return 0;
+ 		}
+ 		wait_event_timeout(hyos_boot_events,
+--- a/drivers/samsung/sec_reboot.c
++++ b/drivers/samsung/sec_reboot.c
+@@ -7,6 +7,7 @@
+  * published by the Free Software Foundation.
+  */
+ 
++#include <linux/init.h>
+ #include <linux/delay.h>
+ #include <linux/pm.h>
+ #include <linux/io.h>
+@@ -35,6 +36,12 @@
+ #include <linux/sec_debug.h>
+ #include <linux/string.h>
+ 
++/* HyOS990: this kernel was started by the ShitBootloader loader (kexec, sbl.kexec=1). */
++static bool hyos_sbl_boot(void)
++{
++	return strstr(saved_command_line, "sbl.kexec=1") != NULL;
++}
++
+ #undef MODULE_PARAM_PREFIX
+ #define MODULE_PARAM_PREFIX "sec_debug."
+ 
+@@ -321,16 +328,20 @@
+ 	 * the boot timer) go to recovery, with or without a reason after a comma;
+ 	 * recovery with a reason becomes plain recovery. Download, upload and the other
+ 	 * commands are kept.
++	 * With the ShitBootloader loader (this kernel started by its kexec, sbl.kexec=1;
++	 * 02/12/2026) these automatic failures restart normally instead: the loader counts
++	 * the failed boot and rolls back the slot or the kernel; a plain "recovery" (a user
++	 * or app request) still goes to recovery.
+ 	 */
+ 	if (cmd && (!strcmp(cmd, "bootloader") || !strncmp(cmd, "bootloader,", 11) ||
+ 		    !strcmp(cmd, "fastboot") || !strncmp(cmd, "fastboot,", 9) ||
+ 		    !strcmp(cmd, "bl") || !strncmp(cmd, "bl,", 3) ||
+ 		    !strcmp(cmd, "fb") || !strncmp(cmd, "fb,", 3))) {
+-		pr_emerg("HyOS990: destino de reboot %s -> recovery\n", cmd);
+-		cmd = "recovery";
++		pr_emerg("HyOS990: destino de reboot %s -> %s\n", cmd, hyos_sbl_boot() ? "normal (ShitBootloader)" : "recovery");
++		cmd = hyos_sbl_boot() ? NULL : "recovery";
+ 	} else if (cmd && !strncmp(cmd, "recovery,", 9)) {
+-		pr_emerg("HyOS990: destino de reboot %s -> recovery\n", cmd);
+-		cmd = "recovery";
++		pr_emerg("HyOS990: destino de reboot %s -> %s\n", cmd, hyos_sbl_boot() ? "normal (ShitBootloader)" : "recovery");
++		cmd = hyos_sbl_boot() ? NULL : "recovery";
+ 	}
+ 
+ 	pr_emerg("%s (%d, %s)\n", __func__, reboot_mode, cmd ? cmd : "(null)");
+--- a/drivers/soc/samsung/exynos-reboot.c
++++ b/drivers/soc/samsung/exynos-reboot.c
+@@ -10,6 +10,7 @@
+  * published by the Free Software Foundation.
+  */
+ 
++#include <linux/init.h>
+ #include <linux/io.h>
+ #include <linux/of.h>
+ #include <linux/of_gpio.h>
+@@ -27,6 +28,12 @@
+ #endif
+ #include <soc/samsung/exynos-pmu.h>
+ 
++/* HyOS990: this kernel was started by the ShitBootloader loader (kexec, sbl.kexec=1). */
++static bool hyos_sbl_boot(void)
++{
++	return strstr(saved_command_line, "sbl.kexec=1") != NULL;
++}
++
+ extern void (*arm_pm_restart)(enum reboot_mode reboot_mode, const char *cmd);
+ static void __iomem *exynos_pmu_base = NULL;
+ static struct device *exynos_reboot_dev;
+@@ -180,16 +187,20 @@
+ 	 * the boot timer) go to recovery, with or without a reason after a comma;
+ 	 * recovery with a reason becomes plain recovery. Download, upload and the other
+ 	 * commands are kept.
++	 * With the ShitBootloader loader (this kernel started by its kexec, sbl.kexec=1;
++	 * 02/12/2026) these automatic failures restart normally instead: the loader counts
++	 * the failed boot and rolls back the slot or the kernel; a plain "recovery" (a user
++	 * or app request) still goes to recovery.
+ 	 */
+ 	if (cmd && (!strcmp(cmd, "bootloader") || !strncmp(cmd, "bootloader,", 11) ||
+ 		    !strcmp(cmd, "fastboot") || !strncmp(cmd, "fastboot,", 9) ||
+ 		    !strcmp(cmd, "bl") || !strncmp(cmd, "bl,", 3) ||
+ 		    !strcmp(cmd, "fb") || !strncmp(cmd, "fb,", 3))) {
+-		dev_emerg(exynos_reboot_dev, "HyOS990: destino de reboot %s -> recovery\n", cmd);
+-		cmd = "recovery";
++		dev_emerg(exynos_reboot_dev, "HyOS990: destino de reboot %s -> %s\n", cmd, hyos_sbl_boot() ? "normal (ShitBootloader)" : "recovery");
++		cmd = hyos_sbl_boot() ? NULL : "recovery";
+ 	} else if (cmd && !strncmp(cmd, "recovery,", 9)) {
+-		dev_emerg(exynos_reboot_dev, "HyOS990: destino de reboot %s -> recovery\n", cmd);
+-		cmd = "recovery";
++		dev_emerg(exynos_reboot_dev, "HyOS990: destino de reboot %s -> %s\n", cmd, hyos_sbl_boot() ? "normal (ShitBootloader)" : "recovery");
++		cmd = hyos_sbl_boot() ? NULL : "recovery";
+ 	}
+ 
+ #ifdef CONFIG_EXYNOS_ACPM

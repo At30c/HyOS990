@@ -116,5 +116,5 @@ base with two patch series.
 - 27/11/2026, second round: patch `0014` (the driver source in `modules/exynos990/hyperos_perf/`
   is the state after it): thermal scenes from `thermal_message/sconfig` (`scene`, `scenes`,
   scene counters in `stats`) and the uniperf hints `0x11A0`/`0x11C0`. The missing schedtune
-  groups (`port/system/EAS schedtune groups`) were the reason the EMS top-app tuning never
+  groups (`platforms/exynos990/port/system/EAS schedtune groups`) were the reason the EMS top-app tuning never
   applied; the freezer side is Millet (`docs/millet-exynos.md`). Survey in `mapping.md`.

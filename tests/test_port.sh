@@ -127,6 +127,50 @@ grep -q 'system/System props' "$work/inc.err"
 ! grep -q 'product/Uses disabled' "$work/inc.err"
 [[ $(wc -l < "$p/fs/product/etc/runs") == 1 ]]
 echo 'OK: changed module redone, with the earlier one touching the same file'
+# device.conf/platform.conf keys: ${HYOS_DEV_<KEY>}/${HYOS_PLAT_<KEY>} in props.txt expand; an unset
+# key fails; a changed value redoes only the modules that use it (sandbox copy of the builder).
+printf 'ro.extra.final=2\nro.test.density=${HYOS_DEV_PANEL_DENSITY}\nro.test.model=${HYOS_DEV_PRODUCT_MODEL}-${HYOS_PLAT_RESCUE_PARTITION}\n' > "$m/system/Extra props/props.txt"
+touch -d '+2 min' "$m/system/Extra props/props.txt"
+B
+grep -qx 'ro.test.density=588' "$p/fs/system/system/build.prop"
+grep -qx 'ro.test.model=SM-G986B-prism' "$p/fs/system/system/build.prop"
+sandbox="$work/root"
+mkdir -p "$sandbox"
+cp -a "$ROOT/scripts" "$ROOT/devices" "$ROOT/platforms" "$sandbox/"
+sed -i 's/^PANEL_DENSITY=.*/PANEL_DENSITY=600/' "$sandbox/devices/y2s/device.conf"
+"$sandbox/scripts/port.sh" build --base "$work/port.conf" --modules "$m" > /dev/null 2> "$work/inc.err" || { cat "$work/inc.err" >&2; exit 1; }
+grep -qx 'ro.test.density=600' "$p/fs/system/system/build.prop"
+# Same values again: nothing to redo (the key values are a stable part of the module hash).
+"$sandbox/scripts/port.sh" build --base "$work/port.conf" --modules "$m" > /dev/null 2> "$work/inc.err" || { cat "$work/inc.err" >&2; exit 1; }
+grep -q 'to redo: 0' "$work/inc.err"
+printf 'ro.bad=${HYOS_DEV_NOT_A_KEY}\n' > "$m/system/Extra props/props.txt"
+touch -d '+3 min' "$m/system/Extra props/props.txt"
+expect_fail "$SCRIPT" build --base "$work/port.conf" --modules "$m"
+grep -q 'HYOS_DEV_NOT_A_KEY} is not set' "$work/failure.log"
+printf 'ro.extra.final=2\n' > "$m/system/Extra props/props.txt"
+touch -d '+4 min' "$m/system/Extra props/props.txt"
+B
+grep -qx 'ro.extra.final=2' "$p/fs/system/system/build.prop"
+! grep -q 'ro.test.density' "$p/fs/system/system/build.prop"
+echo 'OK: device.conf keys in props.txt, missing key refused, value change redoes the module'
+# REQUIRES=: a module only applies to devices whose device.conf has the value (y2s: NFC_CHIP=slsi,
+# AB=virtual); a malformed value is refused.
+mk 'system/Needs slsi' 'PRIORITY=70' 'REQUIRES=NFC_CHIP=pn547|slsi AB=virtual'
+mk 'system/Needs pn547' 'PRIORITY=71' 'REQUIRES=NFC_CHIP=pn547'
+mk 'system/Needs unset' 'PRIORITY=72' 'REQUIRES=NOT_A_KEY=x'
+"$SCRIPT" plan --base "$work/port.conf" --modules "$m" > "$work/plan.out" 2>&1
+grep -q 'system/Needs slsi' "$work/plan.out"
+! grep -q 'system/Needs pn547' "$work/plan.out"
+! grep -q 'system/Needs unset' "$work/plan.out"
+printf 'REQUIRES=NFC_CHIP\n' >> "$m/system/Needs pn547/module.conf"
+expect_fail "$SCRIPT" plan --base "$work/port.conf" --modules "$m"
+grep -q 'REQUIRES must be KEY=value pairs' "$work/failure.log"
+rm -rf -- "$m/system/Needs slsi" "$m/system/Needs pn547" "$m/system/Needs unset"
+# PARTITIONS: a partition of the base file missing from device.conf is refused.
+sed -i 's/^PARTITIONS=.*/PARTITIONS=system vendor/' "$sandbox/devices/y2s/device.conf"
+expect_fail "$sandbox/scripts/port.sh" build --base "$work/port.conf" --modules "$m"
+grep -q 'is not in PARTITIONS of devices/y2s/device.conf' "$work/failure.log"
+echo 'OK: REQUIRES= by device.conf hardware keys, PARTITIONS refusal'
 # Build directory: cleaned when the module changes.
 printf '# change\n' >> "$m/product/Uses disabled/apply.sh"
 B

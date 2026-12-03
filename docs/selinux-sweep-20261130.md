@@ -42,8 +42,8 @@ once, together with the sound recorder that could not record.
 
 Modules:
 
-- `port/vendor/HyperOS SELinux access on LineageOS` (`rules.cil`, priority 910).
-- `port/vendor/Xiaomi rescue partition on prism` (priority 911).
+- `platforms/exynos990/port/vendor/HyperOS SELinux access on LineageOS` (`rules.cil`, priority 910).
+- `platforms/exynos990/port/vendor/Xiaomi rescue partition on prism` (priority 911).
 
 ### `/mnt/rescue`
 
@@ -166,7 +166,7 @@ a real reboot with the new image.
   the generation themselves, so only the OMX decoders (the only hardware video decoders of
   the LineageOS vendor) are hit.
 
-**Fix.** The module `port/system/Surface generation after disconnect` turns that store into a
+**Fix.** The module `platforms/exynos990/port/system/Surface generation after disconnect` turns that store into a
 `nop`. It only applies to the exact HyperOS library, checked by SHA-256 and by the bytes at
 both offsets.
 

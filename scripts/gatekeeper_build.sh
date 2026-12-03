@@ -16,15 +16,18 @@
 # (libhidlbase, libutils, libcutils, libbase, libc++, libgatekeeper, libteecl) and the Samsung
 # stock system (android.hardware.gatekeeper@1.0.so, liblog.so), all present in the recovery.
 #
-# Usage: bash scripts/gatekeeper_build.sh [--output DIR]
+# Usage: bash scripts/gatekeeper_build.sh [DEVICE] [--output DIR]   (DEVICE: default y2s; its
+# LineageOS vendor, VENDOR_CODENAME of device.conf, provides the libraries to link against)
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
-out_dir=''
+source "$root/scripts/device.sh"
+out_dir='' device=y2s
 while (( $# )); do
     case $1 in
+        [a-z0-9]*) device=$1; shift ;;
         --output) (( $# >= 2 )) || { echo 'Error: missing value for --output.' >&2; exit 2; }; out_dir=$2; shift 2 ;;
-        --help|-h) sed -n '21p' "${BASH_SOURCE[0]}" | sed 's/^# //'; exit 0 ;;
+        --help|-h) sed -n '19,20p' "${BASH_SOURCE[0]}" | sed 's/^# //'; exit 0 ;;
         *) echo "Error: unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -81,9 +84,10 @@ done
 # 3. Link inputs: the libraries the recovery provides.
 # The HIDL interface library and liblog come from the HyperOS system (the Samsung SM-G986B system
 # until 29/11/2026; the imported symbols and versions were checked identical).
-lineage=("$HYOS_OUT_DIR"/extract/lineage/y2s/*/fs/vendor/lib64)
+hyos_load_device "$device" || exit 1
+lineage=("$HYOS_OUT_DIR"/extract/lineage/"$HYOS_DEV_VENDOR_CODENAME"/*/fs/vendor/lib64)
 system=("$HYOS_OUT_DIR"/extract/hyperos/nezha/*/fs/system/system/lib64)
-((  ${#lineage[@]} == 1 && ${#system[@]} == 1 )) || fail "need one LineageOS y2s vendor and one HyperOS system extraction."
+((  ${#lineage[@]} == 1 && ${#system[@]} == 1 )) || fail "need one LineageOS $HYOS_DEV_VENDOR_CODENAME vendor and one HyperOS system extraction."
 link="$out_dir/link-input"
 rm -rf -- "$link"; mkdir -p "$link"
 for l in libhidlbase.so libutils.so libcutils.so libbase.so libc++.so libgatekeeper.so libteecl.so; do

@@ -18,7 +18,7 @@ cp -a -- "$original/system/system/etc/selinux" "$work/port/fs/system/system/etc/
 cp -aL -- "$result" "$work/graphics/result"
 ln -s result "$work/graphics/current"
 run() {
-    HYOS_MODULE_DIR="$root/port/vendor/AIDL graphics" bash "$root/scripts/graphics_build.sh" "$device" \
+    HYOS_MODULE_DIR="$root/platforms/exynos990/port/vendor/AIDL graphics" bash "$root/scripts/graphics_build.sh" "$device" \
         --stage install --port-dir "$work/port" --output "$work/graphics"
 }
 run

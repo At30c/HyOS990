@@ -63,10 +63,10 @@ fi
 packer="$HYOS_TOOLS_DIR/ota/bin/payload_packer"
 [[ -x $packer ]] || bash "$root/scripts/payload_packer.sh"
 
-# Super layout of the platform, as in scripts/package.sh.
+# Super layout and partitions of the device (device.conf), as in scripts/package.sh.
 hyos_load_device "$device" || exit 1
-GROUP=$HYOS_PLAT_SUPER_GROUP GROUP_SIZE=$HYOS_PLAT_SUPER_GROUP_SIZE
-parts=(system system_ext product vendor odm mi_ext system_dlkm vendor_dlkm)
+GROUP=$HYOS_DEV_SUPER_GROUP GROUP_SIZE=$HYOS_DEV_SUPER_GROUP_SIZE
+read -r -a parts <<< "$HYOS_DEV_PARTITIONS"
 read -r -a delta_full <<< "${HYOS_OTA_DELTA_FULL:-system_dlkm}"
 mkdir -p -- "$out_dir"
 exec 9> "$out_dir/.ota.lock"
@@ -126,7 +126,7 @@ if [[ -n $base_dir ]]; then
     raw_images "$base_dir" "$work/source" "${delta_full[@]}" > /dev/null
 fi
 
-# Kernel slots (port/system/Kernel slots for the ShitBootloader): the new system copies its kernel
+# Kernel slots (platforms/exynos990/port/system/Kernel slots for the ShitBootloader): the new system copies its kernel
 # image to prism in the postinstall step, so the loader kexecs the right kernel after the reboot.
 postinstall_args=()
 if [[ -x $port_fs/system/system/bin/hyos_kernel_slot && -s $port_fs/system/system/etc/hyos990/boot_slot.img ]]; then

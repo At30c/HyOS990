@@ -88,7 +88,8 @@ General:
   --device DEVICE          a device of devices/ (devices/<device>/device.conf; default y2s).
                            Applies to kernel, base, patches, apps, images and package.
                            The shortcut ./build.sh <device> is also accepted.
-  --list-devices           List the devices (name, model, platform)
+  --list-devices           List the devices (codename, model, platform, name, maintainer); a
+                           device.conf or platform.conf with an error is reported
   --dry-run                Validate and show the commands without installing, downloading or extracting
   --list                   List the stages in execution order
   --help, -h               Show this help
@@ -99,7 +100,7 @@ The HyperOS version is not chosen automatically: pass --hyperos-version,
 Examples:
   ./build.sh y2slte --from base --to package --format zip
   ./build.sh kernel --device y2slte
-  Both targets use the same images; on LTE only the DTBO changes.
+  y2s and y2slte share the vendor and modules; each has its own kernel Image and DTBO.
   ./build.sh download --dry-run --hyperos-latest
   ./build.sh extract
 TXT
@@ -123,7 +124,7 @@ while [[ $# -gt 0 ]]; do
         --list) printf '%s\n' "${STAGES[@]}"; exit 0 ;;
         --list-devices)
             for d in $(hyos_devices); do
-                ( hyos_load_device "$d" >/dev/null && printf '%-10s %-8s %-12s %s\n' "$d" "$HYOS_DEV_MODEL" "$HYOS_DEV_PLATFORM" "${HYOS_DEV_NAME:-}" )
+                ( hyos_load_device "$d" >/dev/null && printf '%-10s %-8s %-12s %-18s %s\n' "$d" "$HYOS_DEV_MODEL" "$HYOS_DEV_PLATFORM" "$HYOS_DEV_NAME" "$HYOS_DEV_MAINTAINER" )
             done
             exit 0 ;;
         --dry-run) dry_run=true; continue ;;
@@ -290,7 +291,7 @@ stage_images() {
     local commands=("$IMAGES" build)
     [[ -x $IMAGES ]] || fail "Image generator not found: $IMAGES"
     "$IMAGES" check-deps
-    # Kernel slot for the ShitBootloader loader (port/system/Kernel slots for the ShitBootloader):
+    # Kernel slot for the ShitBootloader loader (platforms/exynos990/port/system/Kernel slots for the ShitBootloader):
     # the real kernel boot.img goes into system before system.img is built (scripts/kernel_slot.sh).
     if [[ -e $vb_out/port/$vb_dev-lineage/fs/system/system/etc/hyos990/boot_slot.img ]]; then
         info "--> Kernel slot images (ShitBootloader loader)"

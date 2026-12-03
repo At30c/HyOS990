@@ -1,0 +1,205 @@
+# HyperOS camera app (MiuiCamera) on the Samsung camera HAL
+
+Status (02/12/2026): work in progress. The camera module wrapper is built and was tested live on the
+device; it is **not installed by any port module yet**. Photos still come out wrong (see "Capture
+path"), and the way forward is a decision for the maintainer.
+
+## The problem
+
+MiuiCamera 6.7 (`/product/priv-app/MiuiCamera`) is written for the Xiaomi camera HAL (Qualcomm CamX
+plus the Xiaomi "mivifwk"): about 650 Xiaomi vendor tags (`com.xiaomi.*`, `xiaomi.*`,
+`org.codeaurora.*`) describe the lenses, the features and the per-capture settings. The Samsung
+camera HAL publishes none of them, so before this work the app saw every camera without a role
+(lenses not declared, no working front camera switch) and photos were wrong.
+
+The Samsung HAL (LineageOS 24.0 y2s vendor, `camera.exynos990.so` behind the LineageOS AIDL
+provider) exposes: 0 wide 12 MP (5.4 mm), 1 front 10 MP, 2 ultra wide 12 MP (2.2 mm), 3 and 5 front
+crops, 4 ToF 640x480, 52 tele 64 MP (5.9 mm). There is no logical multi-camera.
+
+## Camera module wrapper (`modules/exynos990/camera`)
+
+The LineageOS Samsung camera provider (hardware/samsung `aidl/camera`) loads the module
+`camera.unihal` first and falls back to `camera.<platform>`. `camera.unihal.default.so` (C, built by
+`scripts/camera_build.sh`, group `camera` of `scripts/dependencies.sh`) takes that slot, opens
+`camera.exynos990.so` and forwards every call, adding:
+
+- the vendor tags declared in `/vendor/etc/hyos_camera.conf`, in new sections after the Samsung
+  ones (`get_vendor_tag_ops`);
+- static values per camera (`set`), or a copy of a standard Android tag under a Xiaomi name (`copy`),
+  added to `get_camera_info` and to `android.request.availableCharacteristicsKeys`.
+
+The file name matters: `hw_get_module("camera.unihal")` looks for `camera.unihal.<variant>.so` and
+`camera.unihal.default.so`. The struct layout is the standard AOSP `camera_module_t`: the y2s
+LineageOS device config only sets `usage_64bit` (device/samsung/universal9830-common).
+
+What the app reads (from the decompiled app, `out/analysis/miuicamera-20261202/`, and its log):
+
+| Need | Tag | Value |
+|---|---|---|
+| Lens roles (`Camera2CompatAdapterRole`, class `x6/d`) | `com.xiaomi.cameraid.role.cameraIds` (int32[]), fallback `role.cameraId` | 0 main, 1 front, 20 tele, 21 ultra wide (also known: 22 macro, 23 ultra tele, 40 aux front, 60 SAT, 61 bokeh, 80 SAT front, 81 bokeh front, 300/101 offline) |
+| Output sizes (`CameraCapabilities.l0`) | `xiaomi.scaler.availableStreamConfigurations` | copy of `android.scaler.availableStreamConfigurations` (hidden key, so the app never reads it) |
+
+Live result: the app maps 0/1/20/21 to cameras 0/1/52/2 (field of view 67.8°/68°/36.6°/104°), the
+front camera and the lens buttons work (user test), and the photo stream is configured at
+4032x3024.
+
+## Capture path: the blocker
+
+Every capture path of the app goes through the Xiaomi post-processing framework:
+
+- MIVI2 (default on nezha, `camera.debug.mivi2` or `persist.vendor.camera.mivi.version=2`): the app
+  saves a small picture (a 1440x1080 preview frame) at once and waits for the full picture from the
+  HAL-side "mivifwk". On the Samsung HAL it never comes: after 40 s `notifyCaptureFailed:
+  miHalBufferReceiveError`, "big picture does still not back to app", and only the small picture
+  stays. This is the "bad post-processing" the user sees.
+- Without MIVI2 (tested with `camera.debug.mivi2=false`): the app uses the algoup (MIVI1) path,
+  which opens a session in `IMiPostProcService` through `libmicampostproc_client.so`; with no
+  service the client dereferences null and the app crashes at start (`ParallelDataZip`, SIGSEGV in
+  `MiPostProcSessionIntf::initialize`). It also wants `/vendor/lib64/libmialgoengine.so`.
+- The device features (MIVI, parallel capture...) are compiled into the app per device family
+  (`com.mi.device.*` classes, XOR-obfuscated names); nezha selects a flagship class.
+
+On nezha the engine and the service live in the ODM (`libmialgoengine.so`, ~30 `libmialgo_*`
+plugins, `vendor.xiaomi.hardware.postprocservice-V1-impl.so`, AIDL `IPostProcService/default`) and
+are fed by the Qualcomm camera HAL (mivifwk-nezha); several algorithms use Qualcomm DSP/NPU.
+
+Options under evaluation (maintainer decision):
+
+1. Port the Xiaomi post-processing (engine, service, the plugins that run on CPU/GPU) from the nezha
+   ODM and connect it to the wrapper: the app keeps its native path; Qualcomm DSP algorithms will
+   not run. Large and uncertain.
+2. Make the app take its plain still path (`MiCamera2ShotStill`, JPEG straight from the Samsung
+   ISP): needs a change to the app (the switch is compiled per device family), so it is an app
+   patch, not a HAL.
+3. Ship another camera app (GCam port for the Exynos 990, LineageOS Aperture) next to or instead of
+   MiuiCamera.
+
+## Testing live without a build
+
+Do not bind-mount over `/vendor/lib64/hw` in the global mount namespace: processes started later
+(cameraserver, apps) resolve the gralloc mapper to the tmpfs and the linker refuses it
+(`gralloc-mapper is missing`, cameraserver SIGABRT); a reboot clears it. KernelSU modules do not
+mount on this kernel (ksud never gets post-fs-data). What works: stop `vendor.camera.provider` and
+run the provider in a private mount namespace that sees the wrapper (`busybox unshare -m
+--propagation private`, tmpfs copies of `/vendor/lib64/hw` and `/vendor/etc` bound inside), then
+start cameraserver; the rest of the system keeps the original vendor and a reboot undoes it.
+
+## Decision and app patch (03/12/2026)
+
+The maintainer chose option 2. Test patch (not in the port yet; built from
+`out/analysis/miuicamera-20261202/patched`, signed with the project key and bind-mounted over the
+APK for the live test):
+
+- `Te/c.e1()` (MIVI2 switch) and `Te/c.d0()` (MIVI2 or algoup) return false;
+- `isParallelSessionEnable()` returns false in `Camera2Module`, `r`, `NightModule`, `ProModule`,
+  `PixelModule` and `SuperMoonModule` (it only returns false by itself when MIVI2 is on, so with
+  `d0()` false alone the algoup session came back and crashed).
+
+Result: the session gets a JPEG output (format 256) from the Samsung HAL, captures go through
+`MiCamera2ShotStill` (`enableParallel=false`, shot type 0) and photos are 4032x3024, ~4 MB, ISP
+processed (checked on a low-light picture).
+
+Open items from the user test:
+
+- Zoom past 2x: with the tele (52) as role 20 the app switches lenses itself (no SAT camera) and the
+  preview breaks. The tele role is commented out in `hyos_camera.conf`: zoom is digital on the main
+  camera and the app caps it at 5x (`HorizontalNonSATTypeZoomSliderDrawAdapter`). The Samsung "30x
+  Space Zoom" is a Samsung app feature (64 MP tele crop plus its own super resolution).
+- Portrait crashes: `RuntimeException: unknown beauty type: 1` in `com.android.camera.fragment.Z`;
+  `TypeElementsBeauty.initAndGetSupportItems FAIL! shineType was 1` and `ComponentUtil: INVALID
+  BEAUTY! Please adapter!` at start. The beauty type is not mapped yet (candidate tag
+  `com.xiaomi.camera.supportedfeatures.beautyVersion`).
+
+## Portrait and tele: the plan (03/12/2026)
+
+User test with the portrait fix (the "no beauty" item, type 1, is skipped in
+`com.android.camera.fragment.Z.initView` instead of throwing): portrait opens (module 171, bokeh
+role 61 requested) but the shutter does nothing, because no camera has role 61.
+
+Tele with role 20: the app never opens camera 52. In NonSAT mode it zooms the main camera digitally
+up to 2x (`featureRulerEndZoom = 2.0`, `LensSwitchZoomBounds = [0.6, 1.0, 2.0]`) and then looks the
+tele up in a Xiaomi focal-length table ("not found target ratio by focal = 23.0", 472 times), so it
+keeps trying to switch. The S20+ tele is a 64 MP sensor with almost no optical gain (5.9 vs 5.4 mm);
+Samsung's 3x is a crop and 30x is its own super resolution.
+
+The user chose to study the MIVI for portrait and to build a logical (SAT) camera for the tele.
+Findings in the nezha ODM:
+
+- Single-camera portrait needs AI segmentation, and every segmentation/matting library uses the
+  Qualcomm NPU/DSP (`libanc_single_bokeh`, `libLMSceneSeg*`, `libmialgo_aio_seg`, `libqsegnet`,
+  `libmiportrait_beauty_release`: `libQnnHtp`/`libSNPE`/`libcdsprpc`/`libOpenCL`). Not portable.
+- Dual-camera (stereo) depth and bokeh libraries show no Qualcomm dependency:
+  `libmiphone_capture_depth.so`, `libmiphone_capture_bokeh.so`, `libarcsoft_dualcam_bokeh_image.so`.
+  They need synchronized frames from two cameras plus dual calibration data, and a host in place of
+  the MIVI.
+
+Both needs meet in one piece: a logical camera published by the wrapper (main + ultra wide + tele,
+lens switch inside, later the frame pairs for stereo bokeh). Next steps:
+
+1. Check which Samsung cameras open at the same time (camera 0 declares conflicts with 2 and 5;
+   main + tele 52 unknown). If they cannot, the SAT camera must close one lens and open the other on
+   each switch (a 300-500 ms hitch).
+2. Design the virtual device in `camera_wrapper.c` (its own `camera3_device_t` ops forwarding to the
+   active physical device, `android.logicalMultiCamera.physicalIds`, zoom ratio range 0.6-10, Xiaomi
+   SAT role 60).
+3. Only then the stereo portrait host.
+
+### Concurrent cameras (03/12/2026, step 1 done)
+
+`modules/exynos990/camera/tests/concurrency_test.c` loads `camera.exynos990.so` on its own, opens
+two devices, configures one 1920x1080 YUV stream on each and streams preview requests on both,
+counting frames (AHardwareBuffer buffers). It must run with the provider identity and linker
+section, which took three tries:
+
+- from `/data/local/tmp` the linker section is "unrestricted" and the HAL cannot load its lazy
+  libraries (`libGLES_mali.so`, plugins): configure fails;
+- the binary is bind-mounted over the provider path inside a private mount namespace (so the vendor
+  linker section applies), runs as root, then drops to cameraserver (uid 1047, groups audio camera
+  input drmrpc usb) and only then writes `u:r:hal_camera_default:s0` to
+  `/proc/thread-self/attr/current` (the HAL domain cannot setuid, and root without dac_override gets
+  EACCES on `/dev/video*`);
+- once in the HAL domain it cannot write to the adb socket: pipe its output (`| cat`).
+- Closing a device that never streamed crashes the Samsung HAL in `ExynosCamera::flush()`; the test
+  exits without closing.
+
+Result (low light, 3 a.m.): every pair opens, configures and streams at the same time with no
+errors: 0+52 and 0+2 and 0+1, both cameras at the same rate (0+52: 99 frames each in 8 s). The
+cameraserver resource cost (51 per camera, budget 100) is what keeps apps to one camera; a logical
+camera inside the wrapper opens the physical devices directly and is not bound by it.
+
+So the SAT camera can keep the next lens streaming in the background and switch without the
+close/open hitch.
+
+## Logical camera attempt and pause (03/12/2026)
+
+`modules/exynos990/camera/logical_camera.{c,h}` publishes a logical camera (config
+`logical 6 0 2 52`, role 60; the provider enumerates 0..n-1, so the wrapper reports 7 cameras).
+Live: the app adopted it as SAT (`role 60 <-> 6 = [0, 2, 52]`), zoom switched lenses at ~2.03x, but:
+
+- waiting for the previous lens to drain stalls (the Samsung HAL holds its last frames until new
+  requests come), so a switch flushes it first (~6 dropped frames);
+- two configured lenses with full-size JPEG streams exhaust the camera ION memory (tele FLITE
+  buffer allocation failures), so the old lens is closed on a switch; each switch then freezes the
+  preview for about 1 s (open ~0.3 s, configure ~0.13 s, first frame ~0.5 s);
+- the app zooms out to 0.6x with a crop region wider than the array, not with zoomRatio (fixed in
+  `logical_zoom`, not tested before the pause).
+
+Key finding for a resumption: the Samsung HAL has hidden logical cameras of its own that the
+provider never enumerates (probe of `get_camera_info` 0..127 from the provider identity):
+
+| id | cost | physical | focal |
+|---|---|---|---|
+| 20 | 100 | 0, 52, 2 | 5.40 |
+| 21 | 100 | 52, 0 | 5.90 |
+| 23 | 100 | 0, 2 | 5.40 |
+| 50 | 51 | — | 5.90 |
+| 80 | 51 | — | 2.58 |
+
+Camera 20 (main + tele + ultra wide) is very likely the Samsung app's seamless zoom device; the
+wrapper could publish it (instead of its own logical camera) with role 60 and let the Samsung HAL
+switch lenses internally.
+
+The maintainer paused the camera adaptation here (03/12/2026). Nothing is in the port: the wrapper,
+the logical camera, the app patch (`out/analysis/miuicamera-20261202/patched`) and the tests stay in
+the tree and `out/` for a later resumption. The device was put back on the original provider; the
+patched APK bind mount disappears on the next reboot.

@@ -1,0 +1,9 @@
+# The HyperOS product/etc/build.prop sets ro.sf.lcd_density=480 for the nezha's
+# 1200 px screen (about 400 dp). It wins over the Samsung vendor's 450 and, on the
+# S20+ 1440 px panel, gave a 480 dp width, with a tiny interface. The miuix
+# autodensity scales Xiaomi apps to ~392 dp by multiplying over
+# ro.sf.lcd_density: with 480 they went to 588 dpi and the rest stayed at 480. With 588,
+# system and Xiaomi apps match (scale 1.0), close to Samsung's 384 dp.
+# The value comes from PANEL_DENSITY in devices/<device>/device.conf.
+ro.sf.lcd_density=${HYOS_DEV_PANEL_DENSITY}
+persist.miui.density_v2=${HYOS_DEV_PANEL_DENSITY}

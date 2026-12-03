@@ -1,3 +1,6 @@
+    while IFS= read -r ldir; do
+        [[ -z $ldir || ! -d $ldir/port ]] || LAYERS+=("device ${ldir##*/}:$ldir/port")
+    done <<< "$HYOS_DEVICE_LAYERS"
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: port stage. Assembles the port partitions from the extractions (HyperOS and the
@@ -42,21 +45,26 @@ Options:
   --force              Delete the work_dir and start over from the base (full copy)
 
 Module: <layer>/<partition>/<module name>/ (names with spaces are accepted). Layers: port/ (base,
-every device), platforms/<platform>/port/ and devices/<device>/port/; a later layer replaces a
-module with the same partition/name.
+every device), platforms/<platform>/port/, the device of INHERITS= and devices/<device>/port/; a
+later layer replaces a module with the same partition/name. Module scripts reach the repository
+with HYOS_ROOT_DIR (any layer depth).
   module.conf   PRIORITY=<integer> (lowest first; without PRIORITY, runs last), AFTER=<ref>, BEFORE=<ref> (one
                 reference per line, repeatable), DESCRIPTION=, ENABLED=true|false,
                 DEVICES=<devices>, PLATFORMS=<platforms> (empty = all). <ref> is
                 "partition/name" or just "name" (same partition).
                 VENDOR_BASES=lineage: only with these vendor bases (the source of "vendor"
                 in the base file; only lineage since 29/11/2026).
+                REQUIRES=<KEY>=<value>[|<value>...] ...: only for devices whose device.conf has
+                that value (all listed keys must match; an unset key matches nothing), for
+                hardware a platform module needs (NFC_CHIP=slsi, HAPTICS=cs40l25, AB=virtual).
                 SIGN=true|false: sign with the project key every APK and JAR that the module
                 adds or changes in any partition (scripts/sign_apk.sh; default true).
   files/        Tree copied over the partition root.
   remove.txt    One path per line, relative to the partition root, to delete.
   props.txt     "key=value" to set or "-key" to remove, applied to the partition's
                 main build.prop; "@path/other.prop" changes the target file for the
-                following lines.
+                following lines. ${HYOS_DEV_<KEY>} and ${HYOS_PLAT_<KEY>} expand to the
+                device.conf/platform.conf value (an unset key fails).
   fs_config.txt and file_contexts.txt  Lines that replace or add entries.
   compile.sh    apps stage: builds APK/JAR in HYOS_BUILD_DIR (cleaned when the module
                 changes) and leaves the results in HYOS_OUTPUT_DIR/<partition>/<path>,
@@ -120,13 +128,25 @@ prio_label() { if (( $1 == NO_PRIO )); then printf 'no priority'; else printf '%
 M_PART=() M_NAME=() M_DIR=() M_PRIO=() M_DESC=() M_AFTER=() M_BEFORE=() M_SIGN=()
 declare -A KEY2ID=() DISABLED=() KEYDIR=() KEYLAYER=()
 # Layers (docs/porting.md): base (port/), platform (platforms/<platform>/port/) and device
-# (devices/<device>/port/), all ordered together by priority. A module of a later layer replaces
-# the one with the same partition/name of an earlier layer. --modules uses only that root.
+# (devices/<device>/port/, after the inherited device of INHERITS=), all ordered together by
+# priority. A module of a later layer replaces the one with the same partition/name of an earlier
+# layer. --modules uses only that root.
 LAYERS=("base:$modules")
 if ! $modules_given; then
     [[ ! -d $HYOS_PLATFORM_DIR/port ]] || LAYERS+=("platform:$HYOS_PLATFORM_DIR/port")
-    [[ ! -d $HYOS_DEVICE_DIR/port ]] || LAYERS+=("device:$HYOS_DEVICE_DIR/port")
+    while IFS= read -r ldir; do
+        [[ -z $ldir || ! -d $ldir/port ]] || LAYERS+=("device ${ldir##*/}:$ldir/port")
+    done <<< "$HYOS_DEVICE_LAYERS"
 fi
+# requires_match "KEY=a|b KEY2=c": every key of device.conf (HYOS_DEV_<KEY>) has one of the values.
+requires_match() {
+    local pair var
+    for pair in $1; do
+        var="HYOS_DEV_${pair%%=*}"
+        [[ -n ${!var:-} && "|${pair#*=}|" == *"|${!var}|"* ]] || return 1
+    done
+    return 0
+}
 for layer in "${LAYERS[@]}"; do
     lroot=${layer#*:}
     while IFS= read -r -d '' dir; do
@@ -142,7 +162,7 @@ while IFS= read -r -d '' rel; do
     dir=${KEYDIR[$rel]}
     part=${rel%%/*} name=${rel#*/}
     conf="$dir/module.conf"
-    prio=$NO_PRIO desc='' enabled=true devices='' platforms='' vendor_bases='' after='' before='' sign=true
+    prio=$NO_PRIO desc='' enabled=true devices='' platforms='' vendor_bases='' requires='' after='' before='' sign=true
     if [[ -f $conf ]]; then
         lineno=0
         while IFS= read -r line || [[ -n $line ]]; do
@@ -162,6 +182,8 @@ while IFS= read -r -d '' rel; do
                 DEVICES) devices=$value ;;
                 PLATFORMS) platforms=$value ;;
                 VENDOR_BASES) vendor_bases=$value ;;
+                REQUIRES) [[ $value =~ ^[A-Z][A-Z0-9_]*=[^[:space:]]+( [A-Z][A-Z0-9_]*=[^[:space:]]+)*$ ]] ||
+                    fail "$conf:$lineno: REQUIRES must be KEY=value pairs separated by spaces"; requires=$value ;;
                 SIGN) [[ $value == true || $value == false ]] || fail "$conf:$lineno: SIGN must be true or false"; sign=$value ;;
                 *) fail "$conf:$lineno: unknown key: $key" ;;
             esac
@@ -170,7 +192,8 @@ while IFS= read -r -d '' rel; do
     key="$part/$name"
     if [[ $enabled == false ]] || { [[ -n $devices ]] && [[ " $devices " != *" $device "* ]]; } ||
        { [[ -n $platforms ]] && [[ " $platforms " != *" $HYOS_DEV_PLATFORM "* ]]; } ||
-       { [[ -n $vendor_bases ]] && [[ " $vendor_bases " != *" $vendor_base "* ]]; }; then
+       { [[ -n $vendor_bases ]] && [[ " $vendor_bases " != *" $vendor_base "* ]]; } ||
+       ! requires_match "$requires"; then
         DISABLED[$key]=1
         continue
     fi
@@ -291,6 +314,11 @@ while IFS= read -r line || [[ -n $line ]]; do
     esac
 done < "$base_conf"
 (( ${#BASE[@]} )) || fail "$base_conf does not define any partition."
+# The device declares the partitions the port may change (device.conf PARTITIONS).
+for part in "${!BASE[@]}"; do
+    [[ " $HYOS_DEV_PARTITIONS " == *" $part "* ]] ||
+        fail "$base_conf: partition $part is not in PARTITIONS of devices/$device/device.conf."
+done
 for i in "${ORDER[@]}"; do
     [[ -n ${BASE[${M_PART[i]}]+x} ]] || fail "Module \"${M_PART[i]}/${M_NAME[i]}\": partition without a source in $base_conf."
 done
@@ -426,6 +454,25 @@ mod_id() { printf '%s' "$1" | sha256sum | cut -c1-16; }
 # link target (without reading the contents). A content change with the same size and
 # the same date is not detected; "touch" on the file forces a redo.
 dir_hash() { (cd -- "$1" && find . -printf '%P\t%y\t%m\t%s\t%T@\t%l\n' | LC_ALL=C sort | sha256sum | cut -c1-64); }
+# device.conf/platform.conf keys a module uses (HYOS_DEV_<KEY>/HYOS_PLAT_<KEY> in its text files)
+# with their values: part of its hash, so changing a value in device.conf redoes only those modules.
+conf_keys_hash() {
+    local k
+    { grep -rhoIE 'HYOS_(DEV|PLAT)_[A-Z0-9_]+' -- "$1" 2>/dev/null || true; } | LC_ALL=C sort -u | \
+        while IFS= read -r k; do printf '%s=%s\n' "$k" "${!k-<unset>}"; done
+}
+# expand_conf_keys TEXT FILE: replaces ${HYOS_DEV_<KEY>} and ${HYOS_PLAT_<KEY>} (props.txt) with
+# the values of device.conf/platform.conf; an unset key fails, naming the file.
+expand_conf_keys() {
+    local text=$1 out='' k
+    while [[ $text =~ ^(.*)\$\{(HYOS_(DEV|PLAT)_[A-Z0-9_]+)\}(.*)$ ]]; do
+        k=${BASH_REMATCH[2]}
+        [[ -n ${!k+x} ]] || fail "$2: \${$k} is not set (add ${k#HYOS_*_} to device.conf or platform.conf)."
+        out="${!k}${BASH_REMATCH[4]}$out" text=${BASH_REMATCH[1]}
+    done
+    [[ $text != *'${HYOS_'* ]] || fail "$2: invalid key reference in: $1"
+    printf '%s' "$text$out"
+}
 base_id() { # base_id PARTITION: changes when the source extraction is redone
     local src=${SRC_DIR[${BASE[$1]}]} f
     {
@@ -444,6 +491,8 @@ for i in "${ORDER[@]}"; do
     NEWID+=("$(mod_id "${M_PART[i]}/${M_NAME[i]}")")
     if [[ ${M_SIGN[i]} == true ]]; then NEWHASH+=("$(printf '%s sign %s' "$(dir_hash "${M_DIR[i]}")" "$SIGN_ID" | sha256sum | cut -c1-64)")
     else NEWHASH+=("$(dir_hash "${M_DIR[i]}")"); fi
+    keys=$(conf_keys_hash "${M_DIR[i]}")
+    [[ -z $keys ]] || NEWHASH[-1]=$(printf '%s\n%s\n' "${NEWHASH[-1]}" "$keys" | sha256sum | cut -c1-64)
     if [[ ${M_PART[i]}/${M_NAME[i]} == 'vendor/LineageOS' ]]; then
         # bootctl/ part: a new boot control HAL publication or recipe invalidates the install.
         bootctl_hash=$({
@@ -452,6 +501,11 @@ for i in "${ORDER[@]}"; do
             if [[ -f ${HYOS_BOOTCTL_OUTPUT_DIR:-$HYOS_OUT_DIR/bootctl/$device}/current/SHA256SUMS ]]; then
                 cat "${HYOS_BOOTCTL_OUTPUT_DIR:-$HYOS_OUT_DIR/bootctl/$device}/current/SHA256SUMS"
             fi
+            # fingerprint/ and vibrator/ parts (02/12/2026): the HyOS990 HAL sources and recipes.
+            sha256sum "$ROOT/scripts/fingerprint_hal_build.sh" "$ROOT/configs/fingerprint-hal/CMakeLists.txt" \
+                "$ROOT/scripts/vibrator_build.sh" "$ROOT/configs/vibrator/CMakeLists.txt"
+            dir_hash "$ROOT/modules/exynos990/fingerprint"
+            dir_hash "$ROOT/modules/exynos990/vibrator"
         } | sha256sum)
         NEWHASH[-1]=$(printf '%s\n%s\n' "${NEWHASH[-1]}" "$bootctl_hash" | sha256sum | cut -c1-64)
     fi
@@ -657,6 +711,7 @@ apply_module() { # apply_module INDEX POSITION: applies the patch parts of a mod
             [[ -z $line || $line == \#* ]] && continue
             if [[ $line == @* ]]; then target=${line#@}; target=${target#/}; continue; fi
             [[ $line == -* || $line == *=* ]] || fail "$dir/props.txt: invalid line: $line"
+            line=$(expand_conf_keys "$line" "$dir/props.txt")
             if [[ ! -e $pdir/$target ]]; then
                 # New props file: creates the directories and registers everything in fs_config.
                 newdir=$(dirname -- "$target") missing=()

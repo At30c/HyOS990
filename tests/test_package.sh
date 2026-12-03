@@ -95,14 +95,6 @@ for target in y2s y2slte; do
 done
 grep -q -- '--fatal-reboot-target bootloader' "$HYOS_OUT_DIR/boot-args.log"
 echo 'OK: 5G and LTE packages use the factory vbmeta of configs/avb and the target DTBO; module passes the fatal target'
-# Also accepts the double set of overlays in the LTE kernel directory.
-printf overlay-5G > "$HYOS_OUT_DIR/kernel/out/y2slte/dtbo.img"
-printf overlay-LTE > "$HYOS_OUT_DIR/kernel/out/y2slte/dtbo_lte.img"
-bash "$work/scripts/package.sh" build --device y2slte --format odin-direct --fast > "$work/dual.log" 2>&1
-packages=("$HYOS_OUT_DIR/package/y2slte/"*.tar.md5)
-tar -xOf "${packages[0]}" dtbo.img.lz4 | lz4 -dc > "$work/overlay-dual"
-[[ $(sha256sum < "$HYOS_OUT_DIR/kernel/out/y2slte/dtbo_lte.img") == $(sha256sum < "$work/overlay-dual") ]]
-echo 'OK: LTE package picks dtbo_lte.img when both overlays exist'
 # AP integration with the simulated userdata/cache generator; the real
 # filesystems are checked by test_recovery_images.sh.
 cat > "$work/scripts/recovery_images.sh" <<'MOCK'
@@ -125,7 +117,7 @@ for target in y2s y2slte; do
     if grep -qx super.img.lz4 "$work/members"; then exit 1; fi
     tar -xOf "${packages[0]}" userdata.img.lz4 | lz4 -dc > "$work/embedded-zip"
     unzip -p "$work/embedded-zip" META-INF/com/google/android/updater-script > "$work/edify"
-    grep -q "HyOS990 for the S20+ ($([[ $target == y2s ]] && printf G986B || printf G985F))" "$work/edify"
+    grep -q "HyOS990 for the $([[ $target == y2s ]] && printf 'Galaxy S20+ 5G (G986B)' || printf 'Galaxy S20+ LTE (G985F)')" "$work/edify"
     grep -q 'assert(package_extract_file("boot.img"' "$work/edify"
     [[ $(sha256sum < "$work/embedded-zip") == $(sha256sum < "$HYOS_OUT_DIR/package/$target/HyOS990_${target}_$(date +%Y%m%d).zip") ]]
 done
@@ -143,13 +135,14 @@ if bash "$work/scripts/package.sh" build --device y2slte --format odin --fast > 
 fi
 grep -q 'Incomplete kernel build' "$work/incomplete.log"
 echo 'OK: packaging refuses a kernel with an incomplete build'
-# The LTE kernel ZIP depends neither on partition images nor on the 5G overlay.
-rm -- "$HYOS_OUT_DIR/kernel/out/y2slte/.hyos-kernel-incomplete" "$HYOS_OUT_DIR/kernel/out/y2slte/dtbo_lte.img"
+# The LTE kernel ZIP does not depend on the partition images.
+rm -- "$HYOS_OUT_DIR/kernel/out/y2slte/.hyos-kernel-incomplete"
 bash "$work/scripts/package.sh" build --device y2slte --format kernel --images "$work/no-images" --output "$work/kernel-standalone" > "$work/kernel-standalone.log" 2>&1 || { cat "$work/kernel-standalone.log"; exit 1; }
 zipfile="$work/kernel-standalone/HyOS990_kernel_y2slte_$(date +%Y%m%d).zip"
 unzip -t "$zipfile" > /dev/null
 unzip -p "$zipfile" META-INF/com/google/android/updater-script > "$work/kernel-edify"
-grep -q 'G985F' "$work/kernel-edify"
+grep -q 'is_substring("G985F"' "$work/kernel-edify"
+grep -q 'HyOS990 kernel for the Galaxy S20+ LTE (G985F)' "$work/kernel-edify"
 grep -q 'assert(package_extract_file("boot.img"' "$work/kernel-edify"
 [[ $(unzip -Z1 "$zipfile" | grep -c '\.img$') == 2 ]]
 echo 'OK: standalone LTE ZIP, restricted to the model and without system images'

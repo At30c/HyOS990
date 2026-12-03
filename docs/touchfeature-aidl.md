@@ -97,7 +97,7 @@ sec_ts_fn.c`), written to `/sys/class/sec/tsp/cmd` and checked in `cmd_result`, 
 - Source: `modules/exynos990/touchfeature/touchfeature_service.cpp` (own code, GPL-3.0-or-later),
   raw `libbinder_ndk` service (no generated AIDL code: the client builds the parcels by hand),
   registered as `vendor.xiaomi.hw.touchfeature.ITouchFeature/default` with VINTF stability.
-- Module `port/vendor/Xiaomi touch feature` (890, LineageOS vendor base only): builds the service
+- Module `platforms/exynos990/port/vendor/Xiaomi touch feature` (890, LineageOS vendor base only): builds the service
   with the catalog NDK against the LLNDK `libbinder_ndk`/`liblog` of the port system (symbols
   checked), init service `vendor.hyos-touchfeature` (user `system`, groups `system input`), VINTF
   fragment as in the donor, SELinux domain `hyos_touchfeature` (servicemanager add, find/binder for

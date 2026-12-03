@@ -12,7 +12,7 @@ vendor=$HYOS_PARTITION_DIR
 # fstab: slotselect on every logical partition. The AVB flags go away: with a slot suffix the
 # first stage looks for vbmeta_a, which does not exist on the S20+; the Samsung vbmeta already
 # goes with verification disabled (flags=3).
-fstab="$vendor/etc/fstab.exynos990"
+fstab="$vendor/etc/${HYOS_PLAT_VENDOR_FSTAB:?VENDOR_FSTAB missing from platform.conf}"
 [[ -f $fstab ]] || { echo "Error: fstab missing: $fstab" >&2; exit 1; }
 awk 'BEGIN { OFS = "\t" }
     /^[[:space:]]*(#|$)/ || NF < 5 { print; next }

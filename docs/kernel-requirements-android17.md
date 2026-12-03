@@ -209,6 +209,6 @@ the configuration fragment in `configs/kernel/hyos990.config`.
    exist in the factory kernel.
 5. In the port, outside the kernel: disable the `netbpfload` version locks and
    extend the 4.19 variants of `ingress/stats` and `egress/stats` in `netd.o`.
-   **Done on 15/11/2026** in the module `port/system/BPF on kernel 4.19` (also the lock in
+   **Done on 15/11/2026** in the module `platforms/exynos990/port/system/BPF on kernel 4.19` (also the lock in
    `libnetd_updatable.so` and the ringbuf consumers of `service-connectivity.jar`);
    see `docs/bpf-kernel-419.md`. Not tested on the device.

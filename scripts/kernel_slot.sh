@@ -10,8 +10,10 @@
 #   <output>/kernel-slot/boot_slot.img  real kernel boot.img (port fstab, HyperOS first stage) wrapped by
 #                                       the SBL, trimmed to its sections (no AVB padding)
 #   <output>/kernel-slot/loader.img     loader kernel with the same ramdisk, for the boot partition
-# and, with --install, puts boot_slot.img over the placeholder of port/system/Kernel slots for the
-# ShitBootloader (system/etc/hyos990/boot_slot.img), before the images stage builds system.img.
+#                                       (also carried in system/etc/hyos990/loader.img: the vendor rescue
+#                                       module installs it in boot after a confirmed boot, 0.2.5)
+# and, with --install, puts boot_slot.img and loader.img over the placeholders of port/system/Kernel slots for the
+# ShitBootloader (system/etc/hyos990/boot_slot.img, loader.img), before the images stage builds system.img.
 #
 # Usage: bash scripts/kernel_slot.sh DEVICE --port DIR --kernel DIR --boot-base IMG --output DIR [--install]
 set -Eeuo pipefail
@@ -32,7 +34,9 @@ while (( $# )); do
 done
 [[ -n $device && -d $port && -d $kernel && -f $boot_base && -n $output ]] || fail 'missing device, --port, --kernel, --boot-base or --output.'
 placeholder="$port/fs/system/system/etc/hyos990/boot_slot.img"
+loader_placeholder="$port/fs/system/system/etc/hyos990/loader.img"
 [[ -e $placeholder ]] || fail "the port has no kernel slot placeholder ($placeholder); module disabled?"
+[[ -e $loader_placeholder ]] || fail "the port has no loader placeholder ($loader_placeholder); module out of date?"
 sbl=${HYOS_SBL_DIR:-"$root/../ShitBootloader"}
 [[ -f $sbl/scripts/build.sh && -f $sbl/src/slots.c ]] || fail "ShitBootloader not found in $sbl (HYOS_SBL_DIR)."
 grep -q 'loader-kernel' "$sbl/scripts/build.sh" || fail "the ShitBootloader in $sbl has no loader mode."
@@ -82,5 +86,6 @@ printf -- '- kernel slot image: %s (%s bytes)\n- loader boot.img:   %s\n' "$dest
 
 if $install; then
     cp -f -- "$dest/boot_slot.img" "$placeholder"
-    printf -- '- installed in the port: %s\n' "${placeholder#"$port/"}" >&2
+    cp -f -- "$dest/loader.img" "$loader_placeholder"
+    printf -- "- installed in the port: %s, %s\n" "${placeholder#"$port/"}" "${loader_placeholder#"$port/"}" >&2
 fi

@@ -70,7 +70,7 @@ AOSP route has the same 487 steps (fix for visible steps and flicker in ramps).
 
 ## Port integration
 
-- `lights/` part of `port/vendor/LineageOS` (priority 80, after `system_ext/VNDK v30`, both targets; audio and Bluetooth run first in the same module):
+- `lights/` part of `platforms/exynos990/port/vendor/LineageOS` (priority 80, after `system_ext/VNDK v30`, both targets; audio and Bluetooth run first in the same module):
   builds when `BUILD-INPUTS.sha256` is missing or stale, checks `SHA256SUMS`, refuses another
   `ILights` declaration or another `vendor.light-default` service, installs the binary (0755,
   `hal_light_default_exec`), its RC and the V2 VINTF fragment, and copies origin/notices to

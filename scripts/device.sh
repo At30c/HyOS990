@@ -7,17 +7,27 @@
 # executed, like module.conf) into HYOS_DEV_<KEY> and HYOS_PLAT_<KEY>. Port modules come in three
 # layers, applied together by priority: base (port/, every device), platform
 # (platforms/<platform>/port/) and device (devices/<device>/port/); a module of a later layer
-# replaces the one with the same partition/name of an earlier layer. See docs/porting.md.
+# replaces the one with the same partition/name of an earlier layer. A device can inherit another
+# one of the same platform (INHERITS=<device> in device.conf, for example y2slte from y2s): its keys
+# are the defaults of the device's own, and its port/ layer comes before the device's own. Modules
+# read hardware values (panel, fingerprint, partitions) from these keys: HYOS_DEV_<KEY> in apply.sh and
+# compile.sh, ${HYOS_DEV_<KEY>} in props.txt; REQUIRES=<KEY>=<value> in module.conf turns a module on
+# only for the devices that have that hardware. See docs/porting.md.
 #
 # Functions:
 #   hyos_devices             prints the device names, one per line
 #   hyos_device_valid NAME   status 0 when devices/NAME/device.conf exists
-#   hyos_load_device NAME    loads both files (fails on a missing or invalid one)
+#   hyos_load_device NAME    loads both files (fails on a missing or invalid one) and sets
+#                            HYOS_DEVICE_DIR, HYOS_PLATFORM_DIR and HYOS_DEVICE_LAYERS (the device
+#                            directories, inherited first, separated by newlines)
+#   hyos_module_dir REL      directory of module REL (partition/name) for the loaded device: the
+#                            last layer that has it (device, inherited device, platform, base)
 #   hyos_catalog KEY         value of <catalog>_<KEY> from scripts/dependencies.sh, for
 #                            KERNEL_* (platform KERNEL_CATALOG) or VENDOR_* (device VENDOR_CATALOG)
 [[ -n ${HYOS_DEVICE_LIB:-} ]] && return 0
 HYOS_DEVICE_LIB=1
-HYOS_ROOT_DIR=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
+# Exported: module apply.sh/compile.sh find the repository with it, at any layer depth.
+export HYOS_ROOT_DIR=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 
 hyos_devices() {
     local f
@@ -53,17 +63,61 @@ _hyos_read_conf() {
 }
 
 hyos_load_device() {
-    local d=$1
+    local d=$1 conf parent pplat layers v
     hyos_device_valid "$d" || { echo "Error: unknown device '$d' (available: $(hyos_devices | tr '\n' ' '))." >&2; return 1; }
-    _hyos_read_conf "$HYOS_ROOT_DIR/devices/$d/device.conf" HYOS_DEV DEVICE MODEL PLATFORM VENDOR_CATALOG \
-        VENDOR_CODENAME KERNEL_DEVICE_FRAGMENT KERNEL_DTBO_TABLE DTBO_NAME || return 1
+    # Start clean: keys of a device loaded before in the same shell must not leak into this one.
+    for v in "${!HYOS_DEV_@}" "${!HYOS_PLAT_@}"; do unset "$v"; done
+    conf="$HYOS_ROOT_DIR/devices/$d/device.conf" layers="$HYOS_ROOT_DIR/devices/$d"
+    # INHERITS (one level, a device of the same platform): its keys are loaded first as defaults,
+    # the device's own keys override them, and its port/ layer applies before the device's own.
+    parent=$(sed -n 's/^[[:space:]]*INHERITS=[[:space:]]*//p' "$conf" | tail -1); parent=${parent%"${parent##*[![:space:]]}"}
+    if [[ -n $parent ]]; then
+        [[ $parent != "$d" ]] && hyos_device_valid "$parent" || { echo "Error: devices/$d/device.conf: INHERITS=$parent is not another device." >&2; return 1; }
+        ! grep -q '^[[:space:]]*INHERITS=[[:space:]]*[^[:space:]]' "$HYOS_ROOT_DIR/devices/$parent/device.conf" || { echo "Error: devices/$parent inherits too; only one INHERITS level is supported." >&2; return 1; }
+        _hyos_read_conf "$HYOS_ROOT_DIR/devices/$parent/device.conf" HYOS_DEV || return 1
+        pplat=$HYOS_DEV_PLATFORM
+        layers="$HYOS_ROOT_DIR/devices/$parent"$'\n'"$layers"
+    fi
+    _hyos_read_conf "$conf" HYOS_DEV DEVICE NAME MODEL PLATFORM VENDOR_CATALOG \
+        VENDOR_CODENAME KERNEL_DEVICE_FRAGMENT KERNEL_DTBO_TABLE MAINTAINER PARTITION_SCHEME AB PARTITIONS \
+        SUPER_SIZE SUPER_GROUP SUPER_GROUP_SIZE AVB_DIR AVB_VBMETA || return 1
     [[ $HYOS_DEV_DEVICE == "$d" ]] || { echo "Error: devices/$d/device.conf says DEVICE=$HYOS_DEV_DEVICE." >&2; return 1; }
     [[ $HYOS_DEV_PLATFORM =~ ^[a-z0-9_]+$ ]] || { echo "Error: invalid PLATFORM in devices/$d/device.conf." >&2; return 1; }
+    [[ -z $parent || $pplat == "$HYOS_DEV_PLATFORM" ]] || { echo "Error: devices/$d/device.conf: INHERITS=$parent belongs to platform '$pplat', not $HYOS_DEV_PLATFORM." >&2; return 1; }
     _hyos_read_conf "$HYOS_ROOT_DIR/platforms/$HYOS_DEV_PLATFORM/platform.conf" HYOS_PLAT PLATFORM KERNEL_CATALOG \
         KERNEL_TREE KERNEL_DEFCONFIG KERNEL_PATCHES KERNEL_DTB_TABLE KERNEL_DTB_DIR KERNEL_DTBO_DIR \
-        SUPER_SIZE SUPER_GROUP SUPER_GROUP_SIZE AVB_DIR AVB_VBMETA || return 1
+        VENDOR_FSTAB || return 1
     [[ $HYOS_PLAT_PLATFORM == "$HYOS_DEV_PLATFORM" ]] || { echo "Error: platform.conf of $HYOS_DEV_PLATFORM says PLATFORM=$HYOS_PLAT_PLATFORM." >&2; return 1; }
-    export HYOS_DEVICE_DIR="$HYOS_ROOT_DIR/devices/$d" HYOS_PLATFORM_DIR="$HYOS_ROOT_DIR/platforms/$HYOS_DEV_PLATFORM"
+    [[ $HYOS_PLAT_VENDOR_FSTAB =~ ^fstab\.[A-Za-z0-9_.-]+$ ]] || { echo "Error: platform.conf of $HYOS_DEV_PLATFORM: VENDOR_FSTAB=$HYOS_PLAT_VENDOR_FSTAB is not a fstab.<name> file name." >&2; return 1; }
+    # Partition layout: the builder only builds dynamic partitions with virtual A/B today; legacy
+    # (system and vendor only) and single-slot devices are base changes (AGENTS.md, owner only).
+    case $HYOS_DEV_PARTITION_SCHEME in
+        dynamic) ;;
+        legacy) echo "Error: devices/$d/device.conf: PARTITION_SCHEME=legacy (fixed system and vendor partitions) is not supported by the builder yet; ask the repository owner (AGENTS.md)." >&2; return 1 ;;
+        *) echo "Error: devices/$d/device.conf: PARTITION_SCHEME must be dynamic or legacy." >&2; return 1 ;;
+    esac
+    case $HYOS_DEV_AB in
+        virtual) ;;
+        none) echo "Error: devices/$d/device.conf: AB=none (single slot) is not supported by the builder yet; ask the repository owner (AGENTS.md)." >&2; return 1 ;;
+        *) echo "Error: devices/$d/device.conf: AB must be virtual or none." >&2; return 1 ;;
+    esac
+    [[ $HYOS_DEV_PARTITIONS =~ ^[a-z0-9_]+( [a-z0-9_]+)*$ ]] || { echo "Error: devices/$d/device.conf: PARTITIONS must be partition names separated by single spaces." >&2; return 1; }
+    [[ $HYOS_DEV_SUPER_SIZE =~ ^[0-9]+$ && $HYOS_DEV_SUPER_GROUP_SIZE =~ ^[0-9]+$ ]] && (( HYOS_DEV_SUPER_GROUP_SIZE <= HYOS_DEV_SUPER_SIZE )) || { echo "Error: devices/$d/device.conf: SUPER_SIZE and SUPER_GROUP_SIZE must be byte counts, the group not above super." >&2; return 1; }
+    [[ -z ${HYOS_DEV_KERNEL_DEVICE_PATCHES:-} || -d $HYOS_ROOT_DIR/$HYOS_DEV_KERNEL_DEVICE_PATCHES ]] || { echo "Error: devices/$d/device.conf: KERNEL_DEVICE_PATCHES=$HYOS_DEV_KERNEL_DEVICE_PATCHES is not a directory." >&2; return 1; }
+    export HYOS_DEVICE_DIR="$HYOS_ROOT_DIR/devices/$d" HYOS_PLATFORM_DIR="$HYOS_ROOT_DIR/platforms/$HYOS_DEV_PLATFORM" \
+        HYOS_DEVICE_LAYERS=$layers
+}
+
+hyos_module_dir() {
+    local rel=$1 dir found=''
+    [[ $rel == */* && -n ${HYOS_PLATFORM_DIR:-} ]] || { echo "Error: hyos_module_dir: pass partition/name after hyos_load_device." >&2; return 1; }
+    [[ ! -d $HYOS_ROOT_DIR/port/$rel ]] || found=$HYOS_ROOT_DIR/port/$rel
+    [[ ! -d $HYOS_PLATFORM_DIR/port/$rel ]] || found=$HYOS_PLATFORM_DIR/port/$rel
+    while IFS= read -r dir; do
+        [[ -z $dir || ! -d $dir/port/$rel ]] || found=$dir/port/$rel
+    done <<< "$HYOS_DEVICE_LAYERS"
+    [[ -n $found ]] || { echo "Error: module $rel not found in any layer of $HYOS_DEV_DEVICE." >&2; return 1; }
+    printf '%s' "$found"
 }
 
 hyos_catalog() {

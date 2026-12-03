@@ -23,7 +23,7 @@
 #     any app signed with it would gain platform privileges.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
-ROOT=$(cd -- "$HYOS_MODULE_DIR/../../.." && pwd)
+ROOT=${HYOS_ROOT_DIR:?}
 source "$ROOT/scripts/dependencies.sh"
 hyos_check_dependencies apk check-deps 2>/dev/null || hyos_check_dependencies apk check-deps
 

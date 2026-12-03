@@ -240,12 +240,18 @@ downloads. `out/` is ignored by Git.
 7. `apps`: runs the `compile.sh` of the changed modules (APK/JAR) and installs the result.
 8. `images`: `scripts/images.sh` generates the images in `out/images/<device>/` (an unchanged
    partition reuses the original; a changed one becomes LZ4 EROFS).
-   When the port has `port/system/Kernel slots for the ShitBootloader`, `scripts/kernel_slot.sh` runs
+   When the port has `platforms/exynos990/port/system/Kernel slots for the ShitBootloader`, `scripts/kernel_slot.sh` runs
    first: it builds the loader kernel, the real kernel boot.img wrapped by the ShitBootloader
    (`HYOS_SBL_DIR`, default `../ShitBootloader`) and the loader boot.img in
-   `out/package/<device>/kernel-slot/`, and puts the slot image in `system/etc/hyos990/boot_slot.img`.
+   `out/package/<device>/kernel-slot/`, and puts the slot image and the loader in
+   `system/etc/hyos990/boot_slot.img` and `loader.img`. Since 0.2.5 the system writes that loader to
+   `boot` by itself after a confirmed boot (`hyos_rescue.sh loader`, backup and kernel trial; see
+   [docs/ota-updater.md](docs/ota-updater.md)), so OTA-updated devices get it too.
    The recovery zip then flashes the loader to `boot` and the slot image to CACHE and prism, and
    `scripts/ota_payload.sh` adds the postinstall that writes the new slot kernel to prism.
+   If an update or the loader fails, `bash scripts/rescue_zip.sh <device> --boot BOOT.img --dtbo DTBO.img`
+   makes two recovery ZIPs: a plain boot.img with the slots unchanged, and the same plus a return to
+   slot `_a`.
 9. `package`: `scripts/package.sh` generates the AP `.tar.md5` (Odin), the recovery zip (AOSP
    updater) and the kernel zip in `out/package/<device>/`.
 
@@ -326,11 +332,17 @@ only shows the download commands.
 | `y2s` | Galaxy S20+ 5G (default) | `SM-G986B` |
 | `y2slte` | Galaxy S20+ LTE | `SM-G985F` |
 
-The devices are data, not code (01/12/2026): `devices/<device>/device.conf` (model, platform, LineageOS
-vendor, kernel fragment, DTBO table) and `platforms/<platform>/platform.conf` (kernel source and series,
-DTB table, super layout, AVB inputs), read by `scripts/device.sh`. `./build.sh --list-devices` lists them.
-Port modules come in three layers, base (`port/`), platform and device, applied together by priority;
-a later layer replaces a module with the same name. Porting guide, with the preference for LineageOS
+The devices are data, not code (01/12/2026): `devices/<device>/device.conf` (model, maintainer, platform,
+LineageOS vendor, kernel fragment, DTBO table, optional device kernel patches, partitions (scheme,
+A/B, super layout), AVB inputs, panel, fingerprint and hardware keys such as the NFC chip) and
+`platforms/<platform>/platform.conf` (kernel source and series, DTB table, vendor fstab), read by `scripts/device.sh`. `./build.sh --list-devices` lists them with their
+maintainers and reports a broken `.conf`.
+Port modules come in three layers, base (`port/`: HyperOS itself), platform
+(`platforms/exynos990/port/`) and device (`devices/y2s/port/`, inherited by y2slte with `INHERITS=`),
+applied together by priority; a later layer replaces a module with the same name. A module with
+`REQUIRES=<KEY>=<value>` only applies to devices with that hardware. Each device keeps its guide and
+record in `devices/<device>/AGENTS.md`; base changes are reserved to the repository owner (requests
+through an Issue or a direct message, see `AGENTS.md`). Porting guide, with the preference for LineageOS
 kernels and vendors: [docs/porting.md](docs/porting.md).
 Recovery and updates: [docs/orangefox.md](docs/orangefox.md) (why our OrangeFox) and
 [docs/virtual-ab.md](docs/virtual-ab.md) (why virtual A/B, and what a device needs).
@@ -423,10 +435,10 @@ the LineageOS kernel; the difference for the LTE target is the **y2slte DTBO**.
 ./build.sh y2s
 ```
 
-The packager uses `out/kernel/out-lineage/<target>/`. On LTE, the `dtbo.img` of an isolated LTE build is
-the LTE overlay; if `dtbo_lte.img` also exists, that file is selected for the LTE package. The
-universal zip is only generated when both DTBOs exist. The device identification at install
-time stays specific (G986B for 5G, G985F for LTE).
+The packager uses `out/kernel/out-lineage/<target>/`: each device has its own `Image` (the
+device fragment sets `CONFIG_MODEL_*`) and `dtbo.img`, so every kernel ZIP is for one device
+(`HyOS990_kernel_<device>_<date>.zip`, checked against `MODEL` at install time: G986B for 5G,
+G985F for LTE). The ExtremeKRNL-era universal S20+ kernel ZIP is gone (03/12/2026).
 
 
 ## Extraction
