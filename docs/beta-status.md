@@ -43,7 +43,9 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 
 - **Xiaomi camera app**: does not work, because its post-processing is Qualcomm-only. Use another
   camera app for now; this is being looked at.
-- **NFC**: the HyperOS NFC service is included since 0.2.7 and set up for the Samsung chip; not yet confirmed on a device (report if it fails).
+- **NFC**: turns on and reads cards (MIFARE Classic and a bank card in NFC Tools, 04/12/2026). A
+  bank card held still is re-detected about once a second in NFC Tools. NDEF tags and contactless
+  payments are not confirmed yet.
 - **Play Integrity** fails, so DRM drops to Widevine L3 (Netflix and other streaming apps play in
   low resolution). To be looked at.
 - **Android Auto**: not available, because the HyperOS base is the China ROM, not the global one.

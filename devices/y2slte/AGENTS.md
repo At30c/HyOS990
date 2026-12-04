@@ -26,9 +26,9 @@ validation so far ran on it. What works and what does not is kept for users in
 `docs/beta-status.md`; the hardware and the limits are in `devices/y2s/AGENTS.md`.
 
 Pending on the device (03/12/2026):
-- the phone runs the 0.2.8 test build since 04/12/2026 (slot `_a`, merged; record below): D2TW `0025`,
-  NFC and the other 0.2.7 changes are on it now and still need checking;
-- validating NFC (double tap to wake with kernel patch `0025` confirmed on 04/12/2026);
+- the phone runs the 0.2.8 test build since 04/12/2026 (slot `_a`, merged; record below): D2TW `0025`
+  (confirmed) and NFC (reads cards, 04/12/2026) checked; the other 0.2.7 changes still need checking;
+- NFC: NDEF tags, payments (HCE) and the NFC Tools re-detection of a bank card (record below);
 - the ShitBootloader slot rollback test with an A/B OTA;
 - the eSIM losing the network, and mobile data on it;
 - the lags the owner started seeing on 03/12/2026 (phone on a build before 0.2.6; check `ro.hyos.version`): to be investigated on
@@ -136,3 +136,30 @@ newest last.
 - 04/12/2026 — The owner confirmed double tap to wake working on the 0.2.8 test build (kernel with
   patch `0025`, low power sensitivity on every entry). `docs/d2tw-aod-samsung.md` and
   `docs/beta-status.md` updated.
+- 04/12/2026 — NFC test (0.2.8 test build; logs and NCI snoops in `out/logs/nfc-test-20261204/`).
+  - Result: NFC works with the HyperOS `Nfc_st` service on the Samsung S.LSI chip (HAL
+    `android.hardware.nfc-service.sec`, firmware 61.0.4, LineageOS y2s RF registers). A MIFARE
+    Classic card and a bank card (ISO-DEP type A) are activated (`61 05`); NFC Tools shows IsoDep
+    and NfcA and APDUs flow (NDEF select → `6a 82`).
+  - The first taps failed because the NFC antenna of this unit was disconnected from the main
+    board (hardware; the owner reconnected it). Without it the chip only sent the Samsung
+    notification `6f 3f 01 09` every ~5 s while a card was near, and never `61 05`. That led to a
+    wrong suspicion of the ST stack in `Nfc_st` and of the y2s RF registers; both are cleared.
+  - Live test of the AOSP NFC stack on the way (kept for reference): `NfcNciApex.apk` and
+    `libnfc_nci_jni.so` from the LineageOS 24.0 `com.android.nfcservices.capex`, signed with the
+    project key and bind-mounted over `/system/app/Nfc_st` (exec tmpfs; `/mnt` is noexec).
+    - It crashed system_server in `systemReady` ("Signature|privileged permissions not in
+      privileged permission allowlist"), and the device rebooted (reason `reboot`, no kernel panic).
+      With `resetprop ro.control_privapp_permissions log` it ran. Not needed now.
+    - After that reboot `Nfc_st` crash-looped (`RECEIVER_EXPORTED`, empty `uses_libraries`):
+      `/data/system/package_cache/*/Nfc_st-*` still held the AOSP parse, and the real APK (2021
+      mtime) is older than the cache entry, so PackageCacher reused it. **After any live APK swap
+      under /system, delete its package_cache entry before rebooting.**
+  - Open points:
+    - In NFC Tools a bank card held still is re-detected about once a second: after the app's
+      DESFire GetVersion (`90 60 00 00 00`), which the card never answers, the chip refuses the
+      ISO-DEP NAK presence check (`21 10` → `41 10 01 03`) four times and libnfc declares the tag
+      lost. Not yet compared with another phone (same card and app).
+    - After the MIFARE Classic read failed, the ST NCI layer of `Nfc_st` (`StNfcPropNci`) injected
+      fake `CORE_RESET_NTF`s ("Message was not acked (twice)"); not seen in the bank card read.
+    - NDEF tags and payments (HCE) not tested.
