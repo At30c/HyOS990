@@ -6063,3 +6063,26 @@ User request: continue the OTA project (ShitStockMod model).
 - The owner confirmed double tap to wake working with kernel patch `0025` (0.2.8 test build on the
   S20+ LTE). `docs/d2tw-aod-samsung.md` ("Fixes" no longer "not built yet") and
   `docs/beta-status.md` updated; device record in `devices/y2slte/AGENTS.md`.
+
+## 04/12/2026 — 0.2.8 published
+
+- Owner request ("Vamos fechar a 0.2.8", "Pode publicar"): release with the three fixes tested live
+  the same day: Dolby state across reboots, calibration before a fingerprint enrollment, Wi-Fi SAE
+  upgrade offload off.
+- Build: `./build.sh y2slte --from base --to images --fast` (the port was `incomplete` after the
+  interrupted fingerprint build), rc 0, `out/logs/build-0.2.8-release.log`; checked in the port:
+  `ro.vendor.fingerprint.force_calibrate=true`, `config_wifiSaeUpgradeOffloadEnabled=false` in
+  `AospWifiResOverlay.apk`, `hyos990-dolby.rc`; `ro.hyos.timestamp=1796376094`.
+- OTA: `ota_payload.sh y2slte --base out/ota/base/0.2.7` (`out/logs/ota-0.2.8-release.log`): full
+  5,873,258,761 bytes (MD5 `e300993300bc1bfa6b60d0d50955457f`) and incremental from 0.2.7
+  159,023,855 bytes (MD5 `f8bd4a03453fe6d9d1bb367fa4e8fdbf`). Changelog
+  `out/ota/changelog-y2slte-0.2.8.txt`. `ota_publish.sh prepare`/`upload`: At30c/HyOS990-OTA
+  release 0.2.8 (3 + 1 parts and `ota-y2slte.json`), published as latest; the latest manifest
+  URL serves 0.2.8. `save-base` now holds 0.2.8 (0.2.7 base deleted).
+- Not installed on a device as a release: the 0.2.8 test build (same base changes, different
+  timestamp) was installed and merged on the owner's phone earlier the same day; the three fixes
+  were tested live on it.
+- Docs: `docs/beta-status.md` (version 0.2.8; Wi-Fi WPA3 and second fingerprint fixed; Dolby
+  Atmos moved to "Works", the old "not mapped" line was stale).
+- Cleanup with the owner's approval: old OTA parts (0.2.2-0.2.4), the 0.2.6 test base, test OTAs,
+  the unpublished 0.2.1→0.2.2 incremental and two analysis trees (~50 GB) removed from `out/`.

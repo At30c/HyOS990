@@ -203,3 +203,46 @@ The maintainer paused the camera adaptation here (03/12/2026). Nothing is in the
 the logical camera, the app patch (`out/analysis/miuicamera-20261202/patched`) and the tests stay in
 the tree and `out/` for a later resumption. The device was put back on the original provider; the
 patched APK bind mount disappears on the next reboot.
+
+## Tele resumption: the Samsung seamless zoom camera (04/12/2026)
+
+The maintainer resumed the tele work. Instead of the wrapper's own logical camera (lens switch by
+close/open, ~1 s freeze), the plan is to publish the Samsung HAL's hidden logical camera 20
+(main + tele + ultra wide) to the app as the SAT camera and let the HAL switch lenses.
+
+What `libexynoscamera3.so` (LineageOS y2s vendor) shows, from its strings:
+
+- a full dual/triple pipeline: `ExynosCameraFrameFactoryPreviewDual`, master/slave cameras, a
+  "dual standby" thread that keeps the next lens ready, `ExynosCameraFusionWrapper` and
+  `fakefusion` plugins for the switch, dual calibration data (from EFS or sysfs);
+- the switch is driven by the zoom ratio: "Change dual mode ... masterCamId (%d -> %d) slaveCamId
+  ... zoomRatio = %f" and "CaptureIntent(%d) / SAMSUNG_ANDROID_SCALER_ZOOM_RATIO(%f/%f)", plus a
+  fallback to the main lens by light and object distance ("change fallback state ... lux(%d),
+  objectDistance(%d)");
+- the control tags are Samsung vendor tags: section `samsung.android.scaler` (`zoomRatio`,
+  `zoomMapRatio`, `zoomJumpTargetRatio`, `zoomLockState`...), `samsung.android.logicalMultiCamera`,
+  `samsung.android.control` (`cameraClient`, `cameraClientHint`); the HAL also fills
+  `android.logicalMultiCamera.physicalIds`.
+
+So the wrapper would publish camera 20 under its own id with role 60, translate the app's zoom
+(`android.control.zoomRatio` and the crop region, which the app uses below 1x) into
+`samsung.android.scaler.zoomRatio`, and report the active lens back. Before writing it, the
+behaviour of camera 20 has to be measured on the device.
+
+### Probe: `modules/exynos990/camera/tests/zoom_probe.c`
+
+`zoom_probe [module] ID [W H [RATIO...]]` prints the whole static metadata of a camera (vendor tags
+by name), opens it, streams one YUV output and sweeps the zoom (default 1 0.5 1 2 3 4 10 1, 2 s
+each) through `samsung.android.scaler.zoomRatio` (and `android.control.zoomRatio` when listed). For
+each step it prints the frames, the longest gap between frames (the switch hitch), the active
+physical camera and the Samsung zoom/lens result tags when they change. It also prints the Samsung
+entries of the default preview settings (for example `cameraClient`).
+
+Built on 04/12/2026 with the wrapper's NDK and flags (`out/camera/tests/zoom_probe`; not run yet,
+the phone was away). Run it like `concurrency_test` (same identity and mount namespace steps,
+"Testing live without a build" above and "Concurrent cameras"):
+`zoom_probe 20 1920 1080 | cat`, then the same for 21 and 23.
+
+Questions it answers: does camera 20 open and stream through the HAL3 module at all (it is not in
+the provider list); which tag switches the lens; how long a switch takes; does it need
+`cameraClient` set; what zoom ratio range and physical ids it reports.

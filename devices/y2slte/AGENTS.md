@@ -163,3 +163,6 @@ newest last.
     - After the MIFARE Classic read failed, the ST NCI layer of `Nfc_st` (`StNfcPropNci`) injected
       fake `CORE_RESET_NTF`s ("Message was not acked (twice)"); not seen in the bank card read.
     - NDEF tags and payments (HCE) not tested.
+- 04/12/2026 — 0.2.8 published through the Updater (full + incremental from 0.2.7; root
+  `AGENTS.md`). The phone still runs the 0.2.8 test build (older timestamp), so the Updater should
+  offer the release as a full update; not checked yet.

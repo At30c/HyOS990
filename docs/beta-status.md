@@ -1,7 +1,7 @@
 # HyOS990 beta: what works and what does not
 
 HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`), on the LineageOS 24.0
-vendor and kernel. Current version: **0.2.7** (through the Updater; fresh installs start from the 0.2.2 ZIP below and update from there). Install guide: [docs/install.md](install.md).
+vendor and kernel. Current version: **0.2.8** (through the Updater; fresh installs start from the 0.2.2 ZIP below and update from there). Install guide: [docs/install.md](install.md).
 Downloads: [beta 0.2.2 folder](https://gofile.io/d/dQycO1N9) (ROM ZIP, OrangeFox Odin package, `SHA256SUMS`).
 Report bugs in the [Issues](https://github.com/At30c/HyOS990/issues).
 
@@ -25,11 +25,13 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 - Display: 1440p and 1080p, 120 Hz, brightness, reading mode, black and white, warm/cool color
   scheme, Samsung punch-hole with the dynamic island.
 - Ultrasonic in-display fingerprint (enroll and unlock).
-- Wi-Fi. Up to 0.2.7, networks that offer WPA3 (including WPA2/WPA3 mixed ones, such as phone
-  hotspots) do not connect, only WPA2 ones; fixed for the next update.
+- Wi-Fi, including networks that offer WPA3 and WPA2/WPA3 mixed ones such as phone hotspots
+  (they did not connect up to 0.2.7; fixed in 0.2.8).
 - Calls on the physical SIM; eSIM profiles managed from Settings (Xiaomi LPA); disabling the
   physical SIM.
 - Audio: speaker, microphone, sound recorder, Bluetooth audio.
+- Dolby Atmos in the HyperOS sound settings (on the Samsung Dolby); since 0.2.8 it stays as you
+  left it after a reboot.
 - Battery protection (charge limit at 80%) and reverse wireless charging (PowerShare).
 - HyperOS app freezer (Greeze) and performance boost.
 - Hardware video decoding (Exynos OMX).
@@ -57,13 +59,12 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 - **AV1 video** decodes in software only (slower in some apps).
 - **Always-on display** may light up by itself in some cases (under investigation).
 - **Double tap to wake**: 0.2.7 fixes it stopping at random (the touch low-power sensitivity is now set on every screen-off); confirmed working on the S20+ LTE (04/12/2026).
-- **Dolby/MiSound effects** are not mapped to the Samsung Dolby on this vendor yet.
 - **Fingerprint after updating from 0.2.4 or older**: 0.2.5 and later use a new fingerprint
   driver (HAL), which Android sees as a new sensor. This has two known effects:
   - Banking apps and other apps that use biometrics ask you to log in again, once. This is the
     expected Android safety behavior, not a bug.
   - Enrolling another fingerprint may fail at once with "could not, try again" (reported on
-    03/12/2026). Fixed for the next update: the reader now recalibrates for the current
+    03/12/2026). Fixed in 0.2.8: the reader now recalibrates for the current
     temperature before an enrollment. Your existing fingerprint keeps working.
 - Incremental updates: the Updater supports them, but for now each update downloads the full
   system (about 6 GB).
