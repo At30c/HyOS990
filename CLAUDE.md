@@ -125,8 +125,8 @@ is the first candidate for an isolated ARM64 test with DMS. See `docs/dolby-atmo
 
 The `vendor/HyperOS Dolby control` module makes the MiSound sound effects control the Samsung
 DAX3 through an effect wrapper (parameter translation, state across instances, its own
-equalizer, neutral misoundfx and Dolby without the offload proxy). It worked live. Validation with
-the vendor installed is pending.
+equalizer, neutral misoundfx and Dolby without the offload proxy). It worked live. Since 0.2.8 (04/12/2026) the wrapper saves the Dolby state in
+`/data/vendor/hyos_dolby/state` (own SELinux type), so Dolby Atmos stays on after a reboot (tested on the device).
 
 The isolated HDR10+ probe logs the LUT write in MCD L5. It was checked with `git apply --check`
 and still has to run on the device.

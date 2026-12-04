@@ -26,7 +26,8 @@ validation so far ran on it. What works and what does not is kept for users in
 `docs/beta-status.md`; the hardware and the limits are in `devices/y2s/AGENTS.md`.
 
 Pending on the device (03/12/2026):
-- installing 0.2.7 (0.2.6 was never installed), and checking the state left by the interrupted `update_engine` command;
+- the phone runs the 0.2.8 test build since 04/12/2026 (slot `_a`, merged; record below): D2TW `0025`,
+  NFC and the other 0.2.7 changes are on it now and still need checking;
 - validating double tap to wake (kernel patch `0025`) and NFC;
 - the ShitBootloader slot rollback test with an A/B OTA;
 - the eSIM losing the network, and mobile data on it;
@@ -35,6 +36,37 @@ Pending on the device (03/12/2026):
   control center (both are blur-heavy HyperOS animations: launcher/recents and SystemUI). Main
   suspect: the kernel started through the ShitBootloader kexec (0.2.5, patches `0017`/`0018`) not
   restoring DVFS/power state as a direct S-Boot boot does; compare both boots on the same gesture.
+  Live check (03/12/2026, phone on 0.2.6 slot `_b`, kexec boot, Spotify over Bluetooth): CPU 630%
+  idle, but SystemUI drew about 52 frames/s at rest (43% CPU, the `DynamicIslandWindow` layer) while
+  music played, and 0 frames/s with the music paused: the island music animation keeps the CPU and
+  GPU busy. During recents the GPU hit 99% busy at 377-572 MHz (Mali interactive governor, one step
+  every 30 ms; hyperos_perf floors anim 572, launch 702 MHz). Load average 16 is only TEEGRIS
+  `tz_worker` threads in D state. Also seen: BIG/MID/LITTLE/ISP/NPU thermal zones stuck at 10 C, and
+  a `bcm477x_wq` (GPS) kworker and the sensors HAL at about 13% CPU each. Next: compare the lag with
+  music paused and playing. Music paused: slightly better, still lags.
+  Perfetto trace (25 s, 3 app switches and 3 control center openings; my own sysfs sampler was still
+  running and added about 15 s of CPU, so contention is overstated):
+  - SystemUI 147/341 frames over 16.7 ms (max 255 ms). The main thread mostly sleeps in
+    `syncAndDrawFrame`/`postAndWait` (waiting for its RenderThread on the NotificationShade).
+  - The RenderThread waits in `waitForBufferRelease` (1.85 s), `Vulkan finish frame`/`QueueSubmit`
+    (1.5 s, peaks of 211 ms) and one 147 ms image memory allocation.
+  - The SurfaceFlinger main thread was runnable 3.2 s against 2.7 s running: it is SCHED_OTHER
+    (nice -20), while its RenderEngine and binder threads and the HWC are SCHED_FIFO.
+    `getDeviceCompositionChanges` peaks at 66 ms.
+  - Other CPU in the window: Pinterest in the background 12.9 s, `kswapd0` 6.8 s, TikTok, Outlook and
+    `dex2oat`.
+  - Panel at 1440x3200 60 Hz (the 1440 modes have no 120 Hz).
+  - Setting the SF main thread to SCHED_FIFO 2 live (`chrt`, until reboot) gave only a slight
+    improvement.
+  - Lock/unlock after the live `chrt`: the SF main thread stayed SCHED_FIFO 2, so the screen cycle (AOD:
+    DOZE, not OFF) does not drop it. Open: whether SF started without RT on this boot or something
+    (Xiaomi perf scheduling?) dropped it later. Check right after the next reboot and hours later; and
+    compare at FHD+ 120 Hz.
+  - After the 0.2.8 boot (04/12/2026) the SF main thread was SCHED_FIFO (policy 1, prio 97 = RT 2)
+    from the start, so it starts right and loses RT later; check again hours after a boot.
+  - Side note: the updated launcher APK (from GetApps, 02/12) has no `classes.dex`, like the stock
+    nezha one, so ART reports SKIPPED; that is not the cause.
+  - `input keyevent` is refused (INJECT_EVENTS), so HyperOS "USB debugging (security settings)" is off.
 - a second fingerprint cannot be enrolled since the 0.2.5 update (03/12/2026 report). The first
   enrollment with the HyOS990 fingerprint HAL worked on 02/12. The enroll screen opens and closes at
   once with "could not, try again": the enrollment fails at its start, most likely
@@ -57,3 +89,19 @@ newest last.
   to log in again once (new fingerprint HAL = new sensor for Android), and enrolling another
   fingerprint may fail (under investigation). Docs only; not published (the source repo is not updated
   yet).
+- 03/12-04/12/2026 — Dolby fix tested with a 0.2.8 test build (owner request: test on the device
+  before committing).
+  - The phone was on 0.2.6 slot `_b` (installed by update_engine at 05:27 on 03/12, kernel #24),
+    not on 0.2.7. The 0.2.6 base had been deleted, so the eight logical partitions of slot `_b` were
+    copied (`su -c cat /dev/block/mapper/<p>_b` through `adb exec-out`) to `out/ota/base/0.2.6/`
+    with `base.txt` (timestamp 1796282702). Seven hashes match the 0.2.6 build images recorded in
+    `out/ota/release-0.2.6/origin.txt`; system_dlkm differs (ext4 metadata written at mount; shipped
+    full by `ota_payload.sh`).
+  - VERSION 0.2.8, `./build.sh y2slte --from images --to images --fast` rc 0
+    (`out/logs/build-0.2.8-images.log`), `ota_payload.sh y2slte --base out/ota/base/0.2.6 --output
+    out/ota/test-0.2.8` rc 0 (`out/logs/ota-0.2.8.log`): full 5.87 GB, incremental 581 MB.
+  - Applied with `update_engine_client --update ... --follow` as root: `kSuccess`, postinstall wrote
+    `/mnt/rescue/hyos990-boot/boot_a.img`. Reboot: 0.2.8 on slot `_a`, then merged
+    (`Update state: none`).
+  - Dolby: turned on in Settings, the state file was written (enabled 1), no AVC denials; after
+    another reboot the owner confirmed Dolby Atmos still on.

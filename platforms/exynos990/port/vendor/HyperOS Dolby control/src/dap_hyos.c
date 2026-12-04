@@ -34,10 +34,12 @@
 //  - Frequencies of the 20 bands: dax-default.xml from the Samsung vendor (Dolby).
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <android/log.h>
 
 #define TAG "HyosDap"
@@ -155,6 +157,65 @@ static const float geq_freq[GEQ_BANDS] = {
 static int32_t g_geq[XM_PROFILES][GEQ_BANDS];
 static volatile uint32_t g_geq_version = 1;
 
+// ---- State kept across reboots ------------------------------------------------------------
+// The state above lives in the audio HAL process, which starts again at every boot. Without a copy
+// on disk, the first GET after a reboot answered the DAX3 default (disabled) and MiSound showed
+// Dolby off every time (03/12/2026). It is kept in STATE_FILE (directory created by
+// hyos_dolby.rc, SELinux type hyos_dolby_data_file): enabled, profile and the equalizer gains.
+#define STATE_DIR "/data/vendor/hyos_dolby"
+#define STATE_FILE STATE_DIR "/state"
+#define STATE_MAGIC 0x4c4f4448u // "HDOL"
+#define STATE_VERSION 1u
+struct saved_state {
+    uint32_t magic, version;
+    int32_t enabled, profile;
+    int32_t geq[XM_PROFILES][GEQ_BANDS];
+};
+static int g_state_loaded;
+
+static int32_t clamp_gain(int32_t g) { return g > 12 * 16 ? 12 * 16 : g < -12 * 16 ? -12 * 16 : g; }
+
+// Reads the saved state once. While the directory does not exist (/data not ready, or the rc did
+// not run) it tries again on the next instance; values already set in this process win.
+static void state_load(void) {
+    if (g_state_loaded) return;
+    if (access(STATE_DIR, F_OK)) return;
+    g_state_loaded = 1;
+    int fd = open(STATE_FILE, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        if (errno != ENOENT) LOGE("cannot read %s: %s", STATE_FILE, strerror(errno));
+        return;
+    }
+    struct saved_state s;
+    ssize_t n = read(fd, &s, sizeof(s));
+    close(fd);
+    if (n != (ssize_t)sizeof(s) || s.magic != STATE_MAGIC || s.version != STATE_VERSION) {
+        LOGE("ignoring invalid %s", STATE_FILE);
+        return;
+    }
+    if (g_enabled < 0) g_enabled = s.enabled ? 1 : 0;
+    if (g_profile_xm < 0 && s.profile >= 0 && s.profile < XM_PROFILES) g_profile_xm = s.profile;
+    for (int p = 0; p < XM_PROFILES; p++)
+        for (int k = 0; k < GEQ_BANDS; k++) g_geq[p][k] = clamp_gain(s.geq[p][k]);
+    g_geq_version++;
+    LOGI("state restored (enabled %d, profile %d)", g_enabled, g_profile_xm);
+}
+
+// Writes the state to a temporary file and renames it over STATE_FILE.
+static void state_save(void) {
+    struct saved_state s = {STATE_MAGIC, STATE_VERSION, g_enabled, g_profile_xm, {{0}}};
+    memcpy(s.geq, g_geq, sizeof(s.geq));
+    const char *tmp = STATE_FILE ".tmp";
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0660);
+    if (fd < 0) { LOGE("cannot write %s: %s", tmp, strerror(errno)); return; }
+    int ok = write(fd, &s, sizeof(s)) == (ssize_t)sizeof(s) && fsync(fd) == 0;
+    close(fd);
+    if (!ok || rename(tmp, STATE_FILE)) {
+        LOGE("cannot save %s: %s", STATE_FILE, strerror(errno));
+        unlink(tmp);
+    }
+}
+
 // ---- Wrapped Dolby instance ------------------------------------------------------------
 #define MAX_CH 8
 struct biquad { float b0, b1, b2, a1, a2; };
@@ -234,9 +295,11 @@ static int xm_set(struct wrap *w, const int32_t *v, uint32_t n) {
     switch (v[0]) {
         case XM_ENABLE:
             g_enabled = v[2] ? 1 : 0;
+            state_save();
             return sec_set(w->inner, SEC_ENABLE, g_enabled);
         case XM_PROFILE:
             g_profile_xm = v[2];
+            state_save();
             return sec_set(w->inner, SEC_PROFILE, xm_to_sec(v[2]));
         case XM_PROFILE_PARAM: {
             // [key, nvalues + 1, profile, parameter, values...]
@@ -245,13 +308,9 @@ static int xm_set(struct wrap *w, const int32_t *v, uint32_t n) {
             uint32_t nvals = n - 4;
             if (v[1] > 0 && (uint32_t)(v[1] - 1) < nvals) nvals = v[1] - 1;
             if (param != XM_PARAM_GEQ_GAINS || profile < 0 || profile >= XM_PROFILES) return 0;
-            for (uint32_t k = 0; k < GEQ_BANDS; k++) {
-                int32_t g = k < nvals ? v[4 + k] : 0;
-                if (g > 12 * 16) g = 12 * 16;
-                if (g < -12 * 16) g = -12 * 16;
-                g_geq[profile][k] = g;
-            }
+            for (uint32_t k = 0; k < GEQ_BANDS; k++) g_geq[profile][k] = clamp_gain(k < nvals ? v[4 + k] : 0);
             g_geq_version++;
+            state_save();
             return 0;
         }
         default:
@@ -490,6 +549,7 @@ static int32_t lib_create(const void *uuid, int32_t session, int32_t io, effect_
     }
     int r = load();
     if (r) return r;
+    state_load();
     effect_handle_t in = NULL;
     int as_proxy = same_uuid(uuid, &PROXY_UUID);
     r = orig->create_effect(as_proxy ? (const void *)&SW_UUID : uuid, session, io, &in);

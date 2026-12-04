@@ -5976,3 +5976,36 @@ User request: continue the OTA project (ShitStockMod model).
     `hyos_haptics.conf`, the fingerprint and vibrator HALs (all three LineageOS parts applied) and 11
     slotselect fstab entries.
   - Nothing tested on a device.
+
+## 03/12/2026 — Dolby state kept across reboots (tested on the device)
+
+- Report: the system turns Dolby Atmos off at every reboot.
+- Cause:
+  - `libswdap_hyos.so` (`platforms/exynos990/port/vendor/HyperOS Dolby control/src/dap_hyos.c`)
+    kept the Dolby state (enabled, profile, equalizer gains) only in the audio HAL process.
+  - After a reboot the first GET answered the Samsung DAX3 default (disabled), so MiSound showed
+    Dolby off.
+- Fix:
+  - `dap_hyos.c` saves the state at every SET of enabled, profile or equalizer to
+    `/data/vendor/hyos_dolby/state`: a fixed binary struct with magic and version, written to a
+    temporary file, then fsync and rename.
+  - It reads the state back once, at the first effect instance; values set earlier in the same
+    process win. If the directory is missing, it tries again at the next instance.
+  - New `files/etc/init/hyos990-dolby.rc` creates the directory at post-fs-data (0770,
+    audioserver:audio).
+  - `apply.sh` adds the type `hyos_dolby_data_file` (`file_type`, `data_file_type`), its
+    `vendor_file_contexts` entry, and rules for `hal_audio_default`: search on the /data and
+    /data/vendor roots, and read/write in its own directory.
+- Checks:
+  - `dap_hyos.c` compiles for ARM32 and ARM64 with `-Wall -Wextra -Werror`.
+  - Mandatory `./build.sh y2slte --from base --to images --fast`: rc 0 (log
+    `out/logs/build-dolby.log`). The vendor has the rc, the rules and the context.
+  - The full policy built from the port compiled on the device with the system `secilc` as root,
+    using the init inputs (plat, mapping 202604, genfs 202604, system_ext, product,
+    plat_pub_versioned, vendor, odm): rc 0. It was compiled only, not loaded.
+  - Device test (04/12/2026, 0.2.8 test build): Dolby turned on in Settings wrote
+    `/data/vendor/hyos_dolby/state` (magic, version 1, enabled 1; label `hyos_dolby_data_file`),
+    with no AVC denials. After a reboot the owner confirmed Dolby Atmos still on in Settings.
+  - VERSION 0.2.8 (`configs/version.conf`): the Dolby fix is the first change after the published 0.2.7.
+    Test packages in `out/ota/test-0.2.8/` (full 5.87 GB, incremental from 0.2.6 581 MB; base
+    `out/ota/base/0.2.6` copied from slot `_b` of the owner's phone, record in `devices/y2slte/AGENTS.md`).

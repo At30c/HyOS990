@@ -42,3 +42,30 @@ pc="$HYOS_PARTITION_DIR/etc/selinux/vendor_property_contexts"
 grep -q "^ro\\.vendor\\.audio\\.dolby\\. \|^ro.vendor.audio.dolby. " "$pc" && fail 'Dolby property context already present'
 printf '%s\n' 'ro.vendor.audio.dolby. u:object_r:build_vendor_prop:s0' \
     'ro.vendor.audio.soundfx.type u:object_r:build_vendor_prop:s0 exact string' >> "$pc"
+
+# Dolby state across reboots (03/12/2026): the wrapper keeps enabled, profile and equalizer in
+# /data/vendor/hyos_dolby/state (directory from files/etc/init/hyos990-dolby.rc). Without it the
+# audio HAL started every boot with the DAX3 default and MiSound showed Dolby disabled. Own type,
+# read and written only by the audio HAL (hal_audio_default runs the effects).
+cil="$HYOS_PARTITION_DIR/etc/selinux/vendor_sepolicy.cil"
+fc="$HYOS_PARTITION_DIR/etc/selinux/vendor_file_contexts"
+[[ -f $cil && -f $fc ]] || fail 'vendor policy or contexts missing'
+grep -q 'HYOS990-DOLBY' "$cil" && fail 'Dolby state rules already present (applied twice?)'
+grep -Eq '\(type hal_audio_default\)' "$cil" || fail 'hal_audio_default domain missing from the vendor policy'
+v=$(tr -d '[:space:]' < "$HYOS_PARTITION_DIR/etc/selinux/plat_sepolicy_vers.txt"); v=${v//./_}
+for t in vendor_data_file system_data_root_file; do
+    grep -q "[( ]${t}_$v[) ]" "$HYOS_PARTITION_DIR/etc/selinux/plat_pub_versioned.cil" || fail "platform type missing: ${t}_$v"
+done
+sed "s/@V@/$v/g" >> "$cil" <<'CIL'
+; HYOS990-DOLBY-BEGIN (port/vendor/HyperOS Dolby control: Dolby state across reboots)
+(type hyos_dolby_data_file)
+(roletype object_r hyos_dolby_data_file)
+(typeattributeset file_type (hyos_dolby_data_file))
+(typeattributeset data_file_type (hyos_dolby_data_file))
+(allow hal_audio_default system_data_root_file_@V@ (dir (search)))
+(allow hal_audio_default vendor_data_file_@V@ (dir (search)))
+(allow hal_audio_default hyos_dolby_data_file (dir (ioctl read write getattr lock add_name remove_name search open)))
+(allow hal_audio_default hyos_dolby_data_file (file (ioctl read write create getattr setattr lock append map unlink rename open)))
+; HYOS990-DOLBY-END
+CIL
+printf '%s\n' '/data/vendor/hyos_dolby(/.*)?   u:object_r:hyos_dolby_data_file:s0' >> "$fc"

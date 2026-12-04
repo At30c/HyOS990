@@ -1,0 +1,4 @@
+# HyOS990: directory where the libswdap_hyos.so wrapper (port/vendor/HyperOS Dolby control) keeps the
+# Dolby state (enabled, profile, equalizer) across reboots. The audio HAL runs as audioserver.
+on post-fs-data
+    mkdir /data/vendor/hyos_dolby 0770 audioserver audio
