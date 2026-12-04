@@ -65,3 +65,26 @@ LineageOS HAL kept to itself. The checks used:
    enrolling; check `service list | grep fingerprintextension`.
 2. Enrollment from Settings, unlock, AOD unlock.
 3. If enrollment still fails, the `legacy:` lines show the Samsung error and acquired codes.
+
+## Enrolling another fingerprint (04/12/2026)
+
+- Symptom: after the first fingerprint, every new enrollment closed at once ("could not, try
+  again"). The trustlet refused the first capture: `do_enroll_stub failed : 48`, HAL
+  `legacy: error 1001`, before any touch.
+- Cause: the ultrasonic sensor keeps background calibrations (CBGE, `/data/vendor/biometrics/meta`)
+  per sensor temperature, and the trustlet refuses an enrollment when none is near the current
+  temperature (authentication still works). One UI creates them; nothing in our HAL asked for them,
+  so after 30/11 only 3 bins remained (28.5, 33.4, 36.2 C) and enrollments at 30 C failed.
+- Fix:
+  - `ro.vendor.fingerprint.force_calibrate=true` (module `vendor/Samsung fingerprint on HyperOS`)
+    turns on the LineageOS forced calibration (SEM request 21) at enroll.
+  - `Session::generateChallenge` also asks for it, a few seconds before enroll, because the new bin
+    is saved about 1.5 s after the request: without it the first attempt at a new temperature
+    still failed.
+  - `translate()` (`Legacy2Aidl.h`) now zeroes the legacy token and sets
+    `HW_AUTH_TOKEN_VERSION`; the version byte was uninitialized. Not the cause of this failure,
+    but the token goes to the trustlet.
+- `deleteCBGE Fail : -1` lines after each calibration are noise of the Samsung library.
+- Device test: a forced calibration created bin 3 (30.26 C) and the next enrollment at 30.25 C
+  passed (second fingerprint, `fid=2`); with the final HAL live, both fingerprints unlock and an
+  enrollment starts without error 48. Logs in `out/logs/fp-enroll-20261204/`.

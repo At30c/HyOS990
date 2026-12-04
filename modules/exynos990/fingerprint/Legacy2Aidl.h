@@ -21,6 +21,11 @@ namespace biometrics {
 namespace fingerprint {
 
 inline void translate(const HardwareAuthToken& authToken, hw_auth_token_t& hat) {
+    // HyOS990: the caller's token is uninitialized stack memory. Without this, the version byte
+    // (part of the HMAC the trustlet checks) is garbage and enrolling another fingerprint fails
+    // in the trustlet (do_enroll_stub 48).
+    hat = {};
+    hat.version = HW_AUTH_TOKEN_VERSION;
     hat.challenge = authToken.challenge;
     hat.user_id = authToken.userId;
     hat.authenticator_id = authToken.authenticatorId;

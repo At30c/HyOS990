@@ -30,3 +30,8 @@ ro.vendor.mi_sf.disable_mifod_flag=true
 # (fod_enable,1,1,0, set_fod_rect with this rectangle, set_temperature,1). Until then the
 # HyosFodTouch bridge of services.jar sent those commands. Value: FOD_SENSOR_RECT of device.conf.
 ro.vendor.fingerprint.tsp_fod_rect=${HYOS_DEV_FOD_SENSOR_RECT}
+# The ultrasonic trustlet keeps background calibrations (CBGE) per sensor temperature and refuses
+# an enrollment (do_enroll_stub 48) when none is near the current one; nothing created new ones
+# after 30/11, so a second fingerprint could not be enrolled (04/12/2026). With this, the HAL
+# asks for a calibration (SEM request 21) at generateChallenge and at enroll.
+ro.vendor.fingerprint.force_calibrate=true

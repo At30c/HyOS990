@@ -493,7 +493,7 @@ prefers VNDK30 and the immutable Samsung extraction before the mutable port area
 result: `out/audio/y2slte/resultado.DMW793`; the audio, dependencies, port and build tests
 passed.
 
-**Mandatory routine after any fix/bug:** run `./build.sh y2slte --from base --to images --fast`.
+**Build routine (changed on 04/12/2026 by the owner):** a full `./build.sh y2slte --from base --to images --fast` is not run after every single fix; build when a test or release package is needed. (Until then it was mandatory after any fix.)
 It was run after this fix: 19/19 modules applied, apps rebuilt and six EROFS images generated in
 `out/images/y2slte`, without package, flash or reboot. See AGENTS and docs/audio-lineage.md.
 

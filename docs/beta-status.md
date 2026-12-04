@@ -60,7 +60,8 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
   - Banking apps and other apps that use biometrics ask you to log in again, once. This is the
     expected Android safety behavior, not a bug.
   - Enrolling another fingerprint may fail at once with "could not, try again" (reported on
-    03/12/2026, being investigated). Your existing fingerprint keeps working.
+    03/12/2026). Fixed for the next update: the reader now recalibrates for the current
+    temperature before an enrollment. Your existing fingerprint keeps working.
 - Incremental updates: the Updater supports them, but for now each update downloads the full
   system (about 6 GB).
 

@@ -67,7 +67,7 @@ Pending on the device (03/12/2026):
   - Side note: the updated launcher APK (from GetApps, 02/12) has no `classes.dex`, like the stock
     nezha one, so ART reports SKIPPED; that is not the cause.
   - `input keyevent` is refused (INJECT_EVENTS), so HyperOS "USB debugging (security settings)" is off.
-- a second fingerprint cannot be enrolled since the 0.2.5 update (03/12/2026 report). The first
+- (fixed on 04/12/2026, see the record) a second fingerprint could not be enrolled since the 0.2.5 update (03/12/2026 report). The first
   enrollment with the HyOS990 fingerprint HAL worked on 02/12. The enroll screen opens and closes at
   once with "could not, try again": the enrollment fails at its start, most likely
   `ss_fingerprint_enroll` refusing (Session::enroll logs `ss_fingerprint_enroll failed: <code>` and
@@ -105,3 +105,27 @@ newest last.
     (`Update state: none`).
   - Dolby: turned on in Settings, the state file was written (enabled 1), no AVC denials; after
     another reboot the owner confirmed Dolby Atmos still on.
+- 04/12/2026 — Second fingerprint enrollment investigated (logs `out/logs/fp-enroll-20261204/`).
+  - Failure: the trustlet refuses the first capture of `ss_fingerprint_enroll` about 200 ms after
+    trustlet command 3 (`SG_DBG 0x00050002 ... 781` then `... 1346`, `do_enroll_stub failed : 48`;
+    HAL `legacy: error 1001`, Settings `onError(8, 1)`). It happens before any touch and in every
+    attempt (four, the same in each).
+  - Ruled out:
+    - a stuck HAL state (the HAL restart did not help);
+    - the uninitialized `hw_auth_token_t` of `translate()` (`version` byte left as stack garbage):
+      fixed in `modules/exynos990/fingerprint/Legacy2Aidl.h` (`hat = {}`, `HW_AUTH_TOKEN_VERSION`),
+      run live from a tmpfs bind mount (a bind from `/data` fails: `nosuid_transition`); still 48;
+    - (not ruled out after all) a forced calibration at enroll (`resetprop
+      ro.vendor.fingerprint.force_calibrate true`, `request(21,1)` returned 0) still gave 48 in that
+      attempt, because the new bin is saved after the capture; it is what fixed the next one;
+    - a full template store: only `User_0_1tmpl.dat` exists. No AVC denials.
+  - Cause (confirmed): the ultrasonic background calibration (CBGE). On 27/11 the trustlet had 8
+    temperature bins (28-37 C); now it has 3 (28.5, 33.4, 36.2 C). The `meta/cbge_*.dat` files
+    have not changed since 30/11 15:56. The 02/12 enrollment that worked ran at 33.2 C, next to the
+    33.4 bin; the failures ran at 30.2 C. The forced calibration of the 03:31 attempt created bin 3
+    (30.26 C, `cbge_3.dat`) about 1.5 s after that attempt failed; the next attempt (03:35, 30.25 C)
+    enrolled the second fingerprint (`fid=2`, count 2). Fix in the base (root `AGENTS.md`).
+  - Live check of the final HAL (tmpfs bind mount, until reboot): both fingerprints unlock,
+    `generateChallenge` asks for the calibration (`result=0`), an enrollment started without 48.
+  - On 27/11 the old Samsung HIDL path finished four enrollments in a row, so the TA does accept
+    more than one fingerprint.

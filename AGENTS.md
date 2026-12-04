@@ -6009,3 +6009,27 @@ User request: continue the OTA project (ShitStockMod model).
   - VERSION 0.2.8 (`configs/version.conf`): the Dolby fix is the first change after the published 0.2.7.
     Test packages in `out/ota/test-0.2.8/` (full 5.87 GB, incremental from 0.2.6 581 MB; base
     `out/ota/base/0.2.6` copied from slot `_b` of the owner's phone, record in `devices/y2slte/AGENTS.md`).
+
+## 04/12/2026 — Fingerprint: enrolling another fingerprint (calibration before enroll)
+
+- Report (03/12): a second fingerprint could not be enrolled since 0.2.5; the enroll screen closed
+  at once. Investigation and device record in `devices/y2slte/AGENTS.md`; details in
+  `docs/fingerprint-hal.md` ("Enrolling another fingerprint").
+- Cause: the ultrasonic trustlet refuses an enrollment (`do_enroll_stub failed : 48`) when it has
+  no background calibration (CBGE) near the current sensor temperature; nothing asked for new
+  calibrations after 30/11.
+- Changes:
+  - `platforms/exynos990/port/vendor/Samsung fingerprint on HyperOS/props.txt`:
+    `ro.vendor.fingerprint.force_calibrate=true`.
+  - `modules/exynos990/fingerprint/Session.cpp`: `generateChallenge` asks for the calibration
+    (SEM request 21) when that prop is on, so the bin is saved before enroll.
+  - `modules/exynos990/fingerprint/Legacy2Aidl.h`: the legacy auth token is zeroed and gets
+    `HW_AUTH_TOKEN_VERSION` (its version byte was uninitialized).
+  - `docs/fingerprint-hal.md`, `docs/beta-status.md`.
+- Checks:
+  - HAL built (`scripts/fingerprint_hal_build.sh`) and run live from a tmpfs bind mount: the
+    second fingerprint enrolled after a calibration at the current temperature; both unlock; the
+    challenge calibration returns 0 and an enrollment starts without 48.
+  - No image build: the owner stopped it (a full build is no longer run after every single fix;
+    the port was left `incomplete`, so the next build starts with `--from base`).
+- Pending: images with the fix and their install on the device (next test or release package).

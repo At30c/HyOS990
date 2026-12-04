@@ -105,6 +105,14 @@ Session::Session(LegacyHAL hal, int userId, std::shared_ptr<ISessionCallback> cb
 ndk::ScopedAStatus Session::generateChallenge() {
     LOG(INFO) << "generateChallenge";
 
+    // HyOS990: the ultrasonic trustlet refuses an enrollment (do_enroll_stub 48) when it has no
+    // background calibration (CBGE) bin near the current sensor temperature, and the bin of a
+    // forced calibration is only saved about 1.5 s later. Settings asks for the challenge a few
+    // seconds before enroll, so calibrating here lets the first attempt use the new bin.
+    if (FingerprintHalProperties::force_calibrate().value_or(false)) {
+        mHal.request(SEM_REQUEST_FORCE_CBGE, 1);
+    }
+
     uint64_t challenge = mHal.ss_fingerprint_pre_enroll();
     mCb->onChallengeGenerated(challenge);
 
