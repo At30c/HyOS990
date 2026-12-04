@@ -6033,3 +6033,27 @@ User request: continue the OTA project (ShitStockMod model).
   - No image build: the owner stopped it (a full build is no longer run after every single fix;
     the port was left `incomplete`, so the next build starts with `--from base`).
 - Pending: images with the fix and their install on the device (next test or release package).
+
+## 04/12/2026 — Wi-Fi: only the network of the setup connected (WPA3 / transition networks)
+
+- Report (a tester, reproduced by the owner): other Wi-Fi networks did not connect; only the one
+  used in the setup worked.
+- Cause (logs `out/logs/wifi-other-20261204/`): the Xiaomi overlay `AospWifiResOverlay.apk`
+  (target `com.android.wifi.resources`) sets `config_wifiSaeUpgradeOffloadEnabled=true`, meant for
+  the nezha Qualcomm firmware, which picks SAE or PSK itself. The framework then gives
+  wpa_supplicant SAE+PSK on networks that offer WPA3 ("Updating to KEY_MGMT SAE+PSK for seamless
+  roaming", `key_mgmt 0x402`), and the Broadcom firmware rejects the association
+  (`assoc_reject_status 56`, `CTRL-EVENT-ASSOC-REJECT status_code=1025`). WPA2-only networks
+  (the owner's router) still associate with PSK (`0x2`). The driver declares SAE (external auth),
+  so plain WPA3 is not the problem, only the offloaded upgrade. AOSP's default is false; the
+  LineageOS Wi-Fi overlay does not set it.
+- Change: new module `platforms/exynos990/port/product/Broadcom Wi-Fi WPA3` (priority 40,
+  `compile.sh`): decodes the donor overlay, sets the value to false (refuses if the donor no longer
+  has it set to true) and rebuilds it in place; `SIGN=true`.
+- Checks:
+  - Live: a fabricated overlay did not apply (`STATE_NO_IDMAP`). The patched overlay, signed and
+    bind-mounted over `/product/overlay/AospWifiResOverlay.apk` with a zygote restart: the hotspot
+    "Galaxy M21s 45D1" (WPA2/WPA3), rejected before, connected with PSK (`key_mgmt 0x2`).
+  - `compile.sh` run alone against the extracted nezha product: the output has the value false and
+    the same keys as the donor. `port.sh plan --device y2slte`: 75 modules, the new one at 27.
+  - No image build (owner rule since 04/12/2026); goes into the next package.

@@ -25,7 +25,8 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 - Display: 1440p and 1080p, 120 Hz, brightness, reading mode, black and white, warm/cool color
   scheme, Samsung punch-hole with the dynamic island.
 - Ultrasonic in-display fingerprint (enroll and unlock).
-- Wi-Fi.
+- Wi-Fi. Up to 0.2.7, networks that offer WPA3 (including WPA2/WPA3 mixed ones, such as phone
+  hotspots) do not connect, only WPA2 ones; fixed for the next update.
 - Calls on the physical SIM; eSIM profiles managed from Settings (Xiaomi LPA); disabling the
   physical SIM.
 - Audio: speaker, microphone, sound recorder, Bluetooth audio.

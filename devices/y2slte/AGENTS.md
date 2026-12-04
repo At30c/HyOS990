@@ -129,3 +129,7 @@ newest last.
     `generateChallenge` asks for the calibration (`result=0`), an enrollment started without 48.
   - On 27/11 the old Samsung HIDL path finished four enrollments in a row, so the TA does accept
     more than one fingerprint.
+- 04/12/2026 — Wi-Fi report (a tester: only the setup network connects), reproduced on this phone
+  with the "Galaxy M21s 45D1" hotspot (WPA2/WPA3): association rejected with SAE+PSK. Fixed in the
+  base (`product/Broadcom Wi-Fi WPA3`, root `AGENTS.md`); validated live with the patched overlay
+  bind-mounted (from the `/mnt/fptest` tmpfs, until reboot): the hotspot connected with PSK.
