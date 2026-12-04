@@ -71,7 +71,8 @@ enters low power; `HyosTouchPower` sends it only on the global wakefulness chang
 the logcat showed long stretches of screen on/off with low power entries and no bridge call. A send
 made while already in low power (the manual test) does not apply.
 
-Fixes (not built yet):
+Fixes (in 0.2.7; the owner confirmed double tap to wake working on 04/12/2026 with the 0.2.8 test
+build, kernel with `0025`):
 - LineageOS kernel patch `0025`: `ts->lp_sensitivity` defaults to 1 at probe and
   `sec_ts_set_lowpowermode()` writes it before every entry;
 - `HyosTouchPower`: the write to `/sys/class/sec/tsp/enabled` (ExtremeKRNL node, absent on the

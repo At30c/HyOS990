@@ -28,7 +28,7 @@ validation so far ran on it. What works and what does not is kept for users in
 Pending on the device (03/12/2026):
 - the phone runs the 0.2.8 test build since 04/12/2026 (slot `_a`, merged; record below): D2TW `0025`,
   NFC and the other 0.2.7 changes are on it now and still need checking;
-- validating double tap to wake (kernel patch `0025`) and NFC;
+- validating NFC (double tap to wake with kernel patch `0025` confirmed on 04/12/2026);
 - the ShitBootloader slot rollback test with an A/B OTA;
 - the eSIM losing the network, and mobile data on it;
 - the lags the owner started seeing on 03/12/2026 (phone on a build before 0.2.6; check `ro.hyos.version`): to be investigated on
@@ -133,3 +133,6 @@ newest last.
   with the "Galaxy M21s 45D1" hotspot (WPA2/WPA3): association rejected with SAE+PSK. Fixed in the
   base (`product/Broadcom Wi-Fi WPA3`, root `AGENTS.md`); validated live with the patched overlay
   bind-mounted (from the `/mnt/fptest` tmpfs, until reboot): the hotspot connected with PSK.
+- 04/12/2026 — The owner confirmed double tap to wake working on the 0.2.8 test build (kernel with
+  patch `0025`, low power sensitivity on every entry). `docs/d2tw-aod-samsung.md` and
+  `docs/beta-status.md` updated.

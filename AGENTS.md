@@ -6057,3 +6057,9 @@ User request: continue the OTA project (ShitStockMod model).
   - `compile.sh` run alone against the extracted nezha product: the output has the value false and
     the same keys as the donor. `port.sh plan --device y2slte`: 75 modules, the new one at 27.
   - No image build (owner rule since 04/12/2026); goes into the next package.
+
+## 04/12/2026 — Double tap to wake confirmed (docs only)
+
+- The owner confirmed double tap to wake working with kernel patch `0025` (0.2.8 test build on the
+  S20+ LTE). `docs/d2tw-aod-samsung.md` ("Fixes" no longer "not built yet") and
+  `docs/beta-status.md` updated; device record in `devices/y2slte/AGENTS.md`.
