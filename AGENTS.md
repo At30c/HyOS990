@@ -7020,3 +7020,28 @@ User request: continue the OTA project (ShitStockMod model).
   - publishing the image and the installer: a `wsl-1` release on At30c/HyOS990, the URL built
     into the installer; owner's decision;
   - our own icon, if wanted (the shortcut uses Ubuntu's).
+
+## 06/12/2026 — 0.2.9 published
+
+- **Why:** the owner asked to commit everything, build, publish the OTA and state that the camera
+  works, with what was tested and confirmed and what does not work yet.
+- **Done:**
+  - Build from base to images. The first attempt stopped in apps with "Patches outdated": the
+    commit of the camera work had been rebased while the build ran. The second stopped in images
+    on two HyperOS extractions, fixed in `hyperos_ramdisk.sh`. A third was stopped for the blob
+    recipe work. The fourth (`--from patches`) finished with exit 0. In it, the MIVI module was
+    rebuilt from out/blobs/rodin; vendor 267 → 278 MB, odm 28 KB → 60 MB.
+  - Checked in vendor.img: `hyos_micam_service`, `libmicamera_adapter.so`, `lib64/mivi/libui.so`,
+    the HFR table in `hyos_micam.conf`, `etc/hyos_micam/rodin-blob.conf`, and the mapper
+    exporting `hyos_mapper_nv12m_chroma`.
+  - `ota_payload.sh y2slte --base out/ota/base/0.2.8`: full 5.9 GB and incremental 0.2.8 → 0.2.9
+    246 MB (7 partition pairs; system_dlkm full).
+  - `ota_publish.sh prepare/upload`. Release `0.2.9` on At30c/HyOS990-OTA, published as latest.
+    Base 0.2.9 saved, 0.2.8 deleted. `releases/latest/download/ota-y2slte.json` answers 0.2.9.
+  - Changelog: the Xiaomi camera app works (first version). Tested and confirmed: preview,
+    photos with the watermark, tap to focus, zoom up to 8x, exposure, video at 720p, 1080p and
+    4K, at 30 and 60 fps, with sound. Not working yet: zoom past 8x, 0.6x, beauty, Xiaomi photo
+    processing; 4K60 drops frames; filters untested. `docs/beta-status.md` says the same (pushed
+    earlier, `f369002`).
+- **Pending:** the owner's install of the 0.2.9 incremental; the y2s build for 0.2.9 (memory
+  note); the first blobs Actions run.

@@ -263,3 +263,4 @@ newest last.
   default, so the 10 GB rodin ROM is not downloaded on the PC; `--local` does it on this machine.
   Before, they were read from a full rodin extraction. The stack built from the blobs is identical
   to the earlier one. The image records the source in `/vendor/etc/hyos_micam/rodin-blob.conf`.
+- 06/12/2026: 0.2.9 published (latest), with the Xiaomi camera enabled; full + incremental from 0.2.8. Install on the device pending.
