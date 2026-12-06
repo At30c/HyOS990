@@ -1,7 +1,7 @@
 # HyOS990 beta: what works and what does not
 
 HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`), on the LineageOS 24.0
-vendor and kernel. Current version: **0.2.8** (through the Updater; fresh installs start from the 0.2.2 ZIP below and update from there). Install guide: [docs/install.md](install.md).
+vendor and kernel. Current version: **0.2.9** (through the Updater; fresh installs start from the 0.2.2 ZIP below and update from there). Install guide: [docs/install.md](install.md).
 Downloads: [beta 0.2.2 folder](https://gofile.io/d/dQycO1N9) (ROM ZIP, OrangeFox Odin package, `SHA256SUMS`).
 Report bugs in the [Issues](https://github.com/At30c/HyOS990/issues).
 
@@ -36,6 +36,9 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 - HyperOS app freezer (Greeze) and performance boost.
 - Hardware video decoding (Exynos OMX).
 - Root through KernelSU-Next (only for apps you allow in its Manager).
+- Xiaomi camera app (since 0.2.9, tested and confirmed on the device): live preview, photos with
+  the frame watermark, tap to focus, zoom up to 8x, exposure, video recording at 720p, 1080p and
+  4K, at 30 and 60 fps, with sound.
 - Camera in third-party apps (WhatsApp and others).
 - GPS.
 - Banking apps.
@@ -43,8 +46,10 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 
 ## Does not work or is incomplete
 
-- **Xiaomi camera app**: does not work, because its post-processing is Qualcomm-only. Use another
-  camera app for now; this is being looked at.
+- **Xiaomi camera app** (since 0.2.9, first version): still incomplete, see "Works" for what
+  was tested. Not working yet: zoom past 8x (telephoto), the 0.6x ultra-wide button, the beauty
+  effect and Xiaomi's photo processing (night, HDR, portrait, multi-frame); 4K at 60 fps drops some
+  frames (the phone gets hot). Filters are not tested yet.
 - **NFC**: turns on and reads cards (MIFARE Classic and a bank card in NFC Tools, 04/12/2026). A
   bank card held still is re-detected about once a second in NFC Tools. NDEF tags and contactless
   payments are not confirmed yet.
