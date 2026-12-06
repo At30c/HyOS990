@@ -32,6 +32,31 @@ AIDL Composer3 V5 on top of the original HWC2, with HD/FHD/QHD modes and HDR. De
 - The fork's prebuilt binaries (`prebuilts/exynos990/graphics_aidl/`) were not
   copied; the idea is to build them in the build.
 
+## `micam_adapter/`
+
+Exynos `libmicamera_adapter.so` for the Xiaomi MIVI camera framework, taken from the rodin
+MediaTek HyperOS 4 ROM, plus the provider service `hyos_micam_service` and `hyos_misys_service`
+(a minimal Xiaomi `IMiSysImpl` confined to `/data/vendor/camera`, through which the HyperOS
+camera app copies its watermark layouts). It also holds the ABI
+headers, the configuration `hyos_micam.conf`, compile-time offset checks, host tests (vtable
+slots, configuration parser), the device load test script and the analysis tools (`tools/`).
+Created on 2026-12-04. The adapter hands the Samsung HAL3 cameras (list, characteristics with
+the Xiaomi roles and tags, vendor tags, torch) and runs the camera sessions over the Samsung
+camera3 devices; `tests/session_probe.cpp` tests them on the device without the MIVI core.
+`custom/engine_custom.cpp` is our `libmialgoengine_custom.so`, the customization library of the
+MIVI algorithm engine (no-op graph pruning; vtables read from rodin's MediaTek build).
+
+- **Origin:** HyOS990's own code (At30c, GPL-3.0-or-later). The ABI was read from the rodin
+  binaries `libmicamera_hal_core.so`, `libmicamera_aidl_provider.so` and the MTK/Qualcomm
+  `libmicamera_adapter.so` (Xiaomi, OS4.0.4.0.XOJCNXM). No Xiaomi code is copied. The adapter
+  uses AOSP `libcamera_metadata` (Apache-2.0). The provider start-up follows the AOSP legacy
+  camera provider, and the camera3 headers are the LineageOS `hardware/samsung` ones
+  (Apache-2.0). The Xiaomi tag names and types in `hyos_micam.conf` come from the MiuiCamera key
+  declarations.
+- **Build:** `scripts/micam_adapter_build.sh [DEVICE]`; `scripts/micam_stack.sh` assembles the
+  MIVI stack (with our stream configuration), installed by the port module
+  `vendor/Xiaomi MIVI camera` (disabled) and used by the test kit `scripts/micam_test_kit.sh`. See `docs/micam-adapter.md`.
+
 ## `sehradio_raw/`
 
 Command-line client that sends a raw OEM request to the Samsung RIL through the HAL

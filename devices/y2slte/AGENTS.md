@@ -166,3 +166,95 @@ newest last.
 - 04/12/2026 — 0.2.8 published through the Updater (full + incremental from 0.2.7; root
   `AGENTS.md`). The phone still runs the 0.2.8 test build (older timestamp), so the Updater should
   offer the release as a full update; not checked yet.
+- 06/12/2026 — MIVI camera vendor image flashed on the test unit (owner's request: the device's
+  own vendor with the module added, faster than a full build; root `AGENTS.md` 05/12 night entry
+  for why `IBGService` needs it).
+  - `vendor_a` and `odm_a` (0.2.8) dumped with `dd` (SHA-256 checked against the block devices),
+    kept as the backup in `out/micam-vendor/y2slte/device/`; unpacked with
+    `scripts/unpack_partitions.sh`; the `vendor/Xiaomi MIVI camera` module laid over them with
+    port.sh's register rules by `out/micam-vendor/y2slte/apply_micam.sh` (remove.txt, files/,
+    `scripts/micam_stack.sh` output with adapter `result.iueNcx`, fs_config/file_contexts,
+    apply.sh SELinux), plus the test kit's pieces: the test resize plugin
+    (`com.xiaomi.plugin.memcpy.so`, `hyos_micam_resize`), the Stable-C mapper with raw handles and
+    the real ALLOCATION_SIZE, the debug `mivisettings.json` (Mivi3 logs on) and
+    `hyos_micam_probe`. EROFS lz4hc,9 with the original UUIDs, AVB footers with the project key.
+  - Checks before flashing: the whole policy (the phone's system/system_ext/product CIL with the
+    new vendor and odm) compiled with secilc as init does; the vendor `precompiled_sepolicy` is
+    not used on this phone (its system hashes differ), so the CIL change is enough.
+  - The super had no free space: three stale COW partitions of an already merged OTA
+    (`mi_ext_a-cow`, `odm_a-cow`, `product_a-cow`, 3.4 GB; OTA state empty, no snapshots) filled
+    it. In OrangeFox fastbootd (`adb reboot fastboot`): `fastboot delete-logical-partition` on
+    the three, `fastboot flash odm_a` (28 KB → 46 MB) and `vendor_a` (267 → 258 MB). fastbootd
+    shows an empty `current-slot` (OrangeFox drops the slot suffix), so the `_a` names were given.
+  - Booted (boot completed in ~60 s), block devices match the images; `hyos_micam_service` runs
+    from init as `hal_camera_default`, `IBGService/default` is registered, cameraserver lists 5
+    cameras (3 Samsung + 2 MIVI mocks).
+  - After a reboot the camera app only opens once the PIN is entered (CE storage; the app is not
+    direct-boot aware: "Activity class ... does not exist").
+  - Photo tests (root `AGENTS.md` 06/12 entry for the fixes): `platform_app_36` was denied
+    `IBGService` (vendor_a reflashed with the fixed CIL), then the graphs (port 3) and the
+    adapter (NV12 photo frames) were tested with bind mounts over /odm and /vendor
+    (`/data/local/tmp/hyos-graphs`), then both images rebuilt and flashed again. Result: photos
+    saved by the HyperOS camera app, 4032x3024, right colors (`IMG_20261206_103151.jpg`, logs
+    `out/micam-vendor/y2slte/test-logs/`). The vendor image is 4 KB larger than the first one
+    (fastboot resized `vendor_a`).
+  - Scaler (root `AGENTS.md` 06/12 scaler entry): odm_a reflashed with the graphs and rodin's memcpy
+    plugin patched by `scripts/micam_stack.sh` (byte-identical to the kit copy), vendor_a three
+    times with the new service: libyuv box filter (SEGV past the app buffer, then fixed), the
+    packed fix (preview at ~18 fps, app closed with ERROR_CAMERA_DEVICE after ~2 s: run
+    `20261206T134832Z`), then the bilinear filter without `xiaomi.performance.dump.enabled`
+    (vendor SHA-256 `653efa1c…`, block device checked); then the graphs with the virtual-sink
+    and per-sink scaler fixes tried with a bind mount over `simplepreview.json` (the file is
+    pushed under a new name: a pushed file relabeled `vendor_configs_file` cannot be
+    overwritten by shell), and vendor `bbe4a506…` + odm `c8d5327f…` flashed together (banded
+    scaler, 30 rewritten graphs), then odm `8bb27b4f…` with the chained scalers (tested first
+    with a bind mount; run `20261206T141437Z`: preview without drops, photos saved, but the app
+    preview was green), then odm `5c559d0f…` with rodin's virtual-sink shape (bind-mount run
+    `20261206T143244Z`: live preview, photo saved; block device checked; after the reboot, run
+    `20261206T143959Z`: live preview and photo `IMG_20261206_114012.jpg`, 4032x3024). The app
+    ignores a synthetic tap on the shutter while the preview requests fail; the volume key
+    (`input keyevent KEYCODE_VOLUME_DOWN`) also takes a photo. The mkfs.erofs of the repack is the
+    project one (`out/tools/erofs-utils`, 1.8.4); the system 1.9 failed with EINVAL.
+  - Step 5 (root `AGENTS.md`, post-processing entry): vendor `2ee6780d…` and odm `7e051652…`
+    flashed with the `filter` and `watermarkV2` plugins and the snapshot graphs without the gain
+    map branch (`out/micam-vendor/y2slte/apply_stage.sh` lays a newer stack); then odm
+    `5c559d0f…` (virtual-sink preview graphs), vendor `4f64b370…`/`a13bea2a…`/`c5eb79f2…`
+    (`hyos_misys_service`, conf `int32` fix; `apply_module_again.sh` redoes the module's
+    SELinux, `reflash_vendor.sh` packs and flashes vendor) and odm `e22adb19…` (swjpegencode on
+    the watermark's port 0): the HyperOS camera app saves photos with the frame watermark
+    (run `20261206T151800Z`). The init compiles the vendor CIL at boot (the precompiled policy's
+    system hash differs), so `vendor_sepolicy.cil` changes need no precompile.
+  - 06/12/2026 (root `AGENTS.md`, camera test follow-up): vendor `6fe3e36d…` and odm
+    `d263e0da…` flashed by `out/micam-vendor/y2slte/reflash_both.sh` (vendor and odm together)
+    with the video graphs and stream configuration, the accumulated settings (zoom, exposure,
+    focus), the scaler layout check and `beautyVersion`. A rebuilt service binary cannot be
+    bind-mounted from `/data` (nosuid: init's exec is denied), only libraries and configuration
+    files; a new service needs an image. Device test pending.
+  - 06/12/2026, owner's test of that image: zoom works up to 8x, 0.6x dead, video blurred
+    without options. Bind-mount test (root `AGENTS.md`, video preview entry): with the new
+    `libmialgoengine_custom.so`, `hyos_micam.conf` and regenerated rearsimplevideo/simplepreview
+    graphs the video preview runs with the 1080/30 options; recording stops after ~3 s. On the
+    device, bind mounts are done by scripts run with `su --mount-master -c "sh script"`
+    (inline quoting through `adb shell` ran the commands as shell); a file once bound cannot be
+    overwritten by `adb push`, so each test pushes a new name. The bind mounts stay until a
+    reboot.
+  - Restore: `fastboot flash vendor_a/odm_a` with the backup images from fastbootd.
+  - 06/12/2026, recording (root `AGENTS.md`, video recording entry): vendor `81467ea6…` then
+    `4aee346c…` (odm `a888e5f3…` unchanged) flashed by `reflash_both.sh`, with the new mapper
+    copied into the work tree. The HyperOS camera app records 720p HEVC (`VID_20261206_165503`,
+    run `20261206T195443Z-rec-nv12m`). Device notes: `input tap` needs
+    `persist.security.adbinput=1` (it was empty after a reflash and was set again on the device before the test); the
+    KernelSU `su` domain cannot relabel a file to `hal_camera_default_exec`, so only libraries
+    and configuration files can be bind-mounted; stacking a second bind mount on a busy library
+    works (umount fails with EBUSY); `pkill -f` with the target's name inside an `su -c` string
+    kills the `su` shell itself (use `kill $(pidof …)`); stream the logcat to a file during a
+    test, the core overflows the ring.
+  - 06/12/2026, 60 fps video (root `AGENTS.md`, 60 fps video entry): bind mounts of
+    `libmicamera_adapter.so` (`vendor_file`, pushed as `adapter_fps60.so`: a file already
+    relabeled in `/data/local/tmp/hyos-graphs` cannot be overwritten by `adb push`, push under a
+    new name) and `hyos_micam.conf` (`vendor_configs_file`). The app offers 1080 60 and records
+    1080p60 (`VID_20261206_171310`, run `20261206T201243Z-fps60`). Gone after a reboot until the
+    next vendor image.
+  - 06/12/2026, 60 fps drops (same entry): adapter bound as `adapter_fps60b.so`; 3.5 minutes of
+    60 fps video preview without a drop (before: one about every minute). Run logs in
+    `20261206T201243Z-fps60/logcat3.txt` (drops) and `logcat4.txt` (fixed).

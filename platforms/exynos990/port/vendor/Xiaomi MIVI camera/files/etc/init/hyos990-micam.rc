@@ -1,0 +1,26 @@
+# HyOS990: the Xiaomi MIVI camera provider (port/vendor/Xiaomi MIVI camera). Same service name as
+# the LineageOS Samsung provider it replaces, with rodin's camerahalserver settings.
+service vendor.camera.provider /vendor/bin/hw/hyos_micam_service
+    interface aidl android.hardware.camera.provider.ICameraProvider/internal/0
+    interface aidl vendor.xiaomi.hardware.aidlbgservice.IBGService/default
+    class hal
+    user cameraserver
+    group audio camera input drmrpc usb sdcard_rw system media graphics
+    ioprio rt 4
+    capabilities SYS_NICE
+    task_profiles CameraServiceCapacity MaxPerformance
+
+on post-fs-data
+    # MIVI offline logs and DSAC storage (rodin init.mt6899.rc); the files get our label.
+    mkdir /data/vendor/camera 0770 cameraserver system
+    mkdir /data/vendor/camera/offlinelog 0777 cameraserver audio
+    restorecon_recursive /data/vendor/camera
+
+# A minimal Xiaomi IMiSysImpl confined to /data/vendor/camera (hyos_misys_service): the HyperOS
+# camera app copies the MIVI watermark layouts there through it. Same user as the provider, which
+# reads them; the domain is the provider's (file_contexts.txt).
+service vendor.misys.hyos /vendor/bin/hw/hyos_misys_service
+    interface aidl vendor.xiaomi.hardware.misys.common.IMiSysImpl/default
+    class hal
+    user cameraserver
+    group camera system

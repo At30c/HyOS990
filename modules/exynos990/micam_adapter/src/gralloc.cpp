@@ -1,0 +1,247 @@
+// HyOS990: buffer import for the Samsung camera HAL, straight on the vendor gralloc module.
+//
+// The MIVI AIDL device hands the adapter raw handles (fds duplicated from the framework's
+// buffers); a camera3 HAL takes imported ones. The import is what the passthrough HIDL mapper
+// does over gralloc1: native_handle_clone + retain, and release (+ close/delete unless the
+// module declares RELEASE_IMPLY_DELETE) on free. gralloc0 modules use registerBuffer.
+// libui is not used: the service runs rodin's libui (the GraphicBuffer layout of the MIVI core),
+// whose mapper choice rejected the framework's handles (04/12/2026, importBuffer error 2 on every
+// buffer, black preview), while the gralloc module accepts both its own and the AIDL
+// allocator's handles. By At30c, GPL-3.0-or-later.
+#include "gralloc.h"
+
+#include <cutils/native_handle.h>
+#include <hardware/gralloc.h>
+#include <hardware/gralloc1.h>
+#include <hardware/hardware.h>
+
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/uio.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <cerrno>
+#include <cstdio>
+#include <cstdint>
+#include <mutex>
+#include <utility>
+
+#include "log.h"
+
+namespace {
+
+struct Gralloc {
+    const hw_module_t* module = nullptr;
+    gralloc1_device_t* device = nullptr;  // gralloc1
+    GRALLOC1_PFN_RETAIN retain = nullptr;
+    GRALLOC1_PFN_RELEASE release = nullptr;
+    bool releaseImpliesDelete = false;
+    bool ready = false;
+};
+
+const Gralloc& gralloc() {
+    static Gralloc g;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        if (hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &g.module) != 0 || g.module == nullptr) {
+            ALOGE("gralloc: no module");
+            return;
+        }
+        uint32_t major = (g.module->module_api_version >> 8) & 0xff;
+        if (major < 1) {
+            g.ready = reinterpret_cast<const gralloc_module_t*>(g.module)->registerBuffer != nullptr;
+            ALOGI("gralloc: %s, gralloc0", g.module->name);
+            return;
+        }
+        if (gralloc1_open(g.module, &g.device) != 0 || g.device == nullptr) {
+            ALOGE("gralloc: gralloc1_open failed");
+            return;
+        }
+        g.retain = reinterpret_cast<GRALLOC1_PFN_RETAIN>(
+                g.device->getFunction(g.device, GRALLOC1_FUNCTION_RETAIN));
+        g.release = reinterpret_cast<GRALLOC1_PFN_RELEASE>(
+                g.device->getFunction(g.device, GRALLOC1_FUNCTION_RELEASE));
+        uint32_t count = 0;
+        g.device->getCapabilities(g.device, &count, nullptr);
+        int32_t caps[16] = {};
+        if (count > 16) count = 16;
+        g.device->getCapabilities(g.device, &count, caps);
+        for (uint32_t i = 0; i < count; ++i) {
+            if (caps[i] == GRALLOC1_CAPABILITY_RELEASE_IMPLY_DELETE) g.releaseImpliesDelete = true;
+        }
+        g.ready = g.retain != nullptr && g.release != nullptr;
+        ALOGI("gralloc: %s, gralloc1%s%s", g.module->name, g.ready ? "" : " without retain/release",
+              g.releaseImpliesDelete ? ", release implies delete" : "");
+    });
+    return g;
+}
+
+// Reads memory without faulting (EFAULT instead of SIGSEGV on an unmapped address).
+bool safeRead(const void* address, void* out, size_t size) {
+    struct iovec local = {out, size};
+    struct iovec remote = {const_cast<void*>(address), size};
+    return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(size);
+}
+
+bool isHandle(const void* address) {
+    int head[3];
+    return safeRead(address, head, sizeof(head)) &&
+           head[0] == static_cast<int>(sizeof(native_handle_t)) && head[1] >= 1 && head[1] <= 4 &&
+           head[2] >= 0 && head[2] <= 64;
+}
+
+// The handle behind what the MIVI core passes: a buffer_handle_t* for its internal streams; with
+// HAL buffer management (05/12/2026) another wrapper. Looks through the first words of the object
+// and one more level of pointers.
+const native_handle_t* findHandle(const void* object) {
+    uint64_t words[8];
+    if (!safeRead(object, words, sizeof(words))) return nullptr;
+    for (uint64_t word : words) {
+        if (word < 0x10000 || (word & 7) != 0) continue;
+        if (isHandle(reinterpret_cast<const void*>(word))) {
+            return reinterpret_cast<const native_handle_t*>(word);
+        }
+    }
+    for (int i = 0; i < 8; ++i) {
+        uint64_t word = words[i];
+        if (word < 0x10000 || (word & 7) != 0) continue;
+        uint64_t inner[8];
+        if (!safeRead(reinterpret_cast<const void*>(word), inner, sizeof(inner))) continue;
+        for (int j = 0; j < 8; ++j) {
+            if (inner[j] < 0x10000 || (inner[j] & 7) != 0) continue;
+            if (isHandle(reinterpret_cast<const void*>(inner[j]))) {
+                static std::atomic<int> noted{0};
+                if (noted++ < 2) ALOGI("findHandle: handle at word %d, then word %d", i, j);
+                return reinterpret_cast<const native_handle_t*>(inner[j]);
+            }
+        }
+    }
+    return nullptr;
+}
+
+void dropClone(native_handle_t* clone) {
+    native_handle_close(clone);
+    native_handle_delete(clone);
+}
+
+}  // namespace
+
+namespace hyos::micam {
+
+buffer_handle_t importBuffer(const native_handle_t* raw) {
+    if (raw == nullptr) return nullptr;
+    const Gralloc& g = gralloc();
+    if (!g.ready) return nullptr;
+    // A native_handle starts with version == sizeof(native_handle_t). The MIVI core hands the
+    // buffers of its internal streams (the ZSL queue of mivivendorstreamconfig) as a pointer to
+    // the handle field of their ANativeWindowBuffer, i.e. a buffer_handle_t* (04/12/2026:
+    // +0 a heap pointer, +8 the usage 0x20000, then zeros); the framework's buffers come as the
+    // handle itself. Both are accepted.
+    if (raw->version != static_cast<int>(sizeof(native_handle_t))) {
+        const native_handle_t* inner = findHandle(raw);
+        if (inner == nullptr) {
+            uint64_t words[6] = {};
+            safeRead(raw, words, sizeof(words));
+            ALOGE("importBuffer: %p is neither a native handle nor a pointer to one "
+                  "(%#llx %#llx %#llx %#llx %#llx %#llx)", raw,
+                  (unsigned long long)words[0], (unsigned long long)words[1],
+                  (unsigned long long)words[2], (unsigned long long)words[3],
+                  (unsigned long long)words[4], (unsigned long long)words[5]);
+            return nullptr;
+        }
+        static std::once_flag noted;
+        std::call_once(noted, [] { ALOGI("importBuffer: buffer_handle_t* from the MIVI core"); });
+        raw = inner;
+    }
+    {
+        // Diagnostics (04/12/2026): the handle layout (which fd holds the image).
+        static std::atomic<int> logged{0};
+        if (logged++ < 4) {
+            char sizes[160] = {};
+            int used = 0;
+            for (int i = 0; i < raw->numFds && i < 4 && used < 140; ++i) {
+                off_t s = lseek(raw->data[i], 0, SEEK_END);
+                used += snprintf(sizes + used, sizeof(sizes) - used, " fd%d=%lld", i,
+                                 static_cast<long long>(s));
+            }
+            ALOGI("importBuffer: handle fds %d ints %d:%s", raw->numFds, raw->numInts, sizes);
+        }
+    }
+    native_handle_t* clone = native_handle_clone(raw);
+    if (clone == nullptr) {
+        ALOGE("importBuffer: clone failed (fds %d, ints %d, errno %d)", raw->numFds, raw->numInts,
+              errno);
+        return nullptr;
+    }
+    int err;
+    if (g.device != nullptr) {
+        err = g.retain(g.device, clone);
+    } else {
+        auto* module = reinterpret_cast<const gralloc_module_t*>(g.module);
+        err = module->registerBuffer(module, clone);
+    }
+    if (err != 0) {
+        ALOGE("importBuffer: %d (fds %d, ints %d)", err, raw->numFds, raw->numInts);
+        dropClone(clone);
+        return nullptr;
+    }
+    return clone;
+}
+
+void freeBuffer(buffer_handle_t handle) {
+    if (handle == nullptr) return;
+    const Gralloc& g = gralloc();
+    auto* clone = const_cast<native_handle_t*>(handle);
+    if (g.device != nullptr) {
+        int err = g.release(g.device, clone);
+        if (err != 0) ALOGW("freeBuffer: %d", err);
+        if (!g.releaseImpliesDelete) dropClone(clone);
+    } else {
+        auto* module = reinterpret_cast<const gralloc_module_t*>(g.module);
+        module->unregisterBuffer(module, clone);
+        dropClone(clone);
+    }
+}
+
+}  // namespace hyos::micam
+
+namespace hyos::micam {
+
+bool isEmptyBuffer(const native_handle_t* raw) {
+    if (raw == nullptr) return true;
+    if (isHandle(raw)) return false;
+    return findHandle(raw) == nullptr;
+}
+
+}  // namespace hyos::micam
+
+namespace hyos::micam {
+
+bool swapChroma(buffer_handle_t handle, uint32_t width, uint32_t height) {
+    if (handle == nullptr || handle->numFds < 1 || width == 0 || height == 0) return false;
+    const int fd = handle->data[0];
+    const off_t size = lseek(fd, 0, SEEK_END);
+    const size_t luma = static_cast<size_t>(width) * height;
+    const size_t chroma = luma / 2;
+    if (size < 0 || static_cast<size_t>(size) < luma + chroma) return false;
+    void* map = mmap(nullptr, static_cast<size_t>(size), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (map == MAP_FAILED) return false;
+    dma_buf_sync sync{DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW};
+    ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+    auto* words = reinterpret_cast<uint64_t*>(static_cast<uint8_t*>(map) + luma);
+    const size_t count = chroma / sizeof(uint64_t);
+    for (size_t i = 0; i < count; ++i) {
+        const uint64_t x = words[i];
+        words[i] = ((x & 0x00ff00ff00ff00ffULL) << 8) | ((x >> 8) & 0x00ff00ff00ff00ffULL);
+    }
+    auto* tail = reinterpret_cast<uint8_t*>(words + count);
+    for (size_t i = 0; i + 1 < chroma % sizeof(uint64_t); i += 2) std::swap(tail[i], tail[i + 1]);
+    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW;
+    ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+    munmap(map, static_cast<size_t>(size));
+    return true;
+}
+
+}  // namespace hyos::micam

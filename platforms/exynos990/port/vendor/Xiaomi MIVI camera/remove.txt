@@ -1,0 +1,5 @@
+# The LineageOS Samsung camera provider: its service name and instance (vendor.camera.provider,
+# ICameraProvider/internal/0) are taken by hyos_micam_service (etc/init/hyos990-micam.rc). The
+# binary and its libraries stay, unused.
+etc/init/android.hardware.camera.provider-service.samsung.rc
+etc/vintf/manifest/android.hardware.camera.provider-service.samsung.xml

@@ -6086,3 +6086,802 @@ User request: continue the OTA project (ShitStockMod model).
   Atmos moved to "Works", the old "not mapped" line was stale).
 - Cleanup with the owner's approval: old OTA parts (0.2.2-0.2.4), the 0.2.6 test base, test OTAs,
   the unpublished 0.2.1→0.2.2 incremental and two analysis trees (~50 GB) removed from `out/`.
+
+## 04/12/2026 — MediaTek camera reference (analysis only)
+
+- Downloaded and extracted the `rodin` HyperOS 4 China ROM (OS4.0.4.0.XOJCNXM, MediaTek) to
+  `out/downloads/hyperos/rodin/` and `out/extract/hyperos/rodin/` to study the camera
+  post-processing outside Qualcomm.
+- Finding: the MIVI framework (`libmicamera_aidl_provider/device`, `libmicamera_hal_core`,
+  `libmicamera_hal_policy`, `libmialgoengine`) has no MediaTek dependency; the only platform part
+  is `libmicamera_adapter`, reached through the single symbol `getAdapterProviderInstance()`
+  (same contract on nezha, whose adapter wraps `camera.qcom.so`). ArcSoft RAW/night/SR plugins and
+  `misat` are CPU/OpenCL with Mali-G77 tuning; APU (`libneuron_runtime`) and MTK ISP plugins are
+  not portable. SAT lens geometry is plain JSON; `CameraPlatformInfo.bin` is XOR-obfuscated JSON.
+- Changed: `docs/camera-hyperos.md` (new section), `CLAUDE.md`. No code, build or device test.
+- Pending: decide whether to write an Exynos `libmicamera_adapter` (large reverse-engineering
+  job); the tele via the Samsung seamless zoom camera 20 stays the next camera step. Delete the
+  rodin download/extraction (~24 GB) when no longer needed.
+
+## 04/12/2026 — Exynos MIVI adapter: full chain mapping (analysis only)
+
+- The user chose to write our own Exynos `libmicamera_adapter` for the rodin MIVI framework and
+  asked for the whole chain to be mapped before coding. Record: `docs/micam-adapter.md`.
+- Mapped: the core ↔ adapter ABI (entry points, `AdapterManager`, vtable slot order of the
+  provider/device/session/callback/image buffer/customization/metadata/platform info/feature
+  decision interfaces), the structure offsets from the AIDL conversion functions, the
+  `MiMetadata`/`MetaImplBase` model, the `PlatformInfoHolder` sret slots, plugin loading
+  (`miviconnect` → `ProviderManager::add`) and the plugin base vtable, the platform plugins
+  (`hwhalproc`, `hwproc`, `hwjpeg`, `hwstream`: thin wrappers over the MTK
+  `MiPluginAdaptor` in `libcom.xiaomi.hwadapter.postprocinterface`), the configuration files and
+  mode graphs (node use, link formats), and the vendor tag inventory with app types.
+- Key findings: the core passes standard Android formats through (it converts only four MTK
+  private ones), so our own stream configuration JSONs and YUV-only graphs work; the Samsung HAL
+  has no YUV or RAW reprocessing (only private reprocessing on camera 0), so the MTK `Raw2Yuv`
+  nodes and the RAW plugins need a RAW → YUV step we do not have; `hwjpeg` can use the Exynos
+  `libhwjpeg` (or rodin's `swjpegencode`); nezha's plugin base differs by two slots, so all
+  plugins come from rodin.
+- New tools: `modules/exynos990/micam_adapter/tools/vtables.sh` (vtable dump of an ARM64 ELF),
+  `retkind.sh` (return convention hint), `app_tag_types.pl` (MiuiCamera smali → vendor tag
+  names and Java types). Analysis outputs in `out/analysis/micam-adapter/` (vtables, plugin
+  vtables for rodin and nezha, asm, tags, stripped JSONs, `graph-links.tsv`).
+- Changed: `docs/micam-adapter.md` (new), `docs/camera-hyperos.md`, `CLAUDE.md`, this file. No
+  code built, no device test.
+- Pending: the plugin structure layouts (`CreateInfo`, `ProcessRequestInfo[V2]`,
+  `MiaNodeInterface`...), the remaining struct tails; then the ABI headers and the null adapter
+  on the device (plan in the doc).
+
+## 04/12/2026 — MIVI HAL: runtime and system requirements (analysis only)
+
+- At the user's request, a complete analysis of what the MIVI camera HAL needs and how it works,
+  recorded in `docs/micam-adapter.md` (new sections "How the framework works", "What the HAL
+  needs", "Adapter contract", "Engine customization library"; plugin ABI extended).
+- Findings: a second platform library, `libmialgoengine_custom.so` (`GetInstance()` →
+  `CustomizationManagerImpl`: graph pruning, EXIF extras, the engine buffer allocator over MTK
+  `libmtkcam_imgbuf_v2`), must also be written for Exynos; the core picks its platform branches
+  from `"Soc"` in `mivisettings.json` (keep `MTK`); `CameraManager::initialize` exposes the
+  adapter cameras plus two mock cameras; the core registers `IBGService/default` itself;
+  `MiaNodeInterface`, `ImageParams` and `MiImageBuffer` layouts decoded; rodin's `memcpy`
+  plugin is the template for pass-through `hwhalproc`/`hwproc`; the static and result
+  `xiaomi.*` keys the core reads are tabulated.
+- New tool: `modules/exynos990/micam_adapter/tools/strrefs.pl` (Perl: per function, the C
+  strings built with adrp+add and the PLT calls). Outputs in `out/analysis/micam-adapter/`:
+  `stack-closure.tsv`, `props.tsv`, `source-paths.tsv`, `core-methods.tsv`, `strrefs/`,
+  `tag-users.tsv`, `rodin-engine_custom.vt`.
+- Changed: `docs/micam-adapter.md`, `CLAUDE.md`, this file. No code built, no device test.
+- Pending: `CreateInfo`/`ProcessRequestInfo` tails and the remaining struct tails; SELinux rules
+  from device denials; then the ABI headers and the null adapter.
+
+## 04/12/2026 — MIVI HAL: remaining structures, vendor tags and SELinux (analysis only)
+
+- Finished the offline decoding for the adapter in `docs/micam-adapter.md`: `micam::Stream`
+  owner@100 and POD tail, the two `shared_ptr`s in `StreamBuffer`, `StreamBufferRet`,
+  `VendorTagSection`/`VendorTag`, `CameraResourceCost`; offline sessions and concurrent stream
+  combinations are not needed. Plugin side: `CreateInfo` fields (camera id, operation mode,
+  session metadata, sizes, roleId), the metadata `shared_ptr`s in `ImageParams`, the
+  `ProcessRequestInfo` maps.
+- The core declares the `com.xiaomi.ext.capabilities` and `com.xiaomi.ext.control`/
+  `com.xiaomi.control` vendor tag sections itself (`mihal::getExtendGlobalSections`, reached
+  through a veneer); the adapter must not repeat them.
+- Rodin SELinux read: `mtk_hal_camera` domain, `hal_aidlbgservice_service` for `IBGService`
+  (camera app and Gallery clients), `hal_dynamic_camera_service`, `/data/vendor/camera` as
+  `vendor_data_file`, GPU and DMA-BUF heaps.
+- `strrefs.pl` accepts an address range `0xSTART-0xEND` instead of a name regex, for functions
+  reached through veneers.
+- Changed: `docs/micam-adapter.md`, `modules/exynos990/micam_adapter/tools/strrefs.pl`, this
+  file. No code built, no device test.
+- Still unknown and not needed for pass-through plugins: total `ImageParams` size, part of
+  `CreateInfo`, the `ProcessRequestInfo` tail and V2. Needs the device: SELinux denials and
+  confirming that the vendor operation mode and internal streams reach the adapter. Next: ABI
+  headers and the null adapter.
+
+## 04/12/2026 — Exynos MIVI adapter: ABI headers and null adapter (plan steps 1–2)
+
+- **Why:** the owner asked for the headers and the minimal adapter. This is the first code of
+  the adapter that runs the rodin Xiaomi MIVI camera framework on the Samsung HAL3.
+- **New files:**
+  - `modules/exynos990/micam_adapter/`:
+    - `include/micam_adapter/abi.h`: the whole core ↔ adapter ABI;
+    - `src/`: `abi_check.cpp`, `metadata.*` (`MetaImplBase` over AOSP `camera_metadata`),
+      `tags.*` (AOSP and vendor name lookup, vendor tag ops installed from
+      `overrideVendorTagSection`) and `adapter.cpp` (null provider with zero cameras,
+      `CustomizationIntf`, `PlatformInfoHolder` with the MTK defaults, `AdapterManager`, the
+      two exports);
+    - `service/main.cpp`: `hyos_micam_service`, which replaces rodin's camerahalserver main
+      and has a `--no-register SECONDS` probe mode;
+    - `tests/vtable_slots.cpp` and `tests/null_test_device.sh`.
+  - `configs/micam-adapter/CMakeLists.txt`.
+  - `scripts/micam_adapter_build.sh`: host vtable test, NDK r25c build against the port
+    libraries, then the audit (ARM64, no RPATH or `libc++_shared`, SONAME, exact exports, every
+    undefined symbol resolved in the link inputs or the NDK libc stubs). It publishes to
+    `out/micam-adapter/<device>/`.
+  - `scripts/micam_test_kit.sh` (`prepare` / `run`).
+- **Changed files:**
+  - `scripts/dependencies.sh`: `HYOS_MICAM_RODIN_DEVICE`/`VERSION`, and `g++` in the camera
+    group;
+  - `docs/micam-adapter.md`: new "Implementation" section, status, plan steps marked;
+  - `README.md`, `modules/exynos990/README.md`, `CLAUDE.md`.
+- **Checks:**
+  - every structure offset and size passes as a static_assert under the NDK compiler. bionic's
+    `shared_mutex` measured 140 bytes, not 144, so `MetaImplBase` is 168 bytes;
+  - the host vtable test passes against the rodin listings;
+  - the build `out/micam-adapter/y2slte/result.AFV9m2` passed the audit with an empty
+    missing-symbol list;
+  - the kit `out/micam-adapter/y2slte/test-kit` is 65 MB, with 43 rodin libraries and no
+    MediaTek library (`libmialgoengine_custom.so` left out on purpose).
+- **Pending:**
+  - Run `bash scripts/micam_test_kit.sh y2slte run` on the phone (root). It checks the linker
+    closure, the core start-up with zero cameras, `IBGService` without VINTF and the denials
+    (not representative under su).
+  - The `IImageBuffer::getHandle` return convention is still unverified.
+  - No port module (VINTF, rc, SELinux) and no image build.
+  - Next: step 3, pass-through of the Samsung cameras.
+
+## 04/12/2026 — Exynos MIVI adapter: Samsung camera pass-through (plan step 3)
+
+- **Why:** the owner asked for step 3. The adapter now hands the Samsung HAL3 cameras to the
+  Xiaomi MIVI framework, instead of listing none.
+- **New files** (`modules/exynos990/micam_adapter/`):
+  - `src/provider.{h,cpp}`: the provider and devices over `camera.exynos990.so`. Start-up
+    follows the AOSP legacy provider: `init`, vendor tags, `set_callbacks`, `get_camera_info`.
+    - Vendor tags: the Samsung sections with their ids, then the Xiaomi sections numbered after
+      them, below the core's `0xF000`.
+    - Characteristics: a Samsung clone, plus the configured values and roles, listed in
+      `availableCharacteristicsKeys`, returned as `MiMetadata` through the rodin
+      `metadatautils` constructor.
+    - Also resource cost, torch, physical camera characteristics, device state, and status
+      callbacks to the framework.
+    - `open` waits for step 4.
+  - `src/config.{h,cpp}`: the `hyos_micam.conf` parser (`module`, `camera <id> <role>`,
+    `tag`, `set`, `copy`; tags are read in a first pass).
+  - `hyos_micam.conf`: cameras 0 → role 0, 1 → 1, 2 → 21 (tele 52 waits for step 6). It
+    declares 761 Xiaomi tags: the app keys with their types, plus `MiviVersion`,
+    `quick_view_mask`, `xiaomi.scaler.availableStreamConfigurations` and
+    `xiaomi.sensor.info.activeArraySize`, without the core's own tags. It copies the scaler
+    configurations and the active array size.
+  - `tests/config_test.cpp`.
+- **Changed files:**
+  - `include/micam_adapter/abi.h`: `IMicamProviderCallback` (3 methods, from the
+    `AidlCameraProvider` vtable), `CameraDeviceStatus` and `TorchModeStatus`;
+  - `src/adapter.cpp`: the null provider was removed;
+  - `tests/vtable_slots.cpp`: callback slots;
+  - `tests/null_test_device.sh` renamed to `tests/load_test_device.sh`; it stops and restarts
+    `vendor.camera.provider` around the run;
+  - `configs/micam-adapter/CMakeLists.txt`, `scripts/micam_adapter_build.sh` (camera3 and
+    libhardware headers, metadatautils link input, config host test, conf in `vendor/etc`) and
+    `scripts/micam_test_kit.sh` (conf in the kit);
+  - `docs/micam-adapter.md`: implementation, status, plan, and the role numbers corrected to
+    the app's (20 tele, 21 ultra-wide);
+  - `README.md`, `modules/exynos990/README.md`, `CLAUDE.md`.
+- **Checks:**
+  - The host tests pass: the vtable slots, and the config test on the shipped file and on a
+    synthetic one. The config test caught `copy` lines naming tags declared later; that was
+    fixed with the two-pass parse.
+  - `out/micam-adapter/y2slte/result.WJdpBZ` passed the export and symbol audit. The adapter is
+    110 KB, and the `MiMetadata` constructor and destructor resolve in metadatautils.
+  - The kit was prepared again (65 MB, 43 rodin libraries, no MediaTek library).
+- **Pending:**
+  - Run `bash scripts/micam_test_kit.sh y2slte run` on the phone (root). It checks whether the
+    Samsung module loads in the MIVI process, whether the core accepts the three cameras
+    (`updateStaticInfo`, mock cameras), whether `IBGService` registers, and which tags are
+    still missing.
+  - Not validated: the callback and status values are read from the disassembly only, and the
+    205 framework-only tags have no known type.
+  - No port module and no image build.
+  - Next: step 4, sessions.
+
+## 04/12/2026 — Exynos MIVI adapter: camera sessions (plan step 4)
+
+- **Why:** the owner asked for step 4. The adapter now runs the camera sessions over the
+  Samsung camera3 devices.
+- **New files** (`modules/exynos990/micam_adapter/`):
+  - `src/session.{h,cpp}`: `IMicamDeviceSession` over `camera3_device_t`, following the AOSP
+    HIDL camera3 session.
+    - Streams: persistent `camera3_stream_t` per id. Usage goes in as consumer and comes back
+      as producer; data spaces are mapped to the legacy values; Xiaomi vendor operation modes
+      become `NORMAL`; a failed configuration is rolled back.
+    - Requests: buffers are imported and cached per (stream, buffer id); the HAL gets
+      duplicates of the acquire fences.
+    - Results return the framework's exact `StreamBuffer` (the core's `shared_ptr`s
+      included). Release fences are waited for and closed, so the framework gets -1.
+    - Also shutter and error notifications, physical camera settings and metadata, flush,
+      close, and the 3.6 calls only on 3.6 devices.
+  - `src/gralloc.{h,cpp}`: buffer import through the port vendor's libui `GraphicBufferMapper`
+    (`Singleton::getInstance`, `importBufferNoValidate`, `freeBuffer`), bound by symbol name.
+    The framework hands raw handles: libmicamera_aidl_device only duplicates the fds, and the
+    MTK adapter imports them itself.
+  - `tests/session_probe.cpp` (`hyos_micam_probe`): a device test of the sessions without the
+    core. It runs one YUV output with AHardwareBuffer buffers through 60 requests, checks
+    shutters, results, statuses and fps, and dumps the last frame as I420.
+- **Changed files:**
+  - `include/micam_adapter/abi.h`: `MiMetadata::isEmpty` (exported by metadatautils; checked
+    against its code: write cache size, then `isEmptyImpl` at vtable slot 12);
+  - `src/provider.cpp`: `open` goes to `openSession`; `isStreamCombinationSupported` uses the
+    module;
+  - `configs/micam-adapter/CMakeLists.txt`: new sources, libui link, probe target;
+  - `scripts/micam_adapter_build.sh`: libui and libnativewindow as link inputs, probe audited
+    and published in `test/`;
+  - `scripts/micam_test_kit.sh`: probe in the kit, `--cameras` (validated as digits);
+  - `tests/load_test_device.sh`: the probe on each camera first, then the service;
+  - `docs/micam-adapter.md`, `README.md`, `modules/exynos990/README.md`, `CLAUDE.md`.
+- **Checks:**
+  - `out/micam-adapter/y2slte/result.rtVSZF` built with `-Werror` and passed the export and
+    symbol audit (adapter 141 KB, probe 31 KB); the host tests pass.
+  - The kit was prepared again (65 MB, 43 rodin libraries, no MediaTek library).
+  - A review before building fixed three issues: the buffer cache key could collide (now
+    `std::map` on the pair); a buffer in flight could be re-imported; and a failed request did
+    not undo the buffers already registered.
+- **Found:** rodin's `mivivendorstreamconfig.json` asks the vendor for MTK private formats
+  (`0x2201`, `0x1000`, `0x201e`) next to RAW16, NV21 and Y8 in every mode. Preview in the app
+  therefore needs our own stream configuration, besides the port module.
+- **Pending:**
+  - Run `bash scripts/micam_test_kit.sh y2slte run` on the phone. It covers buffer import
+    through libui, 60 frames per camera, fps, the I420 frames, and then the service with the
+    core.
+  - Then: our own stream configuration and the port module for preview in the app.
+  - No image build.
+
+## 04/12/2026 — Exynos MIVI adapter: first device run (plan steps 2 to 4)
+
+- **Why:** the phone was connected, so the test kit was run (`bash scripts/micam_test_kit.sh
+  y2slte run`, ROM 0.2.8).
+- **Session probe:** PASS on cameras 0, 1 and 2. Each ran 60 YUV frames at 1280x720 with no
+  errors, at 16.6 fps (probably the dark room, to recheck with light). Buffer import through the
+  vendor libui works. The front camera frame shows the scene; the rear ones show sensor noise
+  (phone on its back).
+- **Service, first run:** it failed to link. rodin's `libcameraopt.so` imports the unmangled
+  `SetTaskProfiles(int, const std::vector<std::string>&, bool)`, which only the MediaTek vendor
+  libprocessgroup exports.
+  - A static resolution of the whole closure against the phone's `/vendor` and the system
+    libraries that the vendor namespace links found nothing else missing.
+- **Fixes:**
+  - `service/processgroup_compat.cpp` (new): the C entry point, exported by the service
+    executable (`--export-dynamic-symbol`, checked by `scripts/micam_adapter_build.sh`). It
+    forwards to the AOSP `span<const string_view>` form through `dlsym`.
+  - `src/metadata.cpp`: the buffer grows before adding a tag. This removes the
+    `tag 0x800f0000 dropped` log lines; nothing was lost before.
+  - `service/main.cpp`: `--no-register` ends with `_exit`. Returning from `main` aborted with
+    a FORTIFY "destroyed mutex" because the static destructors ran under the core threads.
+  - `configs/micam-adapter/CMakeLists.txt`.
+- **Service, after the fixes** (`result.JqVvbe`):
+  - The MIVI stack loads, and the core takes the adapter, the Samsung module and the three
+    cameras.
+  - The core adds its vendor sections. The provider is created, and the process exits cleanly
+    with no tombstone.
+  - `IBGService` needs a VINTF entry; the HyperOS Gallery asks for it too.
+  - The LineageOS provider restarts after the run.
+- **Documented in:** `docs/micam-adapter.md` (section "Device results"; plan steps 2 to 4
+  tested) and `CLAUDE.md`.
+- **Pending:**
+  - Our own `mivivendorstreamconfig.json`, then the port module (VINTF for the provider and
+    `IBGService`, init service, SELinux, the LineageOS provider disabled), for preview in the
+    app.
+  - Recheck the frame rate with light.
+
+## 04/12/2026 — Exynos MIVI adapter: stream configuration, camera app test, port module
+
+- **Why:** the owner asked for the stream configuration and the port module.
+- **New files:**
+  - `scripts/micam_stack.sh` assembles the MIVI stack as a vendor/odm tree, shared by the kit and
+    the module. It holds:
+    - the adapter;
+    - the rodin library closure, plus rodin's libui in `vendor/lib64/mivi`. A library already in
+      the port is skipped unless it is byte-identical to rodin's, i.e. an earlier run of the
+      module;
+    - the rodin `/odm/etc/camera` configuration;
+    - our `mivivendorstreamconfig*.json`: rodin's modes with only the formats the Samsung HAL
+      produces (NV21 → `YCbCr_420_888`, 33, 34, 35). The MTK private formats, Y8, RAW16 and
+      P010 are dropped, which leaves one YUV ZSL queue per role in the photo modes and none in
+      video.
+  - `platforms/exynos990/port/vendor/Xiaomi MIVI camera` (priority 896, LineageOS, `ENABLED=false`):
+    - `compile.sh` builds the adapter against the port and installs the stack (231 files,
+      66 MB);
+    - `remove.txt` drops the LineageOS provider's rc and VINTF fragment;
+    - `etc/init/hyos990-micam.rc`: `vendor.camera.provider` runs `hyos_micam_service`;
+      `/data/vendor/camera` is relabeled;
+    - VINTF: provider AIDL V2 `internal/0` and `IBGService/default`;
+    - `apply.sh`: `hal_camera_default` domain, plus `hyos_micam_bgservice`,
+      `hyos_micam_data_file` and `persist.vendor.cameraid.` → `vendor_camera_prop`.
+- **Changed files:**
+  - `scripts/micam_test_kit.sh` and `tests/load_test_device.sh`: the kit uses the stack, and
+    `--app` runs the service registered as `ICameraProvider/internal/0` while the camera app
+    is used.
+  - `hyos_micam.conf`: static app tags only when a value is set (457 tags).
+  - `src/gralloc.cpp`: weak `getInstance`, with a fallback that constructs the mapper.
+  - `configs/micam-adapter/CMakeLists.txt` and `scripts/micam_adapter_build.sh`: rodin's libui
+    first in NEEDED, RUNPATH `/vendor/lib64/mivi`, with audit checks for both.
+- **Device tests (test kit, ROM 0.2.8):**
+  - cameraserver took the MIVI provider (5 cameras: 3 adapter, 2 mock).
+  - First attempt: the app crashed at start-up. It treats every *declared* vendor tag as
+    present, and `supportedfeatures.cinelook` had no value. Fixed in `hyos_micam.conf`.
+  - Second attempt: the app opened with the preview and took a photo; the MIVI post-processing
+    is still missing (step 5).
+  - The service then crashed in `~GraphicBuffer`. The core allocates 256 bytes per
+    GraphicBuffer (rodin's libui), while the LineageOS libui uses up to 280. Fixed with rodin's
+    libui in the service process (AIDL allocator V2 + Stable-C mapper already in the vendor).
+    **Not retested** (the phone disconnected).
+- **Checks:**
+  - adapter build and audit (RUNPATH and the libui NEEDED order);
+  - the module's `compile.sh` run alone on the y2slte port;
+  - `apply.sh` on a copy of the port policy, compiled with `secilc` together with system,
+    system_ext, product and odm (exit 0);
+  - `scripts/port.sh plan` (the module is skipped while disabled).
+- **Documented in:** `docs/micam-adapter.md` (sections "Device results", "Stream configuration"
+  and "Port module"), README, `modules/exynos990/README.md` and `CLAUDE.md`.
+- **Pending:**
+  - Retest the app with rodin's libui (`micam_test_kit.sh y2slte run --app`).
+  - Then enable the module and boot a test image: real SELinux denials, service as
+    cameraserver.
+  - Step 5 (post-processing).
+
+## 04/12/2026 (late) — Exynos MIVI adapter: camera app debugging with rodin's libui
+
+- **Why:** with rodin's libui the service no longer crashed, but the camera app preview stayed
+  dark. Device runs with the test kit, ROM 0.2.8.
+- **Fixes:**
+  - `src/gralloc.cpp`: import on the vendor gralloc1 module (clone + retain/release) instead
+    of libui. Its link moves from libui to libhardware and libcutils (`CMakeLists.txt`,
+    `micam_adapter_build.sh`). It also accepts a `buffer_handle_t*`, the form the core uses
+    for its internal streams.
+  - `src/session.cpp`:
+    - a metadata-only request is not sent to camera3: `ERROR_REQUEST` goes to the core and
+      its settings go with the next request;
+    - the first request after a configuration gets the HAL's PREVIEW template under the
+      core's settings (the core sends a 10-entry delta without the fps range, and the HAL
+      started at frame rate 0);
+    - logs: configured streams, first settings, and request/result/shutter counts;
+    - a deadlock that this work introduced in `configureStreams` was fixed.
+  - `scripts/micam_stack.sh`: the MTK `0x1000` stream (stream_prop 17) is kept as
+    YCbCr_420_888.
+  - Test kit:
+    - `--app` opens the camera app itself after cameraserver lists the 5 cameras, and saves
+      screenshots;
+    - the cleanup runs as root;
+    - `hyos_micam.conf` is unchanged.
+- **State:**
+  - the HAL runs and returns results;
+  - the core stops sending requests after the 11th (always the ZSL stream; the preview stream
+    is never used), and the preview stays dark;
+  - suspected: the realtime plugins (`hwhalproc`/`hwproc`, step 5) and the ZSL buffer hold.
+  - `OverrideRequestedConfiguration.opModes` (32773/36869) changed nothing, and the core's
+    logs go through `libcamlog`, not logcat.
+- **Documented in:** `docs/micam-adapter.md` ("Device results", third series), README and
+  `CLAUDE.md`.
+- **Pending:**
+  - Find what makes the core send preview requests: the realtime graph and plugins, the
+    internal stream sizes (both 4032x3024), and the camlog output.
+  - Then step 5.
+  - The port module stays disabled.
+
+## 04/12/2026 (22:30–23:00) — Exynos MIVI adapter: preview chain, autonomous runs
+
+- **Why:** the owner left the phone connected in a lit place until 23:30. The kit opened the
+  camera app by itself.
+- **Kept:**
+  - `scripts/micam_stack.sh`:
+    - rewrites `mivistreamformat.json` (the core picks the preview source by format, 4096);
+    - gives internal streams usage 0x20033.
+  - `service/processgroup_compat.cpp`: defines and exports
+    `MiaPlatformInfo::getInstance()::instance` = `{1, 1, 0}` and its guard. The engine's fd
+    index is 0 instead of the MTK 1, because the Exynos gralloc handle has the image in
+    `data[0]` and metadata in `data[1]`.
+  - `scripts/micam_test_kit.sh`: the kit enables the MIVI logs (`Mivi3LogLevel` 2, all groups).
+  - The adapter logs the handle layout of its first imports.
+  - A temporary mmap wrapper was used and removed.
+- **State:**
+  - the engine maps the buffers and the requests carry both internal streams;
+  - the preview still fails at the algorithm engine: it needs `libmialgoengine_custom.so`. A
+    minimal scratchpad version moves on but aborts in `Pipeline::getOutputLinks`, so the pruner
+    semantics are needed;
+  - the preview graph needs portable plugins and a scaler (`memcpy` needs equal sizes; the
+    internal preview stream is 4032x3024).
+- **Not applied:** the compat mapper changes (metadata for raw handles; real dma-buf
+  `ALLOCATION_SIZE`), which made the engine's buffer size right in a kit-only build.
+- **Documented in:** `docs/micam-adapter.md` ("Device results", fourth series), `CLAUDE.md`.
+- **Pending:**
+  - our `libmialgoengine_custom.so` (pruner/session semantics, allocator);
+  - a YUV-only preview graph with a scaler;
+  - the decision on the compat mapper;
+  - then step 5.
+
+## 05/12/2026 (04:00–04:40) — Exynos MIVI adapter: engine customization, HAL buffer management
+
+- **Why:** the owner gave until 05:20 to keep fixing; the phone stayed connected and locked.
+- **Changed:**
+  - `modules/exynos990/micam_adapter/custom/engine_custom.cpp` and `custom/exports.map` (new):
+    our `libmialgoengine_custom.so`, the MediaTek vtables read from rodin's binary, no-op
+    pruning, empty allocator. Built by `scripts/micam_adapter_build.sh` (CMake target, audit:
+    exports only `GetInstance`) and installed by `scripts/micam_stack.sh`.
+  - `scripts/micam_graphs.pl` (new): bypasses the graph nodes whose plugin is missing.
+    `scripts/micam_stack.sh` ships the CPU-only engine plugins (`memcpy`, `movieeffect`,
+    `movieeffectneon`, `swflip`, `swjpegencode`) and the three ZSL selectors, runs the rewrite and
+    lists both in the manifest.
+  - `src/provider.cpp`: declares `android.info.supportedBufferManagementVersion` (HIDL_DEVICE_3_5);
+    without it cameraserver refused the core's `requestStreamBuffers` and the preview stopped
+    after 12 requests.
+  - `src/session.cpp` (`fetchBuffers`) and `src/gralloc.cpp` (`isEmptyBuffer`, `findHandle`,
+    reads through `process_vm_readv`): internal stream buffers handed without a handle are asked
+    from the core through `IMicamDeviceCallback::requestStreamBuffers`.
+  - `hyos_micam.conf`: seven `com.xiaomi.sessionparams.*` tags that cameraserver's
+    `libcameraimpl.so` writes (clientName and others).
+  - `tests/load_test_device.sh`: opens the camera with the secure camera action (works locked).
+- **Checks:** adapter build and audit passed; device runs in
+  `out/micam-adapter/y2slte/test-logs/20261205T07*`. The integrated kit: no crash, no node
+  failure, no buffer management refusal, requests stop at 34 (private preview pool). With the
+  kit-only compat mapper build (raw-handle metadata, real dma-buf size): 1057 requests and 1051
+  shutters in 40 s, no crash, but the app preview stays empty.
+- **Later (04:37–04:48):** the empty realtime signature came from the undeclared tag
+  `com.xiaomi.mivi2.streaming.postSessionSig` (now in `hyos_micam.conf`, with
+  `com.xiaomi.mivi2.postSessionSig`); the engine then picks `SimplePreview`.
+  `scripts/micam_graphs.pl` also drops nodes left with no output (a virtual node aborted
+  `Pipeline::getOutputLinks`). `service/resize_test.cpp` (test only, exported
+  `hyos_micam_resize`) with a kit-only copy of the `memcpy` plugin pointed at it scales the
+  private preview into the app sink: the app preview turned from black to green (frames reach
+  the app, but zeros; the writes do not reach its buffer yet).
+- **Not applied:** the compat mapper change (`vendor/AIDL graphics`), now shown to be needed by
+  the engine; it changes the mapper for the whole system, so it is the owner's decision. The
+  kit-only `memcpy` → `miReSize` patch was dropped.
+- **Documented in:** `docs/micam-adapter.md` ("Device results", fifth series; "Engine
+  customization library"; Plan step 5), `README.md`, `modules/exynos990/README.md`, `CLAUDE.md`.
+- **Pending:**
+  - the app NV21 buffer layout on the Exynos gralloc (why the resize output does not reach it)
+    and the input UV plane;
+  - a real scaler plugin in place of the kit-only memcpy copy and `resize_test.cpp`;
+  - the types of customizeFunctionMask and trdCloudSwitch (-38);
+  - the mapper decision;
+  - a platform buffer allocator.
+
+## 05/12/2026 (05:05–05:13) — Exynos MIVI adapter: first live preview in the camera app
+
+- **Why:** the owner asked to map the buffer write of the test resize.
+- **Changed:**
+  - `service/resize_test.cpp` (test only): logs the `/proc/self/maps` region of every plane;
+    called as (output, input); takes the width as the output stride when the mapped region
+    cannot hold the announced layout; chroma from the input `plane[1]` in the same order (the owner confirmed the colors).
+  - `tests/load_test_device.sh`: logcat is saved while the test runs (ring buffer overflow).
+- **Findings:** the app sink is announced with stride 1472 but its dma-buf holds 1440 × 1080 ×
+  1.5; the earlier argument swap was wrong (the green run wrote into the input).
+- **Checks:** device runs `out/micam-adapter/y2slte/test-logs/20261205T0808*`–`T0812*`: no crash,
+  ~26 fps, **the HyperOS camera app shows the live preview** (kit only: compat mapper fix and a
+  copy of rodin's memcpy plugin pointed at `hyos_micam_resize`).
+- **Documented in:** `docs/micam-adapter.md` ("Device results", fifth series, item 11), `CLAUDE.md`.
+- **Pending:** exposure check in light (the "180°" was the phone placement); where the stride 1472 comes
+  from; a real scaler plugin; the compat mapper decision; then the port module.
+
+## 05/12/2026 — Stable-C mapper: raw-handle metadata and real ALLOCATION_SIZE
+
+- **Why:** the MIVI engine needs both to map the camera buffers (kit-only build before); the owner
+  allowed the change if nothing breaks.
+- **Changed:** `modules/exynos990/graphics_aidl/src/mapper.cpp`: `getStandardMetadata` accepts a
+  valid raw handle (read-only, stored metadata only for imported buffers);
+  `singleImageBufferBytes` gives `ALLOCATION_SIZE` the real DMA-BUF size for single-fd images
+  (or image + metadata fd of at most 4 KiB); other handles keep the estimate.
+- **Checks:** `scripts/graphics_build.sh` (output in the scratchpad, static audit passed),
+  `tests/test_graphics_install.sh` passed, MIVI kit on the device with the new mapper: live preview,
+  1057 requests in 40 s, no crash. The system mapper on the device is unchanged until a new image.
+- **Documented in:** `docs/aidl-graphics.md`, `docs/micam-adapter.md`, `CLAUDE.md`.
+- **Pending:** boot and general graphics check with the next image; the allocator stride (1472 vs
+  1440 for NV21) left as is.
+
+## 05/12/2026 (05:25–05:40) — Exynos MIVI adapter: photo capture
+
+- **Found:** the shutter makes a still capture, but the core does not know which camera produced the
+  frames: the photographer asks camera -1 (service abort "map::at: key not found" in
+  `CameraManager::getCameraDevice`) and the metadata targets are keyed by role 255, so the ZSL
+  capture times out, the snapshot pool fills and the app freezes. The photo with swapped colors was
+  saved by the app after the abort, not by MIVI.
+- **Changed (test only):** `service/camera_manager_test.cpp` interposes `getCameraDevice` (logs the
+  ids, answers camera 0 when the real call throws); `configs/micam-adapter/CMakeLists.txt`.
+- **Documented in:** `docs/micam-adapter.md` ("Photo capture").
+- **Pending:** the role/master camera id the core reads from requests/results, filled by the
+  adapter; the kit leaves the test running when the host command is interrupted.
+
+## 05/12/2026 (afternoon) — Exynos MIVI adapter: capture chain review
+
+- **Why:** the owner was away and asked to review the post-processing chain for later problems.
+- **Changed:**
+  - `src/session.cpp`: `resultCopy` adds `android.logicalMultiCamera.activePhysicalId` (camera id)
+    to results without it (the policy's master camera); progress lines print the buffers held per
+    stream.
+  - `scripts/micam_graphs.pl`: bypass per port (video graphs kept their sink paths); RAW port
+    formats on the remaining links become `YUV420_NV21`.
+  - `platforms/exynos990/port/vendor/Xiaomi MIVI camera/apply.sh`: system_server and
+    hal_camera_client may find `IBGService` (as in rodin).
+- **Checks:** adapter build passed; every rewritten graph has a source-to-sink path; the port policy
+  with the module compiles with secilc (analysis copy without `functionfs_seclabel`, `-N`, as the
+  original). No device test (phone away).
+- **Documented in:** `docs/micam-adapter.md` ("Capture chain review without the phone").
+- **Pending (device):** the photo with the master id fix; the "held" counts of stream 65538; the
+  video chroma order; full-size delivery needs the port module (IBGService) rather than the kit.
+
+## 05/12/2026 (evening) — Exynos MIVI adapter: JPEG encoder and source ports in the photo graphs
+
+- **Why:** the owner asked to keep reviewing the post-processing chain and the YUV formats.
+- **Found (static, rodin binaries and the 05:25 logs):**
+  - every rodin photo graph ends in JPEG: `hwjpeg` (port 0, MediaTek, missing) and
+    `swjpegencode` (port 1, installed) both feed `jpegrAggr`. The bypass followed port 0, so
+    `swjpegencode` lost its output and was dropped: NormalSnapshot, SatSnapshot and the other
+    photo graphs sent raw YUV straight to the sink;
+  - `swjpegencode` (`JpegCompressor::encode`) takes NV21 (17), YCbCr_420_888 (35) or 0x5659
+    input, is always enabled (`isEnabled` returns 1), and calls `abort()` when its output is not
+    BLOB (33);
+  - the core numbers the engine input ports by the format list of `mivistreamformat.json`; ours
+    has one format per photographer, so only `SourceBuffer` port 0 gets images. Preferring live
+    nodes alone made SatSnapshot read rodin's port 3 (P010 BSS input) and close a loop;
+  - the photo sink is a buffer of the app's snapshot stream (1440x1080, format 35, JFIF
+    dataspace). `PostProcessor::getBuffer` asks for it and, when it is too small for the JPEG,
+    notifies the app through `IBGService` and waits ("snapshot: get_buffer_timeout" otherwise).
+    The full-size photo therefore needs the port module; the test kit cannot register
+    `IBGService`.
+- **Changed:** `scripts/micam_graphs.pl`: an input from a node that stays and that a path from
+  `SourceBuffer` port 0 reaches (per port: a node carries input port p to output port p) wins,
+  then a reached bypassed node, then the port order. The kit's 49 graphs were regenerated.
+- **Checks:** only the 12 photo graphs changed (no preview or video graph); every photo graph is
+  source port 0 → … → `swjpegencode` → sink, with no node left without input or output and no loop
+  (check script in the session scratchpad). The plugin's dependencies and ICC profile are in the
+  kit. No device test.
+- **Documented in:** `docs/micam-adapter.md` ("Capture chain review without the phone").
+- **Pending:** TpSnapshotJpeg (third-party JPEG) only had `hwjpeg` and still has no encoder;
+  NormalPreview and RearHighResolutionInlineVideo read source port 1 (unused today); the origin of
+  the photo with swapped colors (`IMG_20261205_052626.jpg`, saved after the kit's log ended);
+  photo test through the port module.
+
+## 05/12/2026 (night) — Exynos MIVI adapter: first photo runs on the device (kit)
+
+- **Why:** the owner came home and asked for the photo test, then for continuous work on the
+  findings (preview buffers included).
+- **Device runs:** `out/micam-adapter/y2slte/test-logs/20261205T2237*`, `T2244*`, `T2250*`,
+  `T2302*`, the shutter pressed through `su -c input tap` (HyperOS refuses shell input without the
+  USB security switch). Live preview with right colors every time; the app never froze; no
+  tombstone; no photo saved (the app gives up: "capture timeout", `succeed = false`).
+- **Found and fixed:**
+  - the master camera id fix works (`masterId 0`; one `getCameraDevice(-1)` call is still
+    answered for camera 0);
+  - the core sends each photo as six STILL_CAPTURE requests with only the full-size internal
+    stream (4032x3024, format 35). The Samsung HAL moved that stream to its reprocessing path
+    ("CALLBACK stream will be replaced with CALLBACK_STALL", `PURE_ALWAYS_REPROCESISNG`) and stalled
+    the pipeline ~2 s; `session.cpp` now sends STILL_CAPTURE requests to the HAL as PREVIEW (the
+    stream already carries full-size frames);
+  - with only that stream in a request, the Samsung HAL turned off its ISP output
+    (`MCSC_PREVIEW_CALLBACK request(1 -> 0)`) and returned the buffers unfilled. `session.cpp`
+    now adds one buffer of each missing preview-set stream (asked from the core through
+    `requestStreamBuffers`), gives it back with `returnStreamBuffers` when the HAL returns it,
+    and drops results and buffer errors that only concern it (experimental: in the next run the
+    ISP output stayed on, but the run was stalled for another reason, below);
+  - the multi-frame photographer (`MihalMFNRPhotographer`, six frames) sends its frames to engine
+    source port 3 (`decideMialgoPortBufferSentTo`), not port 0 as the static review assumed; the
+    engine pruned every link and the photo never reached the encoder. `scripts/micam_graphs.pl`
+    now adds, in each graph whose rodin original read port 3, a copy of every source-port-0 link
+    from port 3 (rodin's graphs already join several links into one input; the engine prunes the
+    ones without an image). With it the photo pipeline is built with `swjpegInstance1`.
+- **Found, not fixable in the kit:** right after the shutter the core's request thread waits ~2 s
+  for the app's `IBGService` callback ("getCallback fail, clientId 2147483647", "EventCallback
+  function is empty"); no request reaches the HAL meanwhile, the preview stops, the HAL idles, and
+  the photo frames come back ~2 s late (`duration(2002)`), after the core's 1.5 s wait. The
+  internal preview pool (30 buffers) is not leaking: 7 to 8 are in the HAL (normal depth), the
+  rest wait in the core during the stall. `IBGService` cannot exist in the kit: it is not in the
+  VINTF manifest (registration refused) and `platform_app` may not find it (avc). The port module
+  `vendor/Xiaomi MIVI camera` already declares both, so the photo needs a vendor image with it.
+- **Changed:** `modules/exynos990/micam_adapter/src/session.cpp` (STILL_CAPTURE as PREVIEW,
+  companion buffers), `scripts/micam_graphs.pl` (port-3 copies).
+- **Checks:** adapter build and host tests passed; graph rewrite: only the photo graphs that read
+  port 3 in rodin gained the copies.
+- **Documented in:** `docs/micam-adapter.md` ("Device results", sixth series), `CLAUDE.md`.
+- **Pending:** photo test on a vendor image with the port module (owner's request: the device's
+  own vendor image with the module added, faster than a full build); whether the companion
+  buffers are still needed once `IBGService` works; TpSnapshotJpeg encoder.
+
+## 06/12/2026 — Exynos MIVI adapter: first photo saved by the HyperOS camera app
+
+- **Why:** the owner asked for the device's own vendor image with the `vendor/Xiaomi MIVI camera`
+  module (the photo needed `IBGService`, which the kit cannot provide), then for the photo test
+  (flash and test record in `devices/y2slte/AGENTS.md`).
+- **Found and fixed on the device:**
+  - SELinux: on Android 17 the HyperOS camera app runs in `platform_app_36` (the targetSdk 36
+    domain, `plat_seapp_contexts`), not `platform_app`, so `find` on `IBGService/default` was
+    denied and the app never registered its callback (the core still waited 2 s per photo). The
+    module's `apply.sh` now generates the app rules for `platform_app`, `platform_app_36`,
+    `priv_app`, `priv_app_36` and `system_app`. With it the app connected to `IBGService`, the
+    six frames came back in ~0.3 s and the app reported `onPictureTakenFinished: succeed = true`.
+  - Photo graphs: rodin's photo graphs read the RAW anchor frame on SourceBuffer port 0 and the
+    YUV multi-frame on port 3; without a RAW stream port 0 never gets an image, and the port-3
+    copies added on 05/12 made `virtualInstanceAnchorToGainmap` wait for both inputs forever
+    (`getInputImage` never returned). `scripts/micam_graphs.pl` now moves the SourceBuffer
+    port-0 links to port 3 where the rodin graph read port 3. The JPEG then came out of
+    `swjpegencode` (4032x3024, ~5.7 MB, 70 ms) and the app saved it.
+  - Colors: the photo had red and blue swapped. The rodin capture plugins read
+    YCbCr_420_888 as NV12 (MediaTek), the Samsung HAL fills it as NV21. The adapter
+    (`session.cpp` `stillChroma`, `gralloc.cpp` `swapChroma`) swaps the chroma of the
+    STILL_CAPTURE frames in place (dma-buf fd 0, chroma right after the luma plane, DMA-BUF
+    sync) before they go back to the core; the preview path is untouched. Colors are right in
+    `IMG_20261206_103151.jpg`.
+- **Changed:** `platforms/exynos990/port/vendor/Xiaomi MIVI camera/apply.sh`,
+  `scripts/micam_graphs.pl`, `modules/exynos990/micam_adapter/src/session.cpp`,
+  `src/gralloc.cpp`, `src/gralloc.h`.
+- **Checks:** adapter build (`result.wZ1DVp`); the whole policy with the new vendor CIL compiled
+  with secilc as init does; device runs `out/micam-vendor/y2slte/test-logs/20261206T13*`
+  (graphs and adapter first tested with bind mounts over /odm and /vendor, then flashed).
+- **Pending:** the test resize plugin (`com.xiaomi.plugin.memcpy.so` with `hyos_micam_resize`)
+  is still a kit piece inside the test vendor image, and the port module does not install it
+  (a real scaler plugin is needed); ZSL frames (picked from the internal stream during preview
+  requests) would not get the chroma swap; no post-processing yet (MFNR, HDR, night: plan
+  step 5); the module stays disabled until a full build is tested; the Mivi3 debug logs are on
+  in the test image.
+
+## 06/12/2026 — Exynos MIVI adapter: real scaler for the preview (no more kit pieces)
+
+- **Why:** the owner asked for the real scaler plugin in place of the kit-only test resize.
+- **Done:**
+  - `modules/exynos990/micam_adapter/service/scaler.cpp` replaces `service/resize_test.cpp`
+    (deleted): `hyos_micam_resize(output, input)`, exported by `hyos_micam_service`, scales
+    semi-planar 4:2:0 with libyuv `NV12Scale` (bilinear) from the vendor `libyuv.so`, nearest
+    neighbour without it, plane copies for equal sizes; keeps the packed-layout check of the
+    app sink (stride 1472 announced, 1440 real), now also when the engine passes `plane[1]`
+    (the first flash wrote past the app buffer: SEGV); logs its average time every 120 calls.
+    `configs/micam-adapter/CMakeLists.txt` builds it.
+  - `scripts/micam_stack.sh` patches rodin's `com.xiaomi.plugin.memcpy.so` (import
+    `miCopyBuffer` → `hyos_micam_resize`, the width/height/format `b.ne` at 0x44b0/0x44c0/0x44d0
+    → NOP, refuses other rodin builds), so the stack and the port module carry the scaler
+    node; byte-identical to the kit copy.
+  - `hyos_micam.conf` no longer declares `xiaomi.performance.dump.enabled`: the core's
+    FPSChecker (`libmicamera_fps_checker.so`) writes its frame-drop info into it on a
+    buffer-only result (`partial_result 0`); cameraserver rejected the malformed result and
+    closed the device (ERROR_CAMERA_DEVICE ~2 s after opening, with the box filter at
+    20-50 ms per frame and ~18 fps). The checker skips the write when the adapter does not
+    know the tag.
+- **Checks:** adapter builds `result.rPNvgX` and `result.RkLVCc`; memcpy patch compared with the
+  kit copy; disassembly of `FPSChecker::updateFrameDropResult` and its tag helper (add only when
+  the tag ID resolves); device runs in `out/micam-vendor/y2slte/test-logs/20261206T13*`.
+- **Documented in:** `docs/micam-adapter.md` (eighth series, port module), `CLAUDE.md`,
+  `devices/y2slte/AGENTS.md`.
+- **Pending:** the preview and photo test with the bilinear scaler and without the tag (vendor
+  `653efa1c…` flashed); scaler time on the device; the test kit still copies the mapper by hand.
+- **Follow-up the same day (device runs `20261206T135800Z`, `T1400*`–`T1404*`):**
+  - with the bilinear scaler and without the tag the app stayed open at ~24.7 fps and saved
+    photos, but cameraserver's in-flight list reached 889: the app's realtime YUV stream
+    (1440x1080 NV21, useCase 0x10002) was never filled. In rodin's preview graphs that output
+    is the built-in `virtualSinkbuffer` (port 0, also feeding AsdAsync), which the graph rewrite
+    dropped with AsdAsync. `scripts/micam_graphs.pl` now turns a virtual sink left with no
+    output into links to `SinkBuffer` on the same port;
+  - two sinks fed straight from SourceBuffer made the engine put one `newMemcpyInstance` in
+    front of both with a duplicate input link, which waited forever (~3 fps); the rewrite now
+    gives each such sink its own memcpy node (`hyosScaleInstanceN`, as rodin's `normalpreview`);
+    both streams then came back (~15 fps) but the post-processor still dropped frames;
+  - `scaler.cpp` scales in 4 parallel horizontal bands (libyuv `ScalePlane` + `UVScale`,
+    NV12Scale as the fallback): 12-13 ms per scale instead of 16-19;
+  - the frame drops came from the graph, not the speed: a realtime source port hands its image
+    to one node only, so the second scaler waited for frame 0 forever and the post-processor
+    queue grew by one per frame. `micam_graphs.pl` now chains the scalers (source -> scaler 0
+    -> app preview sink; scaler 0 -> scaler 1 -> the other sink). Run `20261206T141437Z`: no
+    in-flight warning or dropped frame, both app streams back every frame, photos saved (tap
+    and volume key, right colors); ~15.8 fps is the sensor interval in the dark room. Odm
+    `8bb27b4f…` flashed with the chained graphs (16 graphs);
+  - but that preview was solid green (run `20261206T142745Z`): a node output feeding a sink and
+    a node gets two output images on its port (an internal buffer and the sink's) and the memcpy
+    plugin writes only the first. `micam_graphs.pl` now uses rodin's shape: source -> scaler 0
+    -> `virtualSinkbuffer` (port-0 sink, put back, or added with rodin's NodeMask 1536) ->
+    scaler 1 -> `SinkBuffer1`. Run `20261206T143244Z` (bind mount): live preview with right
+    colors, queue at 0, photo saved (4032x3024). Odm `5c559d0f…` flashed (16 graphs).
+- **Pending:** the module stays disabled until a full build is tested; ZSL frames would not
+    get the chroma swap; no post-processing yet (plan step 5); the test kit still copies the
+    mapper by hand.
+
+## 06/12/2026 — Exynos MIVI adapter: post-processing (plan step 5) started
+
+- **Why:** the owner asked to start the post-processing (plan step 5).
+- **Found:** the rear main camera's photo graph is `FrontSingleSnapshot` (MFNR photographer, six
+  frames on SourceBuffer port 3). Its multi-frame and scaling nodes (BSS, MFNR, Raw2Yuv,
+  Yuv2YuvScale) are the MediaTek `hwproc`; RAW HDR, super night and SR need RAW; portrait repair
+  needs the APU. The rodin plugins without any MediaTek library in their closure are `filter`,
+  `watermarkV2`, `gainmap`, `gainmapPostProc`, `jpegrAggr`, `heifedit` and `depurple`
+  (classification in `docs/micam-adapter.md`, "Step 5").
+- **Done:**
+  - `scripts/micam_stack.sh` ships `filter` and `watermarkV2` (with `libMiPhotoFilter`,
+    `libpendant_wrapper`, `libcom.xiaomi.ionutils`, `libminikin.xiaomi`, `libpiex`; the
+    watermark fonts already come with the `xiaomi` configuration directory);
+  - `scripts/micam_graphs.pl` cuts the Ultra HDR gain map branch when the GainMap node is
+    missing (links downstream of it, port by port, and the links into it): the bypass had joined
+    it to the main image, which went through flip and effect a second time into the watermark's
+    gain map input. `FrontSingleSnapshot` is now source port 3 → flip → filter → effect →
+    watermark → `swjpegencode` → sink.
+- **Checks:** stack built (`work/stage4`, 86 MB, 49 rodin libraries); the new files laid over the
+  device images with `out/micam-vendor/y2slte/apply_stage.sh` (one-off, register rules of
+  `apply_micam.sh`); `hal_camera_default` already has `gpu_device`; vendor `2ee6780d…` and odm
+  `7e051652…` flashed and checked on the block devices.
+- **Follow-up (watermark test):** the plugin read `enable:0` because `tools/app_tag_types.pl`
+  printed `?` for keys with a primitive class (`Integer.TYPE`), which became `byte` in
+  `hyos_micam.conf`; the tool reads them now and `com.xiaomi.mivi2.watermarkType` and
+  `renderType` are `int32`. With that file (bind mount) the plugin runs but finds no layout
+  JSON in `/data/vendor/camera/watermarks/`: the app writes it through the Xiaomi
+  `IMiSysImpl` service (rodin `hypsys_vendor`), missing here; the node error gave a 1598x1080
+  photo, so the fixed conf is not flashed (details in `docs/micam-adapter.md`, step 5).
+  Live preview fixed the same day (virtual-sink graph shape, see the scaler entry).
+- **Follow-up (IMiSysImpl, owner's decision: restricted to the camera directories):**
+  - new `hyos_misys_service` in `modules/exynos990/micam_adapter/service/` (`misys_service.cpp`
+    on the binder NDK with the app's transaction codes and rodin's V3 hash, VINTF-stable;
+    `misys_files.cpp` with the confinement: resolved directory under `/data/vendor/camera`,
+    one-component names, no symlink followed, the root itself only for `IsExists` and
+    `MiSysCreateFolder`); file calls only, `WriteToFile` through the app's Ashmem descriptor;
+  - `tests/misys_files_test.cpp` (host, run by `scripts/micam_adapter_build.sh`, which builds,
+    audits and publishes the binary); `scripts/micam_stack.sh` installs it;
+  - `vendor/Xiaomi MIVI camera`: RC service `vendor.misys.hyos` (user `cameraserver`, provider
+    domain), VINTF `vendor.xiaomi.hardware.misys.common` V3 `IMiSysImpl/default` (the HyperOS
+    matrix lists 1-3), `hyos_misys_service` service type found by the app domains;
+  - `tools/app_tag_types.pl` fix in the conf (`watermarkType`, `renderType` `int32`) now flashed;
+  - `scripts/micam_graphs.pl`: `swjpegencode` takes the watermark's main output (port 0,
+    Gralloc, sized for the frame), as rodin's `hwjpeg`; from port 1 the photo was sheared;
+  - device: layouts written through the service, photo 4464x3024 with the frame watermark
+    (run `20261206T151800Z`); vendor `c5eb79f2…`, odm `e22adb19…` flashed and checked.
+- **Follow-up (06/12/2026, the owner's camera test: focus, video, beauty, exposure, zoom):**
+  - `src/session.cpp`: `resultCopy` adds the last `afMode` to partial results with `afState`
+    (the app crashed on tap to focus); the HAL now gets the accumulated settings (`state_`:
+    template under every entry the core sent, one-shot triggers and a still intent reset after
+    one request), as the core sends partial settings and camera3 took them as complete (zoom
+    held one frame, exposure compensation flickered);
+  - `service/scaler.cpp`: each buffer's layout checked against its mapping (`layoutOf`): a
+    chroma plane past the end follows the luma (video preview, SIGSEGV in `UVScale`);
+  - `scripts/micam_stack.sh`: the video modes' MediaTek private streams (`0x1000`, `0x2504`)
+    get `stream_prop` 17 (realtime source; the video session had no input);
+  - `scripts/micam_graphs.pl`: graphs with more than one sink and only pass-through nodes left
+    (`virtual`, movie effects) are collapsed to source → sinks, so the scaler rule gives each
+    sink its own scaler (15 video graphs; movie effects lost for now);
+  - `hyos_micam.conf`: `com.xiaomi.camera.supportedfeatures.beautyVersion` 3 (the app's old 3D
+    beauty tab crashed it);
+  - bind-mount tests: zoom, focus and the beauty panel work, the video engine runs; vendor
+    `6fe3e36d…`, odm `d263e0da…` flashed and checked, device test pending (video, exposure,
+    thumbnail colors). Details in `docs/micam-adapter.md` ("Video, zoom, focus, exposure and
+    beauty").
+- **Video preview (06/12/2026, the owner's report on that image: blurred video, no options,
+  zoom up to 8x, 0.6x dead):** preview-only video requests failed in the HAL because the engine
+  asked for the recording and snapshot sink buffers. `custom/engine_custom.cpp` now implements
+  `disablePortSelect` like rodin's MediaTek pruner (reads `xiaomi.video.output.count`, cuts both
+  sides of `hyosScaleInstance<port>` past it; links libc++, liblog and
+  `libcom.xiaomi.metadatautils`; `configs/micam-adapter/CMakeLists.txt`); `hyos_micam.conf`
+  declares the tag; `scripts/micam_graphs.pl` names the sink scalers by sink port and gives
+  every virtual sink with scalers an `AsdAsyncInstance0` memcpy terminal (the engine prunes a
+  childless virtual sink with its chain and aborts on other nodes without outputs). Checks:
+  adapter build (host tests, audit), generator run on all rodin graphs (output identical to the
+  tested rearsimplevideo), bind-mount device test: live video preview with the 1080/30
+  options, photo preview unchanged. Recording stops after ~3 s (preview buffers from
+  cameraserver run out, recorder error 90005); not in an image yet. Details in
+  `docs/micam-adapter.md` (item 8).
+- **Video recording (06/12/2026, the owner's request):** the app records. The MIVI
+  core gave the recording stream NV21 (0x11), which the Exynos OMX encoders refuse.
+  `modules/exynos990/micam_adapter/src/record_format.{h,cpp}` (new; `configs/micam-adapter/CMakeLists.txt`,
+  called from `getAdapterProviderInstance` in `src/adapter.cpp`) wraps `configureStreams` of the
+  MIVI AIDL session through its vtables and turns that stream into Exynos NV12M (0x105). The
+  single-buffer 0x123 was tried first and refused by the MFC (`VIDIOC_QBUF` EFAULT: the
+  encoders' input port is multi-plane). `modules/exynos990/graphics_aidl/src/mapper.cpp`:
+  ALLOCATION_SIZE of 0x105 is the luma buffer's size (the engine maps `data[0]` only), and the
+  chroma fd is kept and exported (`hyos_mapper_nv12m_chroma`). `service/scaler.cpp` maps that
+  chroma and writes it in U-V order, and keys its layout cache by mapping name and address
+  (size alone mixed a 720p preview buffer up with a recording buffer). Checks: adapter build
+  (host tests, audit), graphics build (static symbol audit), vendor image `4aee346c` flashed
+  through fastbootd: 11.3 s of 1280x720 HEVC at 30 fps with AAC, right colors in the file and
+  the preview. The mapper change is not in `vendor/AIDL graphics` images until a full build.
+  Details in `docs/micam-adapter.md` (item 10) and `docs/aidl-graphics.md`.
+- **60 fps video (06/12/2026, the owner's report: only 30 fps offered):** 1080p records at 60 fps.
+  `modules/exynos990/micam_adapter/hyos_micam.conf` declares the app's custom HFR table under
+  its Qualcomm name (`org.quic.camera2.customhfrfps.info.CustomHFRFpsTable`: 1920x1080@60 and
+  3840x2160@60, the Samsung HAL's 60 fps video configurations); `tests/config_test.cpp` accepts
+  that section. `src/session.cpp` adds the Samsung session key
+  `samsung.android.control.recordingMaxFps` (0x80000040) to `configure_streams` when a
+  configuration records above 30 fps (the session's AE target range, or the app's 60 fps
+  operation mode 0x803c, which the core passes straight to the HAL): without it the HAL sized its
+  ISP buffers for 30 fps and failed every 60 fps request (`VIDIOC_QBUF` EINVAL on 3AA_PREVIEW).
+  Checks: adapter build (host tests, audit); bind-mount test of the library and the conf:
+  `VID_20261206_171310`, 598 frames in 10 s, 1920x1080 HEVC with AAC, right colors.
+  The owner then saw the preview drop and come back about once a minute: the HAL keeps up to 8 of
+  the preview stream's 9 buffers in flight at 60 fps, a late app frame made cameraserver refuse
+  one more, and the adapter failed the request (a device error). `src/session.cpp` now waits for a
+  returned buffer and asks again, for up to 1 s (bind-mount test: no drop in 2+ minutes). 4K60 records (`VID_20261206_173450`, about 55 fps: frames
+  dropped with the phone at 84-90 °C). Not in an image yet. Details in `docs/micam-adapter.md` (item 11).
+- **Zoom probe (06/12/2026, not finished):** `zoom_probe` is linked against `libnativewindow.so`
+  (the vendor section has no `libandroid.so`) and zeroes its stream. Camera 20 opens and reports
+  Samsung zoom 0.5x-30x, but `configure_streams` fails on cameras 20, 23 and 0 ("Invalid stream
+  rotation" with a different value each run). Details in `docs/camera-hyperos.md` (Probe).
+- **Pending:** zoom past 8x (`availableMaxDigitalZoom` 8; stock 30x
+  through the tele) and the 0.6x ultra wide the owner reported dead; the filter test; video
+  snapshot (port 2 BLOB) and movie effects; beauty effect
+  (rodin's ArcSoft plugins); the quick thumbnail colors; our own `hwproc` (BSS, MFNR, scale),
+  `hwjpeg` on `libhwjpeg`, and the `libmtkcam_*` plugins (plan in `docs/micam-adapter.md`).

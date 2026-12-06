@@ -265,3 +265,34 @@ during the animation. This is a GPU boosting issue (performance hints rejected b
 HAL), separate from the Composer; not handled yet. The Exynos HWC does not apply a full-screen
 color matrix (`setColorTransform` only stores the type and forces GPU in `validate`), so the
 bridge still does not forward it.
+
+## Mapper metadata for the Xiaomi MIVI camera (05/12/2026)
+
+`src/mapper.cpp` (Stable-C mapper, `AIMAPPER_VERSION_5`) changed for the MIVI camera work
+(`docs/micam-adapter.md`):
+
+- `getStandardMetadata` also answers a valid raw handle that was not imported by this mapper
+  (read-only; the gralloc getters validate the private handle). The MIVI algorithm engine asks
+  the size and layout of camera buffers it never imported. Metadata set on an imported buffer
+  is still answered only for that buffer; imported buffers follow the same path as before.
+- `ALLOCATION_SIZE` returns the real DMA-BUF size when the whole image is one fd (one fd, or two
+  with the second being the Exynos metadata buffer of at most 4 KiB). The old estimate
+  (stride x bytes per pixel x height, i.e. stride x 2 x height for YUV) is larger than a YUV
+  allocation, and the engine's mapping of that length failed. Other handles keep the estimate.
+- `ALLOCATION_SIZE` of an Exynos NV12M buffer (0x105: luma fd, chroma fd, metadata fd) is the
+  luma DMA-BUF's own size (06/12/2026). The MIVI recording stream uses that format
+  (`micam_adapter` `record_format.cpp`), and the MIVI engine maps `data[0]` only with that length;
+  the estimate ran past the end of the luma buffer and the mapping failed. The mapper then keeps
+  a duplicate of the chroma fd (at most 16 buffers) under the luma DMA-BUF's name (as
+  `/proc/self/fd` and `/proc/self/maps` show it), and exports
+  `hyos_mapper_nv12m_chroma(name, &fd, &bytes, &stride)`, through which the MIVI scaler in the
+  same process maps the chroma it writes. Tested on the device: the HyperOS camera app recorded
+  720p HEVC (`docs/micam-adapter.md`).
+
+Checked: `scripts/graphics_build.sh` (static symbol audit), `tests/test_graphics_install.sh`, and
+the MIVI test kit on the device with this mapper in the test process (live preview, no crash).
+The system-wide mapper on the device was not replaced yet: it changes with the next image.
+
+Open, not changed: the AIDL allocator returns the gralloc1 `getStride` to BufferQueue (1472 for a
+1440x1080 NV21 preview buffer), while the buffer and the private handle use 1440. Clients that
+compute the chroma offset as stride x height (the MIVI engine) overrun the buffer.

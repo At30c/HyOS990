@@ -246,3 +246,92 @@ the phone was away). Run it like `concurrency_test` (same identity and mount nam
 Questions it answers: does camera 20 open and stream through the HAL3 module at all (it is not in
 the provider list); which tag switches the lens; how long a switch takes; does it need
 `cameraClient` set; what zoom ratio range and physical ids it reports.
+
+First runs (06/12/2026, after the 60 fps work; not finished). The probe had been linked against
+`libandroid.so`, which the vendor linker section does not offer ("CANNOT LINK EXECUTABLE"); it only
+needs `AHardwareBuffer_*`, so it is now linked against `libnativewindow.so` (with the include
+directories of `scripts/camera_build.sh`) and run like `concurrency_test`
+(`/data/local/tmp/zoom_run.sh`: a private mount namespace, bound over the old provider path).
+Camera 20 opens (`HAL3_camera_device_open`: master 0, slave 2) and its static metadata lists
+`samsung.android.scaler.availableMinDigitalZoom` 0.5, `availableMaxDigitalZoom` 30 (per-camera
+list 30 12 1 6 10 10 10 1 10 10), `zoomMapRatio` 5 and `logicalMultiCamera.masterPhysicalId` "0";
+zoom is controlled by `samsung.android.scaler.zoomRatio` (no `android.control.zoomRatio`).
+`configure_streams` fails with -22 on cameras 20, 23 and also 0:
+`m_enumStreamInfo: Invalid stream rotation N`, a different N (86 to 101) every run, although the
+probe zeroes the stream (now `memset`) and the same one-stream setup worked in `concurrency_test`
+on 03/12. Building against the AOSP `camera3.h` (32-bit `usage`) instead of the Samsung one did not
+change it. Next: compare with the adapter's working configuration (legacy data space, usage
+flags, the format) to find the field the HAL reads.
+
+## MediaTek reference: the MIVI framework is SoC-neutral (04/12/2026)
+
+To see how the HyperOS camera post-processing is built outside Qualcomm, the MediaTek HyperOS 4
+ROM of `rodin` (OS4.0.4.0.XOJCNXM, China, Dimensity, Android 17) was extracted to
+`out/extract/hyperos/rodin/` and compared with nezha. Only reading and `readelf`/`nm`/`strings`;
+nothing was copied into the port.
+
+### Layers
+
+| Layer | rodin (MTK) | nezha (Qualcomm) | Platform dependency |
+| --- | --- | --- | --- |
+| Camera provider for the framework | `libmicamera_aidl_provider/device` (hosted in `camerahalserver`) | same libraries | none |
+| MIVI HAL core (modes, ZSL, snapshot control, DSAC, policy) | `libmicamera_hal_core`, `libmicamera_hal_policy` | same | none on rodin (nezha's core links the Qualcomm `libmetatagwrapper`) |
+| Platform adapter | `libmicamera_adapter` (`mivifwk/hal/adapter/mtk`, wraps mtkcam) | `libmicamera_adapter` (`mivifwk-adapter-nezha`, `dlopen`s `/odm/lib64/hw/camera.qcom.so` as a HAL3 `camera_module_t`) | **all of it** |
+| Algorithm engine | `libmialgoengine` (+ `_custom`, which uses `libmtkcam_imgbuf_v2`) | same engine | engine: none |
+| Plugins | `odm/lib64/camera/plugins/{capture,streaming,common}` (49) | `odm/lib64/camera/plugins` (44) | per plugin, see below |
+| App side | `libcamera_algoup_jni` loads `/vendor/lib64/libmialgoengine.so` in the app process (sphal); `libcamera_ispinterface_jni` talks to the MTK `isphal` | same `algoup`/`mianode`, no `isphal` | `ispinterface` only |
+
+The core and the adapter meet at **one exported symbol**: `libmicamera_hal_core` imports only
+`getAdapterProviderInstance()` from `libmicamera_adapter`, on both ROMs. Everything else goes
+through virtual interfaces, implemented by both adapters:
+`micam::IMicamProvider`, `IMicamDevice`, `IMicamDeviceSession`, `IImageBuffer`,
+`adapter::AdapterManager`, `MetaImplBase` (metadata), `PrivInfoHolder`/`PrivInfoUtil` (lux index,
+SAT input, smooth zoom, camera role ↔ id), `FeatureSettingDec` (capture/streaming feature
+decisions), `CustomizationIntf` and `PlatformInfoHolder`. Apart from the adapter, the transitive
+closure of the rodin provider, policy and engine has no MediaTek library (81 Xiaomi libraries from
+vendor/odm plus AOSP/LLNDK ones).
+
+### Plugins
+
+- **Portable as binaries** (CPU, GLES/Vulkan or OpenCL): the ArcSoft RAW plugins `arcrawhdr`,
+  `rawsuperlight_turbofusion(_front)` (super night), `arcsoftsr`, `sranchor`, `rawhdranchor`, plus
+  `misat` (`libmiSAT`, OpenCL), `ldc`, `filter`, `watermark(V2)`, `skinbeautifier`,
+  `beautydeformation`, `swjpegencode`, `swflip`, `gainmap*`, `jpegrAggr`, `depurple`. They list
+  `libmtkcam_metadata.so` in NEEDED but import no symbol from it; they read `xiaomi.*` tags
+  (`xiaomi.ae.*`, `xiaomi.hdr.*`, `xiaomi.sensorinfo.*`, `xiaomi.multiframe.inputNum`...), which the
+  adapter fills. The ArcSoft libraries (`libarcsoft_hdr_raw`, `libarcsoft_turbo_fusion_raw_super_night`,
+  `libarcsoft_raw_sr`) need only `libmpbase`, `libarc.ion` (dmabufheap) and `libOpenCL`, and carry
+  OpenCL tuning for **Mali-G77**, the Exynos 990 GPU; the LineageOS y2s vendor has `libOpenCL.so`.
+- **Not portable** (MediaTek APU through `libneuron_runtime`, or the whole mtkcam stack): `capdepth`,
+  `miaiie`, `portraitrepair`, `asdasync`, `asdmeta`, `midualbokehstream`, `GestureEffects`, and the
+  `hwproc`/`hwjpeg`/`hwstream`/`hwhalproc` plugins (MTK ISP reprocessing and JPEG).
+
+### Lens and zoom configuration
+
+- `odm/etc/camera/miSAT_params_2sat*.json` and `miSATTRatio_params_2sat*.json`: plain JSON with
+  the SAT geometry per lens pair (master/slave sensor size, effective focal length, pixel size,
+  baseline `paramTX` in mm, fallback/optical ratios, launch ratios `paramUW/W/T`). Can be filled
+  with the S20+ values.
+- `CameraPlatformInfo.bin` and `CameraImageSize.bin`: JSON lightly obfuscated with a
+  position-dependent XOR (sensor ↔ role map, EEPROM/calibration offsets, sizes per mode). Device
+  specific; would be written for the S20+, not reused.
+
+### What this means for the Exynos 990
+
+The MIVI path that would give the HyperOS camera app its own processing (and real SAT, night, RAW
+HDR) is:
+
+1. take the rodin MIVI framework (provider, core, policy, engine, utility libraries) unchanged;
+2. write **our own `libmicamera_adapter`** that implements the interfaces above on top of the
+   Samsung HAL3 module, the way the Qualcomm adapter wraps `camera.qcom.so`; the two existing
+   adapters give two independent references for each vtable;
+3. ship only the portable plugins, and translate the Samsung results (RAW bursts, AE/AWB, lux,
+   zoom/active physical camera) into the `xiaomi.*` tags the plugins read;
+4. fill the SAT JSON and the platform info for the S20+ lenses.
+
+Risks: reverse-engineering about ten C++ interfaces (ABI must match exactly); the ArcSoft image
+quality depends on per-sensor tuning that does not exist for the S20+ sensors; and the Samsung HAL
+must deliver RAW bursts with the metadata the RAW plugins expect. This is a large project and was
+not started; the tele work through the Samsung seamless zoom camera (previous section) stays the
+next step. The rodin extraction (14 GB) and download (9.7 GB) are kept in `out/` while this is
+being evaluated.

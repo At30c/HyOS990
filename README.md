@@ -155,6 +155,66 @@ disables the Samsung software Codec2 (APE, QCELP/EVRC, WMA/WMV and Dolby AC-4/E-
 are lost) and the Google software Codec2 of the swcodec APEX takes over. Tools in the `omx`
 group of the catalog. See [docs/omx-codec2-lineage.md](docs/omx-codec2-lineage.md).
 
+### Exynos adapter for the Xiaomi camera framework (MIVI)
+
+```bash
+bash scripts/micam_adapter_build.sh y2slte          # adapter and provider service
+bash scripts/micam_test_kit.sh y2slte prepare       # device test kit
+bash scripts/micam_test_kit.sh y2slte run           # push, run as root, pull the logs
+bash scripts/micam_test_kit.sh y2slte run --cameras 0   # only the main camera
+bash scripts/micam_test_kit.sh y2slte run --app        # registered provider; opens the camera app, screenshots
+```
+
+`micam_adapter_build.sh` builds `libmicamera_adapter.so` and `hyos_micam_service` from
+`modules/exynos990/micam_adapter` into out/micam-adapter/<target>/current. It first runs two host
+tests: the ABI vtable slots against the rodin listings, and the configuration parser. Then it
+builds with the NDK against the port libraries and checks the exports and every imported symbol.
+
+It needs:
+- the camera3 and camera metadata headers fetched by `scripts/camera_build.sh`;
+- the audio base sources;
+- the extracted rodin HyperOS (only `libmicamera_aidl_provider.so` and
+  `libcom.xiaomi.metadatautils.so` are linked).
+
+It accepts `--jobs`, `--output` and `--port-dir`. The tools are in the `camera` group of the
+catalog.
+
+The adapter hands three Samsung camera HAL3 cameras to the framework: wide, front and
+ultra-wide. Their Xiaomi roles and tags come from
+`modules/exynos990/micam_adapter/hyos_micam.conf`, installed as /vendor/etc/hyos_micam.conf.
+It also runs the camera sessions over the Samsung camera3 devices, importing the buffers on the
+vendor gralloc1 module. The service loads rodin's libui (`/vendor/lib64/mivi`), whose
+GraphicBuffer layout the MIVI core was built with. The build also gives our
+`libmialgoengine_custom.so` (the algorithm engine customization library). The camera app opens
+through MIVI and the pipeline runs (with a mapper fix still only in the kit), but the preview
+does not reach the app yet (docs/micam-adapter.md, "Device results").
+
+`scripts/micam_stack.sh` assembles the MIVI stack as a vendor/odm tree: our adapter, service and
+configuration, the rodin libraries the port lacks (the NEEDED closure, resolved like the vendor
+linker), the rodin camera configuration and our `mivivendorstreamconfig*.json` (rodin's, with
+only the stream formats the Samsung HAL produces). It also ships the rodin engine plugins that
+need only the CPU and the ZSL selectors, and `scripts/micam_graphs.pl` rewrites the engine graphs
+to bypass the nodes of the plugins left out (photo graphs keep the software JPEG encoder and read
+only source port 0). The port module and the test kit use it.
+
+`micam_test_kit.sh prepare` assembles the device test in out/micam-adapter/<target>/test-kit: the
+stack plus the session probe (`hyos_micam_probe`). These are Xiaomi binaries, so keep the kit off
+any release.
+
+`run` needs ADB and root (KernelSU):
+- it overlays the kit on /vendor and /odm in a private mount namespace, so nothing is written
+  to the partitions;
+- it stops the LineageOS camera provider during the run;
+- it runs the session probe on each camera of `--cameras` (default `"0 1 2"`): 60 preview
+  frames through our adapter alone, with the last frame saved as I420;
+- it runs the service without registering it;
+- with `--app`, it runs the service registered as the camera provider instead, for the camera app;
+- it saves the logs in out/micam-adapter/<target>/test-logs/.
+
+The port module `vendor/Xiaomi MIVI camera` (disabled until the camera app works on the device)
+installs the stack in place of the LineageOS camera provider, with the same service name. See
+[docs/micam-adapter.md](docs/micam-adapter.md).
+
 ### Bluetooth A2DP audio
 
 The A2DP module integrates LineageOS's PCM output and the ARM32 HIDL 2.1 provider for `y2s` and

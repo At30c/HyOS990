@@ -217,6 +217,7 @@ static int setup(struct cam* c, const char* id, int w, int h) {
     c->dev = (camera3_device_t*)d;
     if ((r = c->dev->ops->initialize(c->dev, &c->ops))) { printf("initialize: %d\n", r); return -1; }
     camera3_stream_t* s = &c->stream;
+    memset(s, 0, sizeof(*s));  // the HAL refused a garbage rotation ("Invalid stream rotation 95")
     s->stream_type = CAMERA3_STREAM_OUTPUT;
     s->width = (uint32_t)w;
     s->height = (uint32_t)h;

@@ -192,7 +192,13 @@ HYOS_CAMERA_SOURCE_PROJECTS=(
     'system/media|https://android.googlesource.com/platform/system/media|0287f16fc74c607c04a9570ee3ae914e1285cd2c|camera/include'
 )
 HYOS_CAMERA_API=33
-HYOS_CAMERA=("${HYOS_BOOTCTL[@]}")
+# The same group builds the Exynos MIVI adapter (scripts/micam_adapter_build.sh,
+# modules/exynos990/micam_adapter): headers above, the port vendor/system libraries, and the MIVI
+# provider library of the extracted rodin HyperOS (MediaTek, used only as a link input). g++ runs
+# the host test of the adapter ABI vtable slots.
+HYOS_MICAM_RODIN_DEVICE=rodin
+HYOS_MICAM_RODIN_VERSION=OS4.0.4.0.XOJCNXM
+HYOS_CAMERA=("${HYOS_BOOTCTL[@]}" g++)
 # Group ota-payload — payload.bin generator for virtual A/B OTA (update_engine): rhythmcache/payload_packer
 # (Rust, Apache-2.0), pinned commit, HyOS990 patches and Cargo.lock in patches/ota/payload_packer/;
 # built by scripts/payload_packer.sh with cargo --locked into out/tools/ota/ (CARGO_HOME inside).

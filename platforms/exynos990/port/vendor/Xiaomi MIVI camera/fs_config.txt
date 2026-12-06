@@ -1,0 +1,2 @@
+vendor/bin/hw/hyos_micam_service 0 2000 755 capabilities=0x0
+vendor/bin/hw/hyos_misys_service 0 2000 755 capabilities=0x0

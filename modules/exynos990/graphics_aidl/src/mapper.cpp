@@ -3,6 +3,7 @@
 #include <android/hardware/graphics/mapper/IMapper.h>
 #include <hardware/gralloc1.h>
 #include <linux/dma-buf.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -16,7 +17,9 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <new>
+#include <string>
 #include <string_view>
 #include <time.h>
 #include <vector>
@@ -501,6 +504,73 @@ bool readHandleU32(buffer_handle_t buffer, size_t byteOffset, uint32_t* value) {
             static_cast<size_t>(buffer->numFds + buffer->numInts) * sizeof(int);
     if (byteOffset > bytes || sizeof(*value) > bytes - byteOffset) return false;
     std::memcpy(value, reinterpret_cast<const uint8_t*>(buffer) + byteOffset, sizeof(*value));
+    return true;
+}
+
+// Real size of the allocation when the whole image is one DMA-BUF: one fd, or two with the
+// second being the small Exynos metadata buffer (4 KiB). The stride x 2 x height estimate is
+// larger than a YUV allocation, and a client that maps ALLOCATION_SIZE bytes (the MIVI engine)
+// failed (05/12/2026). Handles with the image split over several fds keep the estimate.
+bool singleImageBufferBytes(buffer_handle_t buffer, uint64_t* bytes) {
+    if (!buffer || !bytes || buffer->numFds < 1 || buffer->numFds > 2) return false;
+    if (buffer->numFds == 2) {
+        const off_t metadata = lseek(buffer->data[1], 0, SEEK_END);
+        if (metadata <= 0 || metadata > 4096) return false;
+    }
+    const off_t image = lseek(buffer->data[0], 0, SEEK_END);
+    if (image <= 0) return false;
+    *bytes = static_cast<uint64_t>(image);
+    return true;
+}
+
+// HAL_PIXEL_FORMAT_EXYNOS_YCbCr_420_SP_M (0x105, NV12 with the luma and the chroma in two DMA-BUFs,
+// then the 4 KiB metadata): the MIVI camera's recording stream (micam_adapter record_format.cpp),
+// the only NV12 the Exynos MFC encoders share without a copy (their input port is multi-plane:
+// fd 0 is the luma, fd 1 the chroma). The MIVI engine maps data[0] only, with ALLOCATION_SIZE
+// bytes, and the 4-byte estimate ran past the end of the luma buffer (06/12/2026): the size is the
+// luma buffer's own. The chroma buffer is kept, under the luma DMA-BUF's name, for the scaler that
+// writes these frames (hyos_mapper_nv12m_chroma, below).
+constexpr int32_t kExynosYcbcr420SpM = 0x105;
+struct Nv12mChroma {
+    std::string name;  // of the luma DMA-BUF
+    int fd;            // a duplicate of the chroma DMA-BUF
+    uint64_t bytes;
+    uint32_t stride;
+};
+std::mutex gNv12mLock;
+std::vector<Nv12mChroma> gNv12m;  // most recent last, at most kNv12mBuffers
+constexpr size_t kNv12mBuffers = 16;
+
+std::string dmabufName(int fd) {
+    char path[32], name[128];
+    snprintf(path, sizeof(path), "/proc/self/fd/%d", fd);
+    const ssize_t length = readlink(path, name, sizeof(name) - 1);
+    return length > 0 ? std::string(name, static_cast<size_t>(length)) : std::string();
+}
+
+void rememberNv12m(buffer_handle_t buffer, uint32_t stride) {
+    std::string name = dmabufName(buffer->data[0]);
+    const off_t chroma = lseek(buffer->data[1], 0, SEEK_END);
+    if (name.empty() || chroma <= 0) return;
+    std::lock_guard guard(gNv12mLock);
+    for (const Nv12mChroma& known : gNv12m) {
+        if (known.name == name) return;
+    }
+    const int fd = fcntl(buffer->data[1], F_DUPFD_CLOEXEC, 0);
+    if (fd < 0) return;
+    if (gNv12m.size() >= kNv12mBuffers) {
+        close(gNv12m.front().fd);
+        gNv12m.erase(gNv12m.begin());
+    }
+    gNv12m.push_back({std::move(name), fd, static_cast<uint64_t>(chroma), stride});
+}
+
+bool nv12mLumaBytes(buffer_handle_t buffer, int32_t format, uint32_t stride, uint64_t* bytes) {
+    if (format != kExynosYcbcr420SpM || !buffer || !bytes || buffer->numFds < 2) return false;
+    const off_t luma = lseek(buffer->data[0], 0, SEEK_END);
+    if (luma <= 0) return false;
+    *bytes = static_cast<uint64_t>(luma);
+    rememberNv12m(buffer, stride);
     return true;
 }
 
@@ -1415,9 +1485,15 @@ int32_t writeDefaultExtendable(int64_t type, const char* name, void* output, siz
 }
 
 int32_t getStandardMetadata(buffer_handle_t buffer, int64_t type, void* output, size_t size) {
-    if (!isImported(buffer) || !bridge().ready) return -AIMAPPER_ERROR_BAD_BUFFER;
+    // Read-only queries also accept a valid raw handle that was not imported here: the Xiaomi
+    // MIVI algorithm engine (rodin's libui) asks the size and layout of the camera buffers it
+    // received without importing them (05/12/2026). The gralloc getters validate the private
+    // handle themselves; metadata set on an imported buffer is still answered only for it.
+    const bool imported = isImported(buffer);
+    if (!bridge().ready || (!imported && !isValidRawHandle(buffer)))
+        return -AIMAPPER_ERROR_BAD_BUFFER;
     std::vector<uint8_t> stored;
-    if (importedBuffers().getMetadata(buffer, type, &stored))
+    if (imported && importedBuffers().getMetadata(buffer, type, &stored))
         return copyEncoded(stored.data(), stored.size(), output, size);
     Writer writer(output, size);
     uint64_t u64 = 0;
@@ -1482,6 +1558,10 @@ int32_t getStandardMetadata(buffer_handle_t buffer, int64_t type, void* output, 
             const uint64_t imageBytes = rowBytes * height;
             if (layers != 0 && imageBytes > UINT64_MAX / layers)
                 return -AIMAPPER_ERROR_NO_RESOURCES;
+            uint64_t dmabufBytes = 0;
+            if (nv12mLumaBytes(buffer, format, stride, &dmabufBytes) ||
+                singleImageBufferBytes(buffer, &dmabufBytes))
+                return writer.standard<uint64_t>(type, dmabufBytes);
             return writer.standard<uint64_t>(type, imageBytes * layers);
         }
         case 11: {  // PROTECTED_CONTENT
@@ -1777,3 +1857,25 @@ extern "C" __attribute__((visibility("default"))) AIMapper_Error AIMapper_loadIM
     return AIMAPPER_ERROR_NONE;
 }
 
+
+// The chroma buffer of an Exynos NV12M image (0x105) whose luma DMA-BUF is named `name` (as
+// /proc/self/maps and /proc/self/fd show it, for example "anon_inode:dmabuf_ion-1966") and was
+// sized by ALLOCATION_SIZE in this process. The MIVI camera scaler (micam_adapter
+// service/scaler.cpp) gets the luma mapping from the engine and maps the chroma itself. On success
+// returns 1 with a new duplicate of the chroma DMA-BUF (the caller closes it), its size and the row
+// stride in bytes; 0 for any other buffer.
+extern "C" __attribute__((visibility("default"))) int hyos_mapper_nv12m_chroma(const char* name, int* fd,
+                                                                                uint64_t* bytes,
+                                                                                uint32_t* stride) {
+    if (!name || !fd || !bytes || !stride) return 0;
+    std::lock_guard guard(gNv12mLock);
+    for (const Nv12mChroma& known : gNv12m) {
+        if (known.name != name) continue;
+        *fd = fcntl(known.fd, F_DUPFD_CLOEXEC, 0);
+        if (*fd < 0) return 0;
+        *bytes = known.bytes;
+        *stride = known.stride;
+        return 1;
+    }
+    return 0;
+}

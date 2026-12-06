@@ -1,0 +1,20 @@
+<!-- HyOS990: the Xiaomi MIVI camera provider (port/vendor/Xiaomi MIVI camera). The provider is
+     the AIDL V2 one of rodin's libmicamera_aidl_provider; IBGService is registered by the MIVI
+     core (background photo processing, also used by the HyperOS Gallery); IMiSysImpl by
+     hyos_misys_service, only its file calls below /data/vendor/camera. -->
+<manifest version="8.0" type="device">
+    <hal format="aidl">
+        <name>android.hardware.camera.provider</name>
+        <version>2</version>
+        <fqname>ICameraProvider/internal/0</fqname>
+    </hal>
+    <hal format="aidl">
+        <name>vendor.xiaomi.hardware.aidlbgservice</name>
+        <fqname>IBGService/default</fqname>
+    </hal>
+    <hal format="aidl">
+        <name>vendor.xiaomi.hardware.misys.common</name>
+        <version>3</version>
+        <fqname>IMiSysImpl/default</fqname>
+    </hal>
+</manifest>
