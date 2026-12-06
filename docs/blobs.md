@@ -1,0 +1,121 @@
+# Blobs from other devices (`blobs/`)
+
+Some features take Xiaomi files from the HyperOS ROM of a device other than the nezha donor. The
+first case is the Xiaomi MIVI camera framework, which comes from the MediaTek **rodin** ROM (Redmi
+Turbo 4 China, see [micam-adapter.md](micam-adapter.md)). Xiaomi binaries are never committed. The
+repository keeps only a **recipe** per source device, and `scripts/blobs.sh` turns the recipe into
+the files under `out/blobs/<device>/`.
+
+```
+blobs/
+  rodin/
+    device-blob.conf        # where the files come from
+    proprietary-files.txt   # which files, with the SHA-256 of each
+```
+
+## `device-blob.conf`
+
+`KEY=value` lines. The file is read as data, never executed.
+
+| Key | Required | Meaning |
+|---|---|---|
+| `DEVICE` | yes | Codename. Must match the directory name. |
+| `NAME` | no | Marketing name, for listings. |
+| `REGION` | yes | `CN` or `Global`. |
+| `REGION_SUFFIX` | yes | Version suffix, for example `CNXM` or `MIXM`. Same as the downloader's `--region`. |
+| `METHOD` | yes | `Fastboot`. Only Fastboot packages are supported. |
+| `BRANCH` | no | Catalog channel. Default `Stable`. |
+| `HYPEROS` | yes | Exact HyperOS version, for example `OS4.0.4.0.XOJCNXM`. |
+| `ANDROID` | yes | Android major version of the ROM. |
+| `DATE`, `SIZE` | no | Catalog date and size, for listings. |
+| `PACKAGE`, `URL`, `MD5` | yes | Package file name, HTTPS link and MD5. The download is checked against the MD5. |
+| `VENDOR_BUILD`, `VENDOR_ANDROID` | no | Build of the partitions the files come from. On rodin these are an older, Android 15 based build (vendor freeze). |
+| `TIMESTAMP` | no | `ro.<partition>.build.date.utc` of those partitions. Recorded for modules or patches that need to know the exact build. |
+| `PARTITIONS` | no | Partitions the files come from. Default `vendor odm`. A listed path outside them is refused. |
+| `USED_BY` | no | Modules that use the files. |
+
+The recipe keeps the URL and the MD5, so the version can still be downloaded after the official
+catalog stops listing it. `fetch` builds a one-entry catalog from the recipe for
+`scripts/downloader.sh`.
+
+## `proprietary-files.txt`
+
+One `<sha256>  <partition path>` line per file, in `sha256sum` format. Comments start with `#`.
+A line with only a path gets its hash from `bash scripts/blobs.sh update DEVICE`.
+
+## Commands
+
+```
+bash scripts/blobs.sh list                       # recipes and whether they are fetched
+bash scripts/blobs.sh fetch rodin                # GitHub Actions (default)
+bash scripts/blobs.sh fetch rodin --local        # on this machine
+bash scripts/blobs.sh path rodin                 # out/blobs/rodin (fails if missing or stale)
+bash scripts/blobs.sh id rodin                   # recipe hash
+bash scripts/blobs.sh update rodin [--extract DIR]
+```
+
+`fetch` gets the files in one of three ways:
+
+1. **Full local extraction.** If `out/extract/hyperos/<device>/<version>/fs` already exists from
+   earlier work, the files are copied from it and nothing is downloaded.
+2. **GitHub Actions (default).** This keeps the package (10.3 GB for rodin) off the user's PC.
+   - `fetch` starts [.github/workflows/blobs.yml](../.github/workflows/blobs.yml) with `gh`.
+   - The runner downloads the package, extracts only the recipe partitions and uploads the listed
+     files as an artifact named `blobs-<device>-<recipe id>`, kept for 3 days.
+   - `fetch` downloads the artifact and checks every SHA-256 again.
+   - An artifact that has not expired is reused, so a second machine downloads only the files.
+   - Requirements: `gh` logged in, and `blobs/<device>/` pushed to the repository. `fetch` compares
+     the remote recipe with the local one first.
+   - `HYOS_BLOBS_REPO` (default: the `origin` remote) and `HYOS_BLOBS_REF` (default `main`)
+     choose where the workflow runs.
+3. **Local (`--local`).** The package goes to `out/downloads/` through `scripts/downloader.sh`
+   (resume and MD5). Only the needed partitions are extracted, without FUSE and without the full
+   extraction:
+   - `tar` takes `images/super.img` out of the package;
+   - `simg2img` converts it if it is sparse;
+   - `lpunpack -p <partition>_a` (or `<partition>`) splits out each partition;
+   - `fsck.erofs --extract` unpacks it.
+
+   The work directory is deleted at the end. The package stays unless `--prune` is given.
+
+Each way ends in `out/blobs/<device>/` with:
+- the listed files, in the partition tree;
+- `device-blob.conf`;
+- `ORIGIN.txt`, naming the way the files arrived;
+- `.ready`, holding the recipe hash. If the recipe changes, `path` fails until the next `fetch`.
+
+The tools are in the `blobs` and `blobs-remote` groups of `scripts/dependencies.sh`.
+
+**Note:** the repository is public, so while the artifact is kept (3 days), any logged-in GitHub
+user can download it. These are the same files that already ship inside the ROM images and the OTA.
+
+## In the port
+
+A module declares the recipes it uses with `BLOBS=<device> [...]` in `module.conf`:
+- the apps stage runs `scripts/blobs.sh fetch <device>` before the module's `compile.sh`;
+- the recipe hash is part of the module hash, so a new recipe rebuilds the module.
+
+`vendor/Xiaomi MIVI camera` has `BLOBS=rodin`. Its scripts (`micam_adapter_build.sh`,
+`micam_stack.sh`) read `bash scripts/blobs.sh path rodin`. It also installs the recipe as
+`/vendor/etc/hyos_micam/rodin-blob.conf`, so the image records which device, region, version and
+build the camera files came from.
+
+## Changing the version
+
+1. Change `HYPEROS`, `PACKAGE`, `URL`, `MD5`, `DATE` and `SIZE` in `device-blob.conf`. Change
+   `VENDOR_BUILD` and `TIMESTAMP` too, from the new `vendor`/`odm` build.prop.
+2. Download and extract the new ROM once:
+   ```
+   scripts/downloader.sh hyperos download ...
+   scripts/extractor.sh hyperos extract --input ...
+   ```
+3. Run `bash scripts/blobs.sh update <device>` to refresh the hashes. A file that no longer exists
+   fails, with its path.
+4. If the stack needs a file that is not on the list, `micam_stack.sh` fails and names it. Add the
+   path and run `update` again.
+5. Push the recipe, then run `fetch`.
+
+The rodin list was generated on 06/12/2026 from the files the camera stack copied when built from
+the full extraction (240 files, 86 MB). The library closure was resolved against the LineageOS
+24.0 y2s vendor: libraries that vendor already has are not listed. The stack built from
+`out/blobs/rodin` gave the same tree and MANIFEST as the build from the full extraction.

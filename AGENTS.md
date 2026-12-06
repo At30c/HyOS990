@@ -6885,3 +6885,51 @@ User request: continue the OTA project (ShitStockMod model).
   snapshot (port 2 BLOB) and movie effects; beauty effect
   (rodin's ArcSoft plugins); the quick thumbnail colors; our own `hwproc` (BSS, MFNR, scale),
   `hwjpeg` on `libhwjpeg`, and the `libmtkcam_*` plugins (plan in `docs/micam-adapter.md`).
+
+## 06/12/2026 — Blobs from other devices (`blobs/`, `scripts/blobs.sh`) and the Actions collector
+
+- **Why:** while preparing 0.2.9 the owner asked how the camera build gets its Xiaomi files. It
+  read them from the full rodin extraction in `out/extract/hyperos/rodin/` (Redmi Turbo 4, MediaTek).
+  That made the images stage fail: `hyperos_ramdisk.sh` expected one HyperOS extraction and found
+  nezha and rodin. The owner stopped the build and asked for a declared blob source. The repository
+  keeps `blobs/<device>/device-blob.conf` (CN or Global, HyperOS version, timestamp...), and a
+  script downloads the firmware and copies the blobs from it. Then the owner asked that the script
+  start a GitHub Actions run for the download and extraction, so the ROM is not downloaded on the
+  user's PC. The rule stays: no Xiaomi binary is committed.
+- **Done:**
+  - `blobs/rodin/device-blob.conf`:
+    - device, `REGION=CN`/`CNXM`, `HYPEROS=OS4.0.4.0.XOJCNXM`, Android 17;
+    - package, URL and MD5;
+    - `VENDOR_BUILD=OS4.0.3.1.XOJCN` (Android 15 vendor freeze) and `TIMESTAMP=1793982387`
+      (`ro.odm.build.date.utc`);
+    - `PARTITIONS=vendor odm` and `USED_BY`.
+  - `blobs/rodin/proprietary-files.txt`: the 240 files (86 MB) the camera stack and the adapter
+    build read, with their SHA-256. The library closure is resolved against the LineageOS y2s
+    vendor.
+  - `scripts/blobs.sh` (`list`, `fetch`, `path`, `id`, `update`).
+    - `fetch` uses a full local extraction when one exists.
+    - Otherwise, by default, it starts `.github/workflows/blobs.yml` with `gh`. The runner
+      downloads, extracts only vendor/odm and uploads the listed files as the artifact
+      `blobs-<device>-<recipe id>` (3 days). `fetch` downloads it and checks every hash.
+    - An artifact that has not expired is reused. The remote recipe must match the local one.
+    - `--local` does the same on this machine: downloader with a one-entry catalog made from the
+      recipe, then `super.img` → `simg2img` → `lpunpack -p` → `fsck.erofs --extract`, no FUSE.
+    - The result is `out/blobs/<device>/`, with `ORIGIN.txt` and `.ready` (the recipe hash).
+  - `scripts/dependencies.sh`: groups `blobs` and `blobs-remote`; `HYOS_MICAM_RODIN_*` removed.
+  - `scripts/port.sh`:
+    - new `module.conf` key `BLOBS=<devices>`: the apps stage runs `blobs.sh fetch` before
+      `compile.sh`, and the recipe hash is part of the module hash;
+    - the `vendor/Xiaomi MIVI camera` hash now also covers the adapter sources and the micam
+      scripts (before, a change only there kept the old `compile.sh` result).
+  - `scripts/micam_adapter_build.sh` and `scripts/micam_stack.sh` read `blobs.sh path rodin`.
+  - The MIVI module has `BLOBS=rodin` and installs `/vendor/etc/hyos_micam/rodin-blob.conf`.
+  - `scripts/hyperos_ramdisk.sh` looks only at the donor of `configs/hyperos.conf`.
+  - New docs: `docs/blobs.md`; README section "Blobs from other devices".
+- **Checks:**
+  - `blobs.sh fetch rodin` from the full extraction: 240 files checked; a second run reused them.
+    `update` reported no change.
+  - The adapter build and `micam_stack.sh` from `out/blobs/rodin` gave the same tree and MANIFEST
+    as the build from the full extraction.
+  - `hyperos_ramdisk.sh` found the nezha ramdisk.
+- **Pending:** the first workflow run (needs the workflow and the recipe on `main`). Later, the
+  global LPA (`scripts/lpa_global.sh`, nezha global) could move to a `blobs/nezha_global` recipe.

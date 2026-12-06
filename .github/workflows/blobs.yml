@@ -1,0 +1,68 @@
+# HyOS990: blob collection on a GitHub runner (scripts/blobs.sh fetch DEVICE, the default remote
+# mode, starts it). The runner downloads the HyperOS package of blobs/<device>/device-blob.conf,
+# extracts only the recipe partitions and uploads the files of proprietary-files.txt as a short-lived
+# artifact; the caller downloads it and checks every SHA-256 again. Nothing is committed or released.
+name: Blobs
+run-name: blobs ${{ inputs.device }} ${{ inputs.nonce }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: Blob device (blobs/<device>)
+        required: true
+      recipe:
+        description: Recipe id (bash scripts/blobs.sh id DEVICE); must match the checked out recipe
+        required: true
+      nonce:
+        description: Caller tag, to find this run
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blobs-${{ inputs.device }}
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      DEVICE: ${{ inputs.device }}
+      RECIPE: ${{ inputs.recipe }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the recipe
+        id: recipe
+        run: |
+          [[ $DEVICE =~ ^[a-z0-9]+(_[a-z0-9]+)*$ ]] || { echo "::error::invalid device: $DEVICE"; exit 1; }
+          id=$(bash scripts/blobs.sh id "$DEVICE" 2>/dev/null)
+          [[ $id == "$RECIPE" ]] || { echo "::error::blobs/$DEVICE here ($id) is not the caller's recipe ($RECIPE)"; exit 1; }
+          echo "artifact=blobs-$DEVICE-${id:0:16}" >> "$GITHUB_OUTPUT"
+
+      # The package (about 10 GB) and its super.img both sit on the disk for a while.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -n 1
+
+      - name: Tools
+        run: |
+          bash scripts/dependencies.sh install hyperos
+          bash scripts/dependencies.sh install blobs
+
+      - name: Download, extract and copy
+        run: bash scripts/blobs.sh fetch "$DEVICE" --local --prune
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.recipe.outputs.artifact }}
+          path: |
+            out/blobs/${{ inputs.device }}/
+            !out/blobs/${{ inputs.device }}/.ready
+          if-no-files-found: error
+          retention-days: 3

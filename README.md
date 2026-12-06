@@ -173,8 +173,9 @@ builds with the NDK against the port libraries and checks the exports and every 
 It needs:
 - the camera3 and camera metadata headers fetched by `scripts/camera_build.sh`;
 - the audio base sources;
-- the extracted rodin HyperOS (only `libmicamera_aidl_provider.so` and
-  `libcom.xiaomi.metadatautils.so` are linked).
+- the rodin blobs in out/blobs/rodin (`bash scripts/blobs.sh fetch rodin`, see "Blobs from other
+  devices" below; only `libmicamera_aidl_provider.so` and `libcom.xiaomi.metadatautils.so` are
+  linked).
 
 It accepts `--jobs`, `--output` and `--port-dir`. The tools are in the `camera` group of the
 catalog.
@@ -185,9 +186,8 @@ ultra-wide. Their Xiaomi roles and tags come from
 It also runs the camera sessions over the Samsung camera3 devices, importing the buffers on the
 vendor gralloc1 module. The service loads rodin's libui (`/vendor/lib64/mivi`), whose
 GraphicBuffer layout the MIVI core was built with. The build also gives our
-`libmialgoengine_custom.so` (the algorithm engine customization library). The camera app opens
-through MIVI and the pipeline runs (with a mapper fix still only in the kit), but the preview
-does not reach the app yet (docs/micam-adapter.md, "Device results").
+`libmialgoengine_custom.so` (the algorithm engine customization library). The HyperOS camera app works through MIVI since 0.2.9 (preview, photos, focus, zoom up to 8x,
+video at 30/60 fps; docs/micam-adapter.md, "Device results").
 
 `scripts/micam_stack.sh` assembles the MIVI stack as a vendor/odm tree: our adapter, service and
 configuration, the rodin libraries the port lacks (the NEEDED closure, resolved like the vendor
@@ -211,9 +211,26 @@ any release.
 - with `--app`, it runs the service registered as the camera provider instead, for the camera app;
 - it saves the logs in out/micam-adapter/<target>/test-logs/.
 
-The port module `vendor/Xiaomi MIVI camera` (disabled until the camera app works on the device)
-installs the stack in place of the LineageOS camera provider, with the same service name. See
+The port module `vendor/Xiaomi MIVI camera` (enabled since 0.2.9, `BLOBS=rodin`) installs the stack
+in place of the LineageOS camera provider, with the same service name. See
 [docs/micam-adapter.md](docs/micam-adapter.md).
+
+### Blobs from other devices
+
+```bash
+bash scripts/blobs.sh list                  # recipes in blobs/ and whether they are fetched
+bash scripts/blobs.sh fetch rodin           # GitHub Actions downloads and extracts; only the files come back
+bash scripts/blobs.sh fetch rodin --local   # download and extract on this machine instead
+```
+
+`blobs/<device>/` holds only a recipe: `device-blob.conf` (device, CN/Global region, HyperOS version,
+package URL and MD5, vendor build and timestamp) and `proprietary-files.txt` (the files, with their
+SHA-256). `fetch` puts the files in out/blobs/<device>/, checking every hash. By default it runs
+`.github/workflows/blobs.yml` through `gh`, so the package is not downloaded on this PC (the recipe
+must be pushed first). `--local` downloads it into out/downloads/ and extracts only the needed
+partitions, without FUSE. A module declares the recipes it uses with `BLOBS=` in `module.conf`. The
+apps stage fetches them before its `compile.sh`. No Xiaomi binary is committed. See
+[docs/blobs.md](docs/blobs.md).
 
 ### Bluetooth A2DP audio
 

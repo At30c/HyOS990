@@ -1218,8 +1218,10 @@ path (`VendorCameraSession::isAlgoStreamConfigMode` false), which does not read 
 - `compile.sh` builds the adapter against the port and installs `scripts/micam_stack.sh`'s tree
   (vendor and odm, 66 MB, 44 rodin libraries) with `vendor/etc/hyos_micam/` (origin, NOTICE, the
   list of the Xiaomi files); the stack carries rodin's memcpy plugin patched to call the
-  service's scaler (eighth series). It needs the rodin extraction and the sources of
-  `scripts/micam_adapter_build.sh`. A rodin library already in the port is still shipped when it
+  service's scaler (eighth series). It needs the rodin blobs (since 06/12/2026 the `blobs/rodin` recipe, `BLOBS=rodin`,
+  fetched into out/blobs/rodin by `scripts/blobs.sh`: docs/blobs.md; before, the full rodin
+  extraction) and the sources of `scripts/micam_adapter_build.sh`. The image also carries the
+  recipe as `vendor/etc/hyos_micam/rodin-blob.conf`. A rodin library already in the port is still shipped when it
   is byte-identical to rodin's (an earlier run of the module).
 - `remove.txt` drops the LineageOS Samsung provider's rc and VINTF fragment; the binary stays.
 - `etc/init/hyos990-micam.rc`: `vendor.camera.provider` (same service name) runs

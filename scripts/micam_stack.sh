@@ -47,7 +47,11 @@ fi
 port=$(readlink -m -- "$port")
 adapter=$(readlink -m -- "${adapter:-$HYOS_OUT_DIR/micam-adapter/$device/current}")
 output=$(readlink -m -- "$output")
-rodin="$HYOS_OUT_DIR/extract/hyperos/$HYOS_MICAM_RODIN_DEVICE/$HYOS_MICAM_RODIN_VERSION/fs"
+# The rodin files (blobs/rodin recipe, copied into out/blobs/rodin by scripts/blobs.sh fetch rodin).
+rodin=$(bash "$root/scripts/blobs.sh" path rodin 2>/dev/null) || {
+    echo 'Error: rodin blobs missing or outdated: run bash scripts/blobs.sh fetch rodin.' >&2; exit 1;
+}
+rodin_version=$(sed -n 's/^HYPEROS=//p' "$rodin/device-blob.conf")
 readelf="$HYOS_AUDIO_NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 jq=$(command -v jq || true)
 [[ -n $jq ]] || jq="$HYOS_TOOLS_DIR/hyperos/bin/jq"
@@ -58,7 +62,7 @@ system="$port/fs/system/system"
 }
 [[ -f $system/etc/llndk.libraries.txt && -d $port/fs/vendor/lib64 ]] || { echo "Error: port not found: $port" >&2; exit 1; }
 [[ -d $rodin/vendor/lib64 && -d $rodin/odm/etc/camera/xiaomi ]] || {
-    echo "Error: rodin extraction missing: $rodin" >&2; exit 1;
+    echo "Error: rodin blobs incomplete: $rodin (blobs/rodin/proprietary-files.txt)." >&2; exit 1;
 }
 [[ -x $jq ]] || { echo 'Error: jq missing (scripts/dependencies.sh install hyperos).' >&2; exit 1; }
 mapfile -t llndk < "$system/etc/llndk.libraries.txt"
@@ -140,7 +144,7 @@ while (( ${#queue[@]} )); do
         shipped+=("$partition/lib64/$name")
         break
     done
-    [[ -n $source_file ]] || { echo "Error: $name not found in the port, LLNDK or rodin." >&2; exit 1; }
+    [[ -n $source_file ]] || { echo "Error: $name not found in the port, LLNDK or rodin (add it to blobs/rodin/proprietary-files.txt and run bash scripts/blobs.sh update rodin)." >&2; exit 1; }
     while IFS= read -r needed; do queue+=("$needed"); done < <(
         "$readelf" -d "$source_file" | sed -n 's/.*Shared library: \[\([^]]*\)\].*/\1/p')
 done
@@ -218,7 +222,7 @@ strip_comments "$rodin/odm/etc/camera/xiaomi/mivistreamformat.json" | "$jq" "$fo
 stream_notes+=("mivistreamformat.json: photographer and preview input formats rewritten the same way")
 
 {
-    printf 'HyOS990 Xiaomi MIVI camera stack (%s), rodin %s. The rodin files are Xiaomi binaries and\n' "$device" "$HYOS_MICAM_RODIN_VERSION"
+    printf 'HyOS990 Xiaomi MIVI camera stack (%s), rodin %s. The rodin files are Xiaomi binaries and\n' "$device" "$rodin_version"
     printf 'configuration from the rodin HyperOS; the adapter and service are GPL-3.0-or-later (At30c).\n'
     printf 'Adapter: %s\n' "$(readlink -f -- "$adapter")"
     printf 'Shipped rodin libraries (%d):\n' "${#shipped[@]}"

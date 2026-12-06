@@ -59,6 +59,9 @@ with HYOS_ROOT_DIR (any layer depth).
                 hardware a platform module needs (NFC_CHIP=slsi, HAPTICS=cs40l25, AB=virtual).
                 SIGN=true|false: sign with the project key every APK and JAR that the module
                 adds or changes in any partition (scripts/sign_apk.sh; default true).
+                BLOBS=<devices>: blob sources of blobs/<device>/ (files from other devices' HyperOS
+                ROMs, scripts/blobs.sh) the module uses; fetched into out/blobs/<device>/ before
+                compile.sh, and their recipe is part of the module hash.
   files/        Tree copied over the partition root.
   remove.txt    One path per line, relative to the partition root, to delete.
   props.txt     "key=value" to set or "-key" to remove, applied to the partition's
@@ -125,7 +128,7 @@ vendor_base=$(sed -n "s/^[[:space:]]*vendor[[:space:]]*=[[:space:]]*\([a-z]*\).*
 # (AFTER/BEFORE dependencies still apply).
 NO_PRIO=2147483647
 prio_label() { if (( $1 == NO_PRIO )); then printf 'no priority'; else printf '%s' "$1"; fi; }
-M_PART=() M_NAME=() M_DIR=() M_PRIO=() M_DESC=() M_AFTER=() M_BEFORE=() M_SIGN=()
+M_PART=() M_NAME=() M_DIR=() M_PRIO=() M_DESC=() M_AFTER=() M_BEFORE=() M_SIGN=() M_BLOBS=()
 declare -A KEY2ID=() DISABLED=() KEYDIR=() KEYLAYER=()
 # Layers (docs/porting.md): base (port/), platform (platforms/<platform>/port/) and device
 # (devices/<device>/port/, after the inherited device of INHERITS=), all ordered together by
@@ -162,7 +165,7 @@ while IFS= read -r -d '' rel; do
     dir=${KEYDIR[$rel]}
     part=${rel%%/*} name=${rel#*/}
     conf="$dir/module.conf"
-    prio=$NO_PRIO desc='' enabled=true devices='' platforms='' vendor_bases='' requires='' after='' before='' sign=true
+    prio=$NO_PRIO desc='' enabled=true devices='' platforms='' vendor_bases='' requires='' after='' before='' sign=true blobs=''
     if [[ -f $conf ]]; then
         lineno=0
         while IFS= read -r line || [[ -n $line ]]; do
@@ -185,6 +188,9 @@ while IFS= read -r -d '' rel; do
                 REQUIRES) [[ $value =~ ^[A-Z][A-Z0-9_]*=[^[:space:]]+( [A-Z][A-Z0-9_]*=[^[:space:]]+)*$ ]] ||
                     fail "$conf:$lineno: REQUIRES must be KEY=value pairs separated by spaces"; requires=$value ;;
                 SIGN) [[ $value == true || $value == false ]] || fail "$conf:$lineno: SIGN must be true or false"; sign=$value ;;
+                BLOBS) [[ $value =~ ^[a-z0-9_]+( [a-z0-9_]+)*$ ]] || fail "$conf:$lineno: BLOBS must be blob device names separated by spaces"
+                    for b in $value; do [[ -f $ROOT/blobs/$b/device-blob.conf ]] || fail "$conf:$lineno: no blobs/$b/device-blob.conf"; done
+                    blobs=$value ;;
                 *) fail "$conf:$lineno: unknown key: $key" ;;
             esac
         done < "$conf"
@@ -199,7 +205,7 @@ while IFS= read -r -d '' rel; do
     fi
     KEY2ID[$key]=${#M_PART[@]}
     M_PART+=("$part") M_NAME+=("$name") M_DIR+=("$dir") M_PRIO+=("$prio") M_DESC+=("$desc")
-    M_AFTER+=("$after") M_BEFORE+=("$before") M_SIGN+=("$sign")
+    M_AFTER+=("$after") M_BEFORE+=("$before") M_SIGN+=("$sign") M_BLOBS+=("$blobs")
 done < <(printf '%s\0' "${!KEYDIR[@]}" | LC_ALL=C sort -z)
 count=${#M_PART[@]}
 
@@ -493,6 +499,10 @@ for i in "${ORDER[@]}"; do
     else NEWHASH+=("$(dir_hash "${M_DIR[i]}")"); fi
     keys=$(conf_keys_hash "${M_DIR[i]}")
     [[ -z $keys ]] || NEWHASH[-1]=$(printf '%s\n%s\n' "${NEWHASH[-1]}" "$keys" | sha256sum | cut -c1-64)
+    # BLOBS= (06/12/2026): the recipe of each blob device (device-blob.conf and the file list).
+    for b in ${M_BLOBS[i]}; do
+        NEWHASH[-1]=$(printf '%s\nblobs %s %s\n' "${NEWHASH[-1]}" "$b" "$(bash "$ROOT/scripts/blobs.sh" id "$b" 2>/dev/null)" | sha256sum | cut -c1-64)
+    done
     if [[ ${M_PART[i]}/${M_NAME[i]} == 'vendor/LineageOS' ]]; then
         # bootctl/ part: a new boot control HAL publication or recipe invalidates the install.
         bootctl_hash=$({
@@ -518,6 +528,16 @@ for i in "${ORDER[@]}"; do
             fi
         } | sha256sum)
         NEWHASH[-1]=$(printf '%s\n%s\n' "${NEWHASH[-1]}" "$graphics_hash" | sha256sum | cut -c1-64)
+    fi
+    if [[ ${M_PART[i]}/${M_NAME[i]} == 'vendor/Xiaomi MIVI camera' ]]; then
+        # 06/12/2026: the adapter sources and the stack recipes (before, a change only there kept
+        # the old compile.sh result).
+        micam_hash=$({
+            sha256sum "$ROOT/scripts/micam_adapter_build.sh" "$ROOT/scripts/micam_stack.sh" "$ROOT/scripts/micam_graphs.pl" \
+                "$ROOT/configs/micam-adapter/CMakeLists.txt"
+            dir_hash "$ROOT/modules/exynos990/micam_adapter"
+        } | sha256sum)
+        NEWHASH[-1]=$(printf '%s\n%s\n' "${NEWHASH[-1]}" "$micam_hash" | sha256sum | cut -c1-64)
     fi
 done
 # --redo: forced modules (resolved as "partition/name").
@@ -829,6 +849,8 @@ stage_apps() {
             kept=$((kept + 1)); continue
         fi
         info "- [apps] $part/$name"
+        # BLOBS=: the blobs are fetched (downloaded and extracted on the first run) before compile.sh.
+        for b in ${M_BLOBS[i]}; do bash "$ROOT/scripts/blobs.sh" fetch "$b" >&2 || fail "blobs of \"$b\" (module \"$part/$name\") unavailable."; done
         rm -rf -- "$bdir"; mkdir -p -- "$bdir/out"
         ( cd -- "$dir" && HYOS_BUILD_DIR=$bdir HYOS_OUTPUT_DIR="$bdir/out" HYOS_PORT_DIR="$output/fs" \
             HYOS_PARTITION_DIR="$output/fs/$part" HYOS_MODULE_DIR=$dir HYOS_DEVICE=$device HYOS_EXTRACT_LINEAGE=${SRC_DIR[lineage]:-} HYOS_VENDOR_BASE=${BASE[vendor]:-} \

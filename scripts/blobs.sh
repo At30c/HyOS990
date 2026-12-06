@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# HyOS990: blobs from other devices' HyperOS ROMs (blobs/<device>/). The repository keeps only the
+# recipe: device-blob.conf (device, CN/Global region, HyperOS version, package URL and MD5, vendor
+# build and timestamp) and proprietary-files.txt ("<sha256>  <partition path>"). fetch gets the listed
+# files into out/blobs/<device>/, checking each SHA-256 (see below). No Xiaomi binary is
+# ever committed. By At30c, GPL-3.0-or-later.
+#
+# Usage: bash scripts/blobs.sh list
+#        bash scripts/blobs.sh fetch DEVICE [--local|--remote] [--prune]  get the listed files into
+#                                                      out/blobs/DEVICE, checking every SHA-256
+#        bash scripts/blobs.sh path DEVICE              print out/blobs/DEVICE (fails if not fetched)
+#        bash scripts/blobs.sh id DEVICE                print the recipe hash (module hashes use it)
+#        bash scripts/blobs.sh update DEVICE [--extract DIR]  maintainer: rewrite the hashes of the
+#                                                      listed paths from an extraction
+# fetch: by default GitHub Actions (.github/workflows/blobs.yml) downloads and extracts the package
+# and only the listed files come back (gh CLI, the recipe pushed first); --local downloads and
+# extracts on this machine (super.img -> lpunpack -> fsck.erofs, no FUSE). A full local extraction
+# in out/extract/hyperos/DEVICE/VERSION is used directly when present. --prune removes the
+# downloaded package and the extraction once the blobs are in place.
+set -Eeuo pipefail
+root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
+source "$root/scripts/dependencies.sh"
+fail() { echo "Error: $*" >&2; exit 1; }
+usage() { sed -n '09,22s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+
+action=${1:-}; shift || true
+device='' prune=false extract='' mode=remote
+# Inside the workflow itself the fetch is local.
+[[ ${GITHUB_ACTIONS:-} != true ]] || mode=local
+while (( $# )); do
+    case $1 in
+        --prune) prune=true; shift ;;
+        --local) mode=local; shift ;;
+        --remote) mode=remote; shift ;;
+        --extract) extract=${2:?--extract needs a directory}; shift 2 ;;
+        --help|-h) usage; exit 0 ;;
+        -*) fail "unknown option: $1" ;;
+        *) [[ -z $device ]] || fail "unexpected argument: $1"; device=$1; shift ;;
+    esac
+done
+
+blobs_dir=${HYOS_BLOBS_DIR:-"$root/blobs"}   # HYOS_BLOBS_DIR: tests only
+out_base="$HYOS_OUT_DIR/blobs"
+
+# load DEVICE: reads blobs/DEVICE/device-blob.conf into CONF[] (KEY=value lines, not executed).
+declare -A CONF=()
+load() {
+    local conf="$blobs_dir/$1/device-blob.conf" line key value n=0
+    [[ $1 =~ ^[a-z0-9]+(_[a-z0-9]+)*$ ]] || fail "invalid blob device name: $1"
+    [[ -f $conf ]] || fail "no blob recipe: blobs/$1/device-blob.conf"
+    [[ -f $blobs_dir/$1/proprietary-files.txt ]] || fail "no file list: blobs/$1/proprietary-files.txt"
+    CONF=()
+    while IFS= read -r line || [[ -n $line ]]; do
+        n=$((n + 1))
+        [[ -z ${line//[[:space:]]/} || $line == \#* ]] && continue
+        [[ $line =~ ^([A-Z][A-Z0-9_]*)=(.*)$ ]] || fail "$conf:$n: expected KEY=value"
+        key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
+        CONF[$key]=$value
+    done < "$conf"
+    for key in DEVICE REGION REGION_SUFFIX METHOD HYPEROS ANDROID PACKAGE URL MD5; do
+        [[ -n ${CONF[$key]:-} ]] || fail "$conf: $key is required"
+    done
+    [[ ${CONF[DEVICE]} == "$1" ]] || fail "$conf: DEVICE=${CONF[DEVICE]} does not match the directory"
+    [[ ${CONF[REGION]} == CN || ${CONF[REGION]} == Global ]] || fail "$conf: REGION must be CN or Global"
+    [[ ${CONF[METHOD]} == Fastboot ]] || fail "$conf: only Fastboot packages are supported"
+    [[ ${CONF[HYPEROS]} =~ ^OS[A-Za-z0-9.]+$ && ${CONF[HYPEROS]} == *"${CONF[REGION_SUFFIX]}" ]] ||
+        fail "$conf: HYPEROS must be an OS… version ending in REGION_SUFFIX"
+    [[ ${CONF[MD5]} =~ ^[a-f0-9]{32}$ ]] || fail "$conf: MD5 must be 32 lowercase hex digits"
+    [[ ${CONF[URL]} == https://*/"${CONF[PACKAGE]}" ]] || fail "$conf: URL must be HTTPS and end in PACKAGE"
+    [[ -z ${CONF[TIMESTAMP]:-} || ${CONF[TIMESTAMP]} =~ ^[0-9]+$ ]] || fail "$conf: TIMESTAMP must be a Unix time"
+}
+# Recipe identity: the conf and the list. A change in either refetches and redoes the modules.
+recipe_id() { cat -- "$blobs_dir/$1/device-blob.conf" "$blobs_dir/$1/proprietary-files.txt" | sha256sum | cut -c1-64; }
+# The list without comments: "<sha256>  <path>" lines (fetch refuses a path without a hash).
+entries() { grep -vE '^[[:space:]]*(#|$)' -- "$blobs_dir/$1/proprietary-files.txt" || true; }
+check_paths() { # the paths stay inside the partitions of the recipe
+    local line path
+    while IFS= read -r line; do
+        path=${line#*  }; [[ $line == *'  '* ]] || path=$line
+        [[ $path =~ ^[a-z_]+/[^[:space:]]+$ && $path != *..* ]] || fail "blobs/$1/proprietary-files.txt: invalid path: $path"
+        [[ " ${CONF[PARTITIONS]:-vendor odm} " == *" ${path%%/*} "* ]] ||
+            fail "blobs/$1/proprietary-files.txt: $path is outside PARTITIONS (${CONF[PARTITIONS]:-vendor odm})"
+    done < <(entries "$1")
+}
+ready() { [[ -f $out_base/$1/.ready && $(< "$out_base/$1/.ready") == "$(recipe_id "$1")" ]]; }
+extraction() { printf '%s/extract/hyperos/%s/%s' "$HYOS_OUT_DIR" "${CONF[DEVICE]}" "${CONF[HYPEROS]}"; }
+
+# install_from FS ORIGIN: copies the listed files from FS (a tree with the partitions as top
+# directories), checks every SHA-256 against the list and moves the result into out/blobs/DEVICE.
+install_from() {
+    local src=$1 origin=$2 tmp line path
+    tmp=$(mktemp -d "$out_base/.$device.XXXXXX")
+    while IFS= read -r line; do
+        path=${line#*  }
+        [[ -f $src/$path ]] || { rm -rf -- "${tmp:?}"; fail "$path is not in $origin ($src)"; }
+        mkdir -p "$tmp/${path%/*}"
+        cp -- "$src/$path" "$tmp/$path"
+    done < <(entries "$device")
+    entries "$device" > "$tmp/.sha256"
+    (cd -- "$tmp" && sha256sum --quiet -c .sha256 >&2) || {
+        rm -rf -- "${tmp:?}"; fail "blob hashes from $origin do not match blobs/$device/proprietary-files.txt"
+    }
+    rm -f -- "$tmp/.sha256"
+    cp -- "$blobs_dir/$device/device-blob.conf" "$tmp/device-blob.conf"
+    printf '%s\n' "$origin" > "$tmp/ORIGIN.txt"
+    recipe_id "$device" > "$tmp/.ready"
+    [[ ! -e $out_base/$device ]] || rm -rf -- "${out_base:?}/${device:?}"
+    mv -- "$tmp" "$out_base/$device"
+    printf 'Blobs of %s in place: %s (%d files, %s; from %s)\n' "$device" "$out_base/$device" \
+        "$(entries "$device" | wc -l)" "$(du -sh "$out_base/$device" | cut -f1)" "$origin" >&2
+}
+
+# local_fetch: downloads the package (scripts/downloader.sh with a one-entry catalog made from the
+# recipe: resume and MD5 check; the version stays reachable after the official catalog drops it)
+# and extracts only the recipe partitions, without FUSE or the full extraction: super.img ->
+# simg2img (if sparse) -> lpunpack -p <partition>[_a] -> fsck.erofs --extract (as
+# scripts/lpa_global.sh). The work directory is deleted at the end; the package stays unless --prune.
+local_fetch() {
+    hyos_check_dependencies blobs fetch
+    local downloads="$HYOS_OUT_DIR/downloads" package catalog work super raw p name img
+    package="$downloads/hyperos/${CONF[DEVICE]}/${CONF[PACKAGE]}"
+    if [[ ! -f $package.json || ! -f $package ]]; then
+        catalog=$(mktemp "$out_base/.catalog.XXXXXX.json")
+        jq -n --arg c "${CONF[DEVICE]}" --arg n "${CONF[NAME]:-${CONF[DEVICE]}}" --arg v "${CONF[HYPEROS]}" \
+            --arg a "${CONF[ANDROID]}.0" --arg b "${CONF[BRANCH]:-Stable}" --arg m "${CONF[METHOD]}" \
+            --arg d "${CONF[DATE]:-}" --arg s "${CONF[SIZE]:-}" --arg l "${CONF[URL]}" --arg md5 "${CONF[MD5]}" \
+            '[{codename: $c, name: $n, version: $v, android: $a, branch: $b, method: $m, date: $d,
+               size: $s, link: $l, md5: $md5}]' > "$catalog"
+        bash "$root/scripts/downloader.sh" hyperos download --catalog "$catalog" --device "${CONF[DEVICE]}" \
+            --region "${CONF[REGION_SUFFIX]}" --method "${CONF[METHOD]}" --version "${CONF[HYPEROS]}" \
+            --branch "${CONF[BRANCH]:-Stable}" --output "$downloads" >&2 || { rm -f -- "$catalog"; fail 'download failed.'; }
+        rm -f -- "$catalog"
+    fi
+    [[ -f $package ]] || fail "package not downloaded: $package"
+    work=$(mktemp -d "$out_base/.$device.work.XXXXXX")
+    trap 'rm -rf -- "${work:?}"' EXIT
+    echo "- Extracting super.img from ${package##*/}..." >&2
+    tar -xzf "$package" -C "$work" --no-same-owner --wildcards '*/images/super.img' || fail 'super.img missing from the package.'
+    super=$(find "$work" -path '*/images/super.img' -type f | head -1)
+    [[ -f $super ]] || fail 'super.img not found (packages split into parts are not supported).'
+    [[ $prune != true ]] || rm -f -- "$package"   # frees the disk early (the Actions runner)
+    raw=$super
+    if [[ $(od -An -tx1 -N4 -- "$super" | tr -d ' \n') == 3aff26ed ]]; then
+        echo '- Converting the sparse super...' >&2
+        raw="$work/super.raw.img"
+        simg2img "$super" "$raw"
+        rm -f -- "$super"
+    fi
+    mkdir -p "$work/part" "$work/fs"
+    for p in ${CONF[PARTITIONS]:-vendor odm}; do
+        img=''
+        for name in "${p}_a" "$p"; do
+            lpunpack -p "$name" "$raw" "$work/part" >/dev/null 2>&1 && [[ -s $work/part/$name.img ]] && { img="$work/part/$name.img"; break; }
+        done
+        [[ -n $img ]] || fail "$p missing from the super."
+        [[ $(od -An -tx1 -j 1024 -N4 -- "$img" | tr -d ' \n') == e2e1f5e0 ]] || fail "$p is not EROFS (only EROFS is supported)."
+        echo "- Extracting $p..." >&2
+        fsck.erofs --extract="$work/fs/$p" --no-preserve "$img" > /dev/null || fail "$p is not a readable EROFS."
+        rm -f -- "$img"
+    done
+    rm -f -- "$raw"
+    install_from "$work/fs" "${CONF[PACKAGE]} (MD5 ${CONF[MD5]}), extracted on this machine"
+    rm -rf -- "${work:?}"; trap - EXIT
+}
+
+# remote_fetch: the same on a GitHub Actions runner (.github/workflows/blobs.yml), so the package
+# (10 GB for rodin) is never downloaded on this PC; only the listed files (an artifact) come back.
+# The workflow checks out HYOS_BLOBS_REF (default main) of HYOS_BLOBS_REPO (default: the origin
+# remote), so the recipe must be pushed first: it is compared with the local one before starting.
+# An artifact of an earlier run with the same recipe (not expired) is reused.
+remote_fetch() {
+    hyos_check_dependencies blobs-remote fetch
+    local repo ref id name run nonce tries remote_id tmpd
+    repo=${HYOS_BLOBS_REPO:-$(git -C "$root" remote get-url origin 2>/dev/null | sed -nE 's#^(https://github\.com/|git@github\.com:)([^/]+/[^/.]+)(\.git)?$#\2#p')}
+    [[ -n $repo ]] || fail 'GitHub repository unknown: set HYOS_BLOBS_REPO=owner/name (or use --local).'
+    ref=${HYOS_BLOBS_REF:-main}
+    gh auth status >/dev/null 2>&1 || fail 'gh is not logged in (gh auth login), or use --local.'
+    id=$(recipe_id "$device") name="blobs-$device-${id:0:16}"
+    remote_id=$( { gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/blobs/$device/device-blob.conf?ref=$ref" &&
+        gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/blobs/$device/proprietary-files.txt?ref=$ref"; } 2>/dev/null |
+        sha256sum | cut -c1-64)
+    [[ $remote_id == "$id" ]] || fail "blobs/$device on $repo@$ref differs from the local recipe: push it first (or use --local)."
+    run=$(gh api "repos/$repo/actions/artifacts?name=$name&per_page=20" \
+        --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // empty' 2>/dev/null || true)
+    if [[ -n $run ]]; then
+        echo "- Reusing the artifact $name of run $run ($repo)." >&2
+    else
+        nonce="$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM"
+        echo "- Starting the blobs workflow on $repo@$ref for $device (tag $nonce)..." >&2
+        gh workflow run blobs.yml -R "$repo" --ref "$ref" -f device="$device" -f recipe="$id" -f nonce="$nonce" >&2 ||
+            fail 'could not start .github/workflows/blobs.yml (is it on the default branch?).'
+        for (( tries = 0; tries < 30; tries++ )); do
+            run=$(gh run list -R "$repo" --workflow blobs.yml --limit 20 --json databaseId,displayTitle \
+                --jq ".[] | select(.displayTitle | contains(\"$nonce\")) | .databaseId" 2>/dev/null | head -1)
+            [[ -z $run ]] || break
+            sleep 4
+        done
+        [[ -n $run ]] || fail 'the workflow run did not show up.'
+        echo "- Run $run: https://github.com/$repo/actions/runs/$run (download, extraction and upload on the runner)" >&2
+        gh run watch "$run" -R "$repo" --exit-status --interval 30 > /dev/null || {
+            gh run view "$run" -R "$repo" --log-failed 2>/dev/null | tail -n 30 >&2
+            fail "workflow run $run failed."
+        }
+    fi
+    tmpd=$(mktemp -d "$out_base/.$device.artifact.XXXXXX")
+    trap 'rm -rf -- "${tmpd:?}"' EXIT
+    gh run download "$run" -R "$repo" -n "$name" -D "$tmpd" >&2 || fail "could not download the artifact $name of run $run."
+    install_from "$tmpd" "GitHub Actions run $run of $repo (artifact $name)"
+    rm -rf -- "${tmpd:?}"; trap - EXIT
+}
+
+case $action in
+list)
+    for conf in "$blobs_dir"/*/device-blob.conf; do
+        [[ -f $conf ]] || continue
+        d=${conf%/*}; d=${d##*/}
+        load "$d"
+        state='not fetched'; ready "$d" && state="fetched ($out_base/$d)"
+        printf '%s: %s, %s %s (%s), %d files, used by %s; %s\n' "$d" "${CONF[NAME]:-?}" "${CONF[REGION]}" \
+            "${CONF[HYPEROS]}" "vendor ${CONF[VENDOR_BUILD]:-?}" "$(entries "$d" | wc -l)" "${CONF[USED_BY]:-?}" "$state"
+    done ;;
+id)
+    [[ -n $device ]] || fail 'id needs a DEVICE'
+    load "$device"; recipe_id "$device" ;;
+path)
+    [[ -n $device ]] || fail 'path needs a DEVICE'
+    load "$device"
+    ready "$device" || fail "blobs of $device not fetched or outdated: run bash scripts/blobs.sh fetch $device"
+    printf '%s\n' "$out_base/$device" ;;
+fetch)
+    [[ -n $device ]] || fail 'fetch needs a DEVICE'
+    load "$device"; check_paths "$device"
+    if entries "$device" | grep -qvE '^[a-f0-9]{64}  '; then
+        fail "blobs/$device/proprietary-files.txt has paths without a hash: run bash scripts/blobs.sh update $device"
+    fi
+    mkdir -p "$out_base"
+    exec 9> "$out_base/.$device.lock"
+    flock 9
+    if ready "$device"; then
+        echo "Blobs of $device already in place: $out_base/$device" >&2
+    else
+        # Where the files come from: a full local extraction (kept from earlier work) needs no
+        # download; otherwise GitHub Actions (default, nothing big downloaded on this PC) or, with
+        # --local or inside the workflow itself, the light local path.
+        full="$(extraction)/fs"
+        if [[ -d $full/${CONF[PARTITIONS]%% *} ]]; then
+            install_from "$full" "local extraction $(extraction)"
+        elif [[ $mode == remote ]]; then
+            remote_fetch
+        else
+            local_fetch
+        fi
+    fi
+    if [[ $prune == true ]]; then
+        x=$(extraction)
+        [[ ! -d $x ]] || rm -rf -- "${x:?}"
+        rm -f -- "$HYOS_OUT_DIR/downloads/hyperos/${CONF[DEVICE]:?}/${CONF[PACKAGE]:?}"{,.json,.lock}
+        echo "Pruned the ${CONF[DEVICE]} package and extraction." >&2
+    fi ;;
+update)
+    [[ -n $device ]] || fail 'update needs a DEVICE'
+    load "$device"; check_paths "$device"
+    src="${extract:-$(extraction)}/fs"
+    [[ -d $src ]] || fail "extraction missing: $src (bash scripts/extractor.sh hyperos extract, or --extract DIR)"
+    list="$blobs_dir/$device/proprietary-files.txt"
+    new=$(mktemp)
+    trap 'rm -f -- "$new"' EXIT
+    while IFS= read -r line || [[ -n $line ]]; do
+        if [[ $line =~ ^[[:space:]]*(#|$) ]]; then printf '%s\n' "$line"; continue; fi
+        path=${line#*  }; [[ $line == *'  '* ]] || path=$line
+        [[ -f $src/$path ]] || fail "$path not found in $src"
+        (cd -- "$src" && sha256sum -- "$path")
+    done < "$list" > "$new"
+    if cmp -s -- "$new" "$list"; then echo "blobs/$device/proprietary-files.txt unchanged." >&2
+    else cp -- "$new" "$list"; echo "blobs/$device/proprietary-files.txt updated; run fetch again." >&2; fi ;;
+''|--help|-h) usage ;;
+*) fail "unknown action: $action (list, fetch, path, id, update)" ;;
+esac

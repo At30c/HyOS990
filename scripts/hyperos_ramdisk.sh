@@ -5,7 +5,7 @@
 # By At30c, GPL-3.0-or-later. The extraction is cached in <extraction>/stock/.
 #
 # Usage: bash scripts/hyperos_ramdisk.sh [--extract DIR]
-#   DIR: HyperOS extraction (default: the only one in out/extract/hyperos/<codename>/<version>).
+#   DIR: HyperOS extraction (default: the only one of the configs/hyperos.conf donor, out/extract/hyperos/<DEVICE>/<version>).
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
@@ -18,8 +18,12 @@ while (( $# )); do
 done
 fail() { echo "Error: $*" >&2; exit 1; }
 if [[ -z $extract ]]; then
-    mapfile -t candidates < <(find "$HYOS_OUT_DIR/extract/hyperos" -mindepth 3 -maxdepth 3 -name fs -type d \
-        -printf '%h\n' | LC_ALL=C sort)
+    # Only the donor of configs/hyperos.conf: other HyperOS extractions (rodin, the MediaTek ROM the
+    # MIVI camera stack takes its libraries from, since 0.2.9) are not the base.
+    donor=$(sed -n 's/^DEVICE=//p' "$root/configs/hyperos.conf" | tail -n1)
+    [[ -n $donor ]] || fail "no DEVICE in configs/hyperos.conf; pass --extract."
+    mapfile -t candidates < <(find "$HYOS_OUT_DIR/extract/hyperos/$donor" -mindepth 2 -maxdepth 2 -name fs -type d \
+        -printf '%h\n' 2>/dev/null | LC_ALL=C sort)
     (( ${#candidates[@]} == 1 )) || fail "expected one HyperOS extraction, found ${#candidates[@]}; pass --extract."
     extract=${candidates[0]}
 fi

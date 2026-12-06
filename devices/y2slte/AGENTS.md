@@ -258,3 +258,8 @@ newest last.
   - 06/12/2026, 60 fps drops (same entry): adapter bound as `adapter_fps60b.so`; 3.5 minutes of
     60 fps video preview without a drop (before: one about every minute). Run logs in
     `20261206T201243Z-fps60/logcat3.txt` (drops) and `logcat4.txt` (fixed).
+- 06/12/2026, camera blobs: the Xiaomi camera files now come from the `blobs/rodin` recipe
+  (`scripts/blobs.sh`, `docs/blobs.md`), fetched into out/blobs/rodin. GitHub Actions does it by
+  default, so the 10 GB rodin ROM is not downloaded on the PC; `--local` does it on this machine.
+  Before, they were read from a full rodin extraction. The stack built from the blobs is identical
+  to the earlier one. The image records the source in `/vendor/etc/hyos_micam/rodin-blob.conf`.

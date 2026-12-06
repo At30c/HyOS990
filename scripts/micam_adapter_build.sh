@@ -37,7 +37,11 @@ module="$root/modules/exynos990/micam_adapter"
 media="$HYOS_TOOLS_DIR/camera-hyos/src/system/media/camera/include"
 camhw="$HYOS_TOOLS_DIR/camera-hyos/src/hardware/samsung/aidl/camera/libhardware_headers/include"
 base="$HYOS_TOOLS_DIR/audio-lineage/base-lineage-20.0"
-rodin="$HYOS_OUT_DIR/extract/hyperos/$HYOS_MICAM_RODIN_DEVICE/$HYOS_MICAM_RODIN_VERSION/fs"
+# The rodin files (blobs/rodin recipe, copied into out/blobs/rodin by scripts/blobs.sh fetch rodin).
+rodin=$(bash "$root/scripts/blobs.sh" path rodin 2>/dev/null) || {
+    echo 'Error: rodin blobs missing or outdated: run bash scripts/blobs.sh fetch rodin.' >&2; exit 1;
+}
+rodin_version=$(sed -n 's/^HYPEROS=//p' "$rodin/device-blob.conf")
 tc="$HYOS_AUDIO_NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64"
 objects="$out_dir/arm64-api$HYOS_CAMERA_API"
 mkdir -p "$out_dir/logs" "$objects"
@@ -50,7 +54,7 @@ step() {
 }
 
 # 1. Inputs: the pinned camera3 and camera metadata headers (fetched by scripts/camera_build.sh), the
-# libhardware, liblog and binder NDK headers of the audio base, the port and the rodin extraction.
+# libhardware, liblog and binder NDK headers of the audio base, the port and the rodin blobs.
 [[ -f $media/system/camera_metadata.h && -f $camhw/hardware/camera_common.h ]] || {
     echo 'Error: camera headers missing; run scripts/camera_build.sh first.' >&2; exit 1;
 }
@@ -66,7 +70,7 @@ system="$port/fs/system/system"
 vendorlib="$port/fs/vendor/lib64"
 [[ -d $vendorlib && -d $system/lib64 ]] || { echo "Error: port not found: $port" >&2; exit 1; }
 [[ -f $rodin/vendor/lib64/libmicamera_aidl_provider.so ]] || {
-    echo "Error: rodin extraction missing: $rodin (./build.sh extract with the rodin HyperOS)." >&2; exit 1;
+    echo "Error: libmicamera_aidl_provider.so missing in $rodin (blobs/rodin/proprietary-files.txt)." >&2; exit 1;
 }
 
 # 2. Host tests: virtual slot order of the ABI header against the rodin vtables, and the
@@ -181,7 +185,7 @@ cp -- "$module/hyos_micam.conf" "$published/vendor/etc/"
 {
     printf 'libmicamera_adapter.so, libmialgoengine_custom.so, hyos_micam_service, hyos_misys_service: HyOS990 Exynos MIVI adapter\n'
     printf '(modules/exynos990/micam_adapter, At30c), GPL-3.0-or-later, written from the binary analysis\n'
-    printf 'of the Xiaomi MIVI framework of the rodin HyperOS %s (docs/micam-adapter.md).\n' "$HYOS_MICAM_RODIN_VERSION"
+    printf 'of the Xiaomi MIVI framework of the rodin HyperOS %s (docs/micam-adapter.md).\n' "$rodin_version"
     printf 'Headers: AOSP system/media camera metadata, liblog and binder NDK (Apache-2.0):\n'
     for project in "${HYOS_CAMERA_SOURCE_PROJECTS[@]}"; do printf '  %s\n' "$project"; done
     printf 'Built by scripts/micam_adapter_build.sh against the port libraries.\n'
