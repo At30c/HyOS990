@@ -6933,3 +6933,38 @@ User request: continue the OTA project (ShitStockMod model).
   - `hyperos_ramdisk.sh` found the nezha ramdisk.
 - **Pending:** the first workflow run (needs the workflow and the recipe on `main`). Later, the
   global LPA (`scripts/lpa_global.sh`, nezha global) could move to a `blobs/nezha_global` recipe.
+
+## 06/12/2026 — Transition to Windows (WSL2)
+
+- **Why:** the owner needs Windows-only apps and is moving the development machine from Ubuntu
+  26.04 to Windows. They asked to adapt the scripts and record the transition.
+- **Decision (owner):**
+  - The builder runs in WSL2 Ubuntu, not native Windows. A native port would mean rewriting the
+    Bash, FUSE, erofs-utils, lpunpack, NDK/Clang and Heimdall flow.
+  - The 0.2.9 OTA, the push and the first blobs Actions run are finished on Ubuntu before the
+    switch.
+- **Done:**
+  - `scripts/wsl_check.sh` reports on the environment. It exits 0 outside WSL.
+    - Errors (exit 1): WSL1; the repository or `out/` on a Windows drive or a 9p/drvfs
+      filesystem; CRLF in the shell scripts and configs.
+    - Warnings: `core.autocrlf`, WSL memory and swap, `/dev/fuse`, free space in `out/`, the
+      release keys in `~/.hyos990-keys`, `../ShitStockModOrSomething`, adb devices, heimdall.
+  - Under WSL, `build.sh` runs it (`--quiet`) before any stage and stops on errors.
+  - `.gitattributes` forces LF (binaries untouched), so a Git for Windows checkout still runs.
+    The only CRLF file, `configs/kernel/lineage/y2slte.cfg` (the LTE DTBO table copied from
+    ExtremeKRNL), is kept byte-identical with `-text`.
+  - `docs/windows-wsl2.md` covers:
+    - WSL2 and Ubuntu install, `.wslconfig` (8 GB, 16 GB swap) and systemd;
+    - cloning inside WSL with the sibling repositories;
+    - what must be carried over: the release keys (offline), the base of the next incremental
+      OTA (`out/ota/base/<latest>`) and any unpushed commits;
+    - keeping the `out/` ext4 disk with `wsl --mount`, or copying parts of it;
+    - usbipd-win for adb, recovery, fastbootd and Heimdall's Download mode (bind each mode,
+      `--auto-attach`), and udev rules;
+    - Heimdall still, never odin4;
+    - VS Code WSL and the path-scoped Claude Code memory.
+  - README section "Windows (WSL2)".
+- **Checks:** `bash -n` on `build.sh` and `scripts/wsl_check.sh`. On the Ubuntu machine,
+  `wsl_check.sh` prints "Not running under WSL" and exits 0, so the build path is unchanged.
+- **Pending:** the first session on Windows: `wsl_check.sh`, `./build.sh deps`, an incremental
+  build, and adb and Heimdall through usbipd. Record the problems found in `docs/windows-wsl2.md`.

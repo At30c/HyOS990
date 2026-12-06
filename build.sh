@@ -21,6 +21,11 @@ STAGES=(deps download extract kernel base patches apps images package)
 trap 'echo "Build interrupted. Run the same command to resume." >&2; exit 130' INT
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*" >&2; }
+# Windows (WSL2, since 06/12/2026): refuse what breaks the build (WSL1, repository or out/ on a
+# Windows drive, CRLF checkout) before any stage; outside WSL the check does nothing.
+if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
+    bash "$ROOT/scripts/wsl_check.sh" --quiet || fail 'WSL environment not ready (bash scripts/wsl_check.sh, docs/windows-wsl2.md).'
+fi
 
 help() {
     cat <<'TXT'

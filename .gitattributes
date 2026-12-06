@@ -1,0 +1,13 @@
+# HyOS990: LF everywhere, so a checkout made by Git for Windows still runs in WSL2 and on Linux
+# (docs/windows-wsl2.md); binaries stay untouched.
+* text=auto eol=lf
+*.img binary
+*.pk8 binary
+*.png binary
+*.jar binary
+*.apk binary
+*.so binary
+*.zip binary
+*.tgz binary
+# Kept byte-identical (CRLF) as copied from ExtremeKRNL: the LTE DTBO table mkdtimg reads.
+configs/kernel/lineage/y2slte.cfg -text

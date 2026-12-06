@@ -45,6 +45,15 @@ Android 17 (patches in `patches/kernel/hyos990/`).
 [docs/ims-esim.md](docs/ims-esim.md) studies IMS and eSIM (Xiaomi × Samsung) and has the
 integration plan.
 
+## Windows (WSL2)
+
+Since 06/12/2026 the builder is developed on Windows, inside WSL2 Ubuntu (not native Windows).
+Clone into the WSL filesystem (never `/mnt/c`) and run `bash scripts/wsl_check.sh`. Under WSL,
+`build.sh` runs it first and refuses WSL1, a repository or `out/` on a Windows drive, and CRLF
+checkouts. The release keys and the base of the next incremental OTA must be copied from the old
+machine. The phone reaches WSL through usbipd-win (adb and Heimdall). Setup, data to carry over
+and USB in [docs/windows-wsl2.md](docs/windows-wsl2.md).
+
 ## Output directory `out/`
 
 The installation images include HyperOS `system_dlkm` (ext4) and `vendor_dlkm` (EROFS). The
