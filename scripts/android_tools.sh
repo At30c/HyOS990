@@ -31,10 +31,11 @@ ANDROID_TOOLS_TARGETS=(lpunpack lpmake lpdump)
 # The user's local UN1CA fork, next to this repository in the Git directory. When it
 # has the pinned commits, it is used as an offline source; otherwise the clone comes from the network.
 UN1CA_DIR=${HYOS_UN1CA_DIR:-"$(cd -- "$ROOT/.." && pwd)/ShitStockModOrSomething"}
-# apt packages needed only to build (android-tools README and CMake).
+# apt packages needed only to build (android-tools README and CMake; libbz2-dev: vendor/CMakeLists.txt
+# find_package(BZip2), missing on a clean runner, 06/12/2026).
 BUILD_APT=(git cmake ninja-build clang pkgconf golang-go perl
     libpcre2-dev libgtest-dev libprotobuf-dev protobuf-compiler libbrotli-dev
-    libzstd-dev liblz4-dev zlib1g-dev)
+    libzstd-dev liblz4-dev zlib1g-dev libbz2-dev)
 # ]
 
 BASE="$HYOS_TOOLS_DIR/android-tools"
