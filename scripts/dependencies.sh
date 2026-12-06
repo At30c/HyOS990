@@ -231,7 +231,7 @@ declare -A HYOS_APT=(
     [libssl-dev]=libssl-dev [libjsoncpp-dev]=libjsoncpp-dev [zlib1g-dev]=zlib1g-dev
     [openssl]=openssl [debugfs]=e2fsprogs [dumpe2fs]=e2fsprogs [resize2fs]=e2fsprogs [e2fsck]=e2fsprogs [patchelf]=patchelf [patch]=patch
     [adb]=adb [rg]=ripgrep
-    [split]=coreutils [gh]=gh
+    [split]=coreutils [gh]=gh [go]=golang-go
 )
 # Local download: apt's yq is kislyuk's (Python),
 # incompatible; jq uses the local download only when apt is not available.
@@ -282,6 +282,12 @@ HYOS_BUILD_TOOLS_VERSION=37.0.0
 # avbroot (chenxiaolong/avbroot, GPL-3.0-only): SHA-256 published in the GitHub release.
 # 3.37.1 (25/10/2026): the newest one published at least two weeks before 14/11/2026.
 HYOS_AVBROOT_VERSION=3.37.1
+# Group wsl — HyOS990 WSL distribution for Windows (scripts/wsl_image.sh, configs/wsl, docs/windows-wsl2.md):
+# the official Ubuntu 26.04.1 WSL image (SHA-256 from releases.ubuntu.com/26.04/SHA256SUMS), repacked
+# with tar (no root) with the passwordless hyos user; the Windows installer
+# (modules/windows/wsl-installer) is built by the Go toolchain with GOOS=windows.
+HYOS_WSL_BASE_URL=https://releases.ubuntu.com/26.04/ubuntu-26.04.1-wsl-amd64.wsl
+HYOS_WSL_BASE_SHA256=48d56724b5c8e60f24893e83e73bbb58c60b3ca22fba3da977075420acd54104
 
 HYOS_ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 # Everything downloaded, built or modified lives under out/ (separate partition).
@@ -299,7 +305,7 @@ export PATH="$HYOS_TOOLS_DIR/audio/bin:$HYOS_TOOLS_DIR/kernel/bin:$HYOS_TOOLS_DI
 hyos_fail() { printf 'Error: %s\n' "$*" >&2; return 1; }
 
 hyos_dependencies_for() {
-    local provider=$1 action=$2 catalog=${3:-https://catalog}
+    local provider=$1 action=${2:-check} catalog=${3:-https://catalog}
     HYOS_REQUIRED=()
     case $provider in
         system) HYOS_REQUIRED=("${HYOS_SYSTEM[@]}") ;;
@@ -314,6 +320,7 @@ hyos_dependencies_for() {
         ota-updater) HYOS_REQUIRED=("${HYOS_APK[@]}" unzip zip mktemp javac android-d8) ;;
         ota-publish) HYOS_REQUIRED=(unzip jq split md5sum stat ln mktemp gh) ;;
         lpa-global) HYOS_REQUIRED=(tar gzip od simg2img lpunpack fsck.erofs sha256sum cut sed find mktemp) ;;
+        wsl) HYOS_REQUIRED=(tar gzip curl sha256sum go awk sed mktemp) ;;
         # blobs: scripts/blobs.sh local fetch (download through the downloader, super.img -> simg2img ->
         # lpunpack -> fsck.erofs, no FUSE); blobs-remote: the same through the GitHub Actions workflow
         # .github/workflows/blobs.yml (gh CLI, authenticated).
@@ -349,7 +356,7 @@ hyos_dependencies_for() {
 }
 
 hyos_check_dependencies_full() {
-    local provider=$1 action=$2 catalog=${3:-https://catalog}
+    local provider=$1 action=${2:-check} catalog=${3:-https://catalog}
     local dependency details missing=0 incompatible=0
     hyos_dependencies_for "$provider" "$action" "$catalog" || return 1
     local -A checked=()
@@ -783,6 +790,7 @@ hyos_group_tools() {
         ota-updater) printf '%s\n' "${HYOS_APK[@]}" unzip zip mktemp javac android-d8 ;;
         ota-publish) printf '%s\n' unzip jq split md5sum stat ln mktemp gh ;;
         lpa-global) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum cut sed find mktemp ;;
+        wsl) printf '%s\n' tar gzip curl sha256sum go awk sed mktemp ;;
         blobs) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl yq cut sed find mktemp flock ;;
         blobs-remote) printf '%s\n' gh jq sha256sum mktemp flock ;;
         all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera; do hyos_group_tools "$group"; done ;;
@@ -931,7 +939,7 @@ hyos_build_android_tools() {
 hyos_dependencies_main() {
     local action=${1:---help} group=${2:-all} os arch tool check_group
     [[ $# -le 2 ]] || { hyos_fail 'Too many arguments.'; return 1; }
-    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
+    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
     check_group=$group
     [[ $group != all ]] || check_group=repository
     case $action in
@@ -939,7 +947,7 @@ hyos_dependencies_main() {
             hyos_check_dependencies repository build
             return ;;
         --help|-h)
-            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote]\n'
+            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl]\n'
             printf 'install uses apt (with sudo) first; yq, updater, apktool, apksigner, zipalign and avbroot come from pinned downloads into out/tools/;\n'
             printf 'lpunpack and lpmake are built from the pinned android-tools. HYOS_OUT_DIR or HYOS_TOOLS_DIR change the destination.\n'
             return 0 ;;

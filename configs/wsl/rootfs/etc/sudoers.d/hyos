@@ -1,0 +1,2 @@
+# HyOS990 WSL: the hyos user has no password; sudo does not ask for one.
+hyos ALL=(ALL:ALL) NOPASSWD: ALL

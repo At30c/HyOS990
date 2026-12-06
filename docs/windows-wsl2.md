@@ -14,6 +14,53 @@ stops on the problems that break the build:
 
 Outside WSL it does nothing.
 
+## 0. The HyOS990 WSL distribution (installer)
+
+`scripts/wsl_image.sh` builds our own WSL distribution. Its output goes to `out/wsl/<version>/`:
+
+- `HyOS990-<version>.wsl`: the official Ubuntu 26.04.1 WSL image, pinned with its SHA-256 in
+  `scripts/dependencies.sh` (group `wsl`), repacked with `tar`, without root. It has:
+  - the `hyos` user (uid 1000; groups sudo, adm, dialout, plugdev, cdrom, dip) with a locked
+    password and passwordless sudo, so **no user name or password is ever asked**;
+  - `/etc/wsl.conf` with systemd, `hyos` as the default user and the Windows PATH, so `code`
+    and `explorer.exe` work;
+  - our `wsl-distribution.conf`, whose OOBE asks nothing. Ubuntu's asked for a user name and a
+    password;
+  - `hyos990-setup`, the first setup;
+  - `/etc/hyos990-wsl-release`, recording the version and the base image.
+
+  The files are in `configs/wsl/rootfs`. The version is `WSL_VERSION` in
+  `configs/wsl/image.conf`.
+- `HyOS990-WSL-Setup.exe` (`modules/windows/wsl-installer`, Go, built with `GOOS=windows`). Run
+  it on Windows by double-clicking. It:
+  1. checks WSL 2. If WSL is missing, it offers to install it (`wsl --install --no-distribution`,
+     which asks for administrator rights) and asks for a reboot;
+  2. finds the image: the `HyOS990-*.wsl` next to it (checked against its `.sha256`), or the
+     release URL built in (checked against the built-in SHA-256);
+  3. imports it with `wsl --import HyOS990 %LOCALAPPDATA%\HyOS990\WSL <image> --version 2`. It
+     keeps an existing `HyOS990` distribution, unless `-reinstall` is given, which asks before
+     deleting it;
+  4. offers to create `%UserProfile%\.wslconfig` when it is missing, with about 80% of the RAM
+     and 16 GB of swap;
+  5. opens a new window (Windows Terminal, else a console) running `hyos990-setup`.
+
+  Options: `-image`, `-dir`, `-name`, `-no-deps`, `-no-launch`, `-reinstall`, `-yes`.
+
+`hyos990-setup` runs as `hyos` and can be repeated: every step checks what is already there. It:
+1. installs the base packages (git, curl, CA certificates, build-essential, and gh when the
+   archive has it), with `core.autocrlf false`;
+2. clones `~/Git/HyOS990` and `~/Git/ShitStockModOrSomething`;
+3. runs `scripts/wsl_check.sh`, then `./build.sh deps` (`--no-deps` skips it);
+4. runs `code ~/Git/HyOS990`, which opens the Windows VS Code with the WSL extension;
+5. leaves the shell open in the repository.
+
+After that, the Windows VS Code reaches the repository through "WSL: Connect to WSL using
+Distro..." → HyOS990, or through `code .` inside the distribution. New shells start in
+`~/Git/HyOS990`. While the first setup has not finished, they say so.
+
+The manual setup below (sections 1 to 3) is what the installer automates. It stays as a
+reference.
+
 ## 1. WSL2 and Ubuntu
 
 In PowerShell as administrator:
@@ -140,6 +187,11 @@ name) starts with an empty memory, unless the memory folder is copied from
 - 06/12/2026: transition decided and recorded. `scripts/wsl_check.sh` and the `build.sh` check were
   added; outside WSL they do nothing (checked on the Ubuntu machine). The 0.2.9 OTA, the push and
   the first blobs Actions run are finished on Ubuntu first.
+- 06/12/2026: HyOS990 WSL distribution 1 and its installer built. The image was checked (tar
+  listing: the hyos user, groups, shadow, sudoers mode 0440, home owner). The installer was run
+  under wine: without WSL it offers the install; with a fake `wsl.exe` it called `--status`,
+  `--version`, `--list --quiet`, `--import HyOS990 ... --version 2` and opened
+  `-d HyOS990 --cd ~ -- hyos990-setup`. Not yet run on a real Windows.
 - Not yet tested on Windows. The first WSL session should run `scripts/wsl_check.sh`, then
   `./build.sh deps` and an incremental build, and should check adb and Heimdall through usbipd.
   Record what breaks here.

@@ -1,0 +1,81 @@
+#!/bin/bash
+# HyOS990 WSL: first setup of the builder, run by HyOS990-WSL-Setup.exe in a new window (or by
+# hand). Idempotent: every step checks what is already there. Runs as the hyos user; sudo does not
+# ask for a password in this distribution.
+#   1. base packages (git, curl, CA certificates, gh when the archive has it);
+#   2. ~/Git/HyOS990 and the ../ShitStockModOrSomething sibling (local android-tools source);
+#   3. scripts/wsl_check.sh, then ./build.sh deps (the builder's own dependencies; --no-deps skips);
+#   4. opens the repository in the Windows VS Code (WSL extension) when `code` is reachable.
+# Usage: hyos990-setup [--no-deps] [--no-vscode]
+# By At30c, GPL-3.0-or-later.
+set -Eeuo pipefail
+deps=true vscode=true
+for arg in "$@"; do
+    case $arg in
+        --no-deps) deps=false ;;
+        --no-vscode) vscode=false ;;
+        -h|--help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 0 ;;
+        *) echo "Unknown option: $arg" >&2; exit 2 ;;
+    esac
+done
+[[ $(id -u) -ne 0 ]] || { echo 'Run hyos990-setup as the hyos user, not root.' >&2; exit 1; }
+repo_url=${HYOS_REPO_URL:-https://github.com/At30c/HyOS990.git}
+sibling_url=${HYOS_UN1CA_URL:-https://github.com/At30c/ShitStockModOrSomething.git}
+git_dir="$HOME/Git"
+state="$HOME/.config/hyos990"
+step() { printf '\n==> %s\n' "$*"; }
+keep_shell() {
+    # The window stays open on the shell, in the repository when it exists.
+    [[ -d $git_dir/HyOS990 ]] && cd "$git_dir/HyOS990"
+    exec bash -l
+}
+trap 'echo; echo "HyOS990 setup failed (line $LINENO). Fix the problem and run hyos990-setup again."; keep_shell' ERR
+
+echo "HyOS990 WSL setup ($(. /etc/os-release; echo "$PRETTY_NAME"), user $(id -un))"
+mkdir -p "$state" "$git_dir"
+
+step 'Base packages'
+sudo apt-get update
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    git ca-certificates curl wget sudo usbutils unzip zip xz-utils build-essential
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gh ||
+    echo 'gh is not in the archive: install it later for releases (https://cli.github.com).'
+# Line endings stay as they are in the repository (LF): .gitattributes, docs/windows-wsl2.md.
+git config --global core.autocrlf false
+
+step 'Repositories'
+if [[ ! -d $git_dir/HyOS990/.git ]]; then
+    git clone "$repo_url" "$git_dir/HyOS990"
+else
+    echo "$git_dir/HyOS990 already there."
+fi
+if [[ ! -d $git_dir/ShitStockModOrSomething/.git ]]; then
+    git clone --depth 1 "$sibling_url" "$git_dir/ShitStockModOrSomething" ||
+        echo 'ShitStockModOrSomething not cloned: android-tools will come from the network.'
+fi
+cd "$git_dir/HyOS990"
+
+step 'Environment check'
+bash scripts/wsl_check.sh || echo 'Fix the errors above before building (docs/windows-wsl2.md).'
+
+if [[ $deps == true ]]; then
+    step 'Builder dependencies (./build.sh deps: apt and the pinned tools, a few GB)'
+    ./build.sh deps
+fi
+
+date -u +%Y-%m-%dT%H:%M:%SZ > "$state/setup.done"
+step 'Done'
+cat <<'TXT'
+Next:
+  gh auth login                      # GitHub (releases, OTA publishing, blobs through Actions)
+  git config --global user.name ...  # and user.email, for commits
+  Copy ~/.hyos990-keys (release keys) and out/ota/base/<latest> from the old machine
+  (docs/windows-wsl2.md).
+TXT
+if [[ $vscode == true ]] && command -v code > /dev/null; then
+    step 'Opening the repository in VS Code (WSL)'
+    code "$git_dir/HyOS990" || true
+else
+    echo 'VS Code: install it on Windows with the WSL extension, then run: code ~/Git/HyOS990'
+fi
+keep_shell

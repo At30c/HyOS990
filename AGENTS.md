@@ -6968,3 +6968,55 @@ User request: continue the OTA project (ShitStockMod model).
   `wsl_check.sh` prints "Not running under WSL" and exits 0, so the build path is unchanged.
 - **Pending:** the first session on Windows: `wsl_check.sh`, `./build.sh deps`, an incremental
   build, and adb and Heimdall through usbipd. Record the problems found in `docs/windows-wsl2.md`.
+
+## 06/12/2026 — HyOS990 WSL distribution and Windows installer
+
+- **Why:** first part of the Windows transition (owner's request): our own WSL with the basics for
+  the project, no user name or password, an .exe that installs it and starts the process in another
+  bash window, usable from the Windows VS Code.
+- **Done:**
+  - `scripts/wsl_image.sh` repacks the official Ubuntu 26.04.1 WSL image with `tar --delete` and
+    `--append`, with owners and modes set and no root (base URL and SHA-256 in
+    `scripts/dependencies.sh`, new group `wsl`, `go` → `golang-go`). It adds:
+    - the `hyos` user: uid/gid 1000, groups sudo, adm, dialout, plugdev, cdrom and dip, locked
+      password, `/etc/sudoers.d/hyos` NOPASSWD;
+    - `/home/hyos` from `/etc/skel`;
+    - from `configs/wsl/rootfs`: `/etc/wsl.conf` (systemd, `default=hyos`, Windows PATH), our
+      `wsl-distribution.conf` (an OOBE that only checks the user; Ubuntu's asked for a user and
+      a password), `profile.d/hyos990.sh` and `hyos990-setup`;
+    - `/etc/hyos990-wsl-release`.
+
+    The script checks the result (tar listing, passwd and sudo membership) and writes
+    `out/wsl/<version>/HyOS990-<version>.wsl` (400 MB) with `.sha256` and `SHA256SUMS`. The
+    version is `WSL_VERSION` in `configs/wsl/image.conf`.
+  - `modules/windows/wsl-installer` (Go, `GOOS=windows`) builds `HyOS990-WSL-Setup.exe`. The
+    release URL and SHA-256 of the image are set by `-ldflags`. It:
+    - checks WSL 2, and offers the elevated `wsl --install --no-distribution` and a reboot when
+      it is missing;
+    - finds the image next to it (with its `.sha256`), else downloads the release URL;
+    - runs `wsl --import`, keeping an existing distribution unless `-reinstall` (asks first);
+    - offers a `.wslconfig` (80% of the RAM, 16 GB of swap) when there is none;
+    - opens Windows Terminal or a console with `hyos990-setup`.
+
+    `wsl.exe` output is decoded from UTF-16 and `WSL_UTF8=1` is set.
+  - `hyos990-setup` (as `hyos`, idempotent): base packages, `core.autocrlf false`, clones
+    HyOS990 and ShitStockModOrSomething, `scripts/wsl_check.sh`, `./build.sh deps` (unless
+    `--no-deps`), then `code ~/Git/HyOS990`; it keeps the shell open, also when a step fails.
+  - Docs: `docs/windows-wsl2.md` section 0, README.
+  - `scripts/dependencies.sh`: `hyos_dependencies_for` and `hyos_check_dependencies_full` default
+    the action to `check`. `scripts/ota_payload.sh` calls the check with one argument; a cached
+    check had hidden that until `dependencies.sh` changed (`$2: unbound variable`).
+- **Checks:**
+  - `go vet` and the Windows build.
+  - The image built (2 min 51 s) and its listing checked.
+  - Under wine: without WSL, the installer offers the install. With a fake `wsl.exe` it ran
+    `--status`, `--version`, `--list --quiet`, `--import HyOS990 %LOCALAPPDATA%\HyOS990\WSL
+    <image> --version 2` and `-d HyOS990 --cd ~ -- hyos990-setup --no-deps`, through
+    `cmd /c start`.
+  - `bash -n` on `hyos990-setup`.
+- **Pending:**
+  - a real Windows run (WSL install path, import of the gzip `.wsl`, systemd, the first setup,
+    VS Code);
+  - publishing the image and the installer: a `wsl-1` release on At30c/HyOS990, the URL built
+    into the installer; owner's decision;
+  - our own icon, if wanted (the shortcut uses Ubuntu's).

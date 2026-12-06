@@ -54,6 +54,14 @@ checkouts. The release keys and the base of the next incremental OTA must be cop
 machine. The phone reaches WSL through usbipd-win (adb and Heimdall). Setup, data to carry over
 and USB in [docs/windows-wsl2.md](docs/windows-wsl2.md).
 
+```bash
+bash scripts/wsl_image.sh    # out/wsl/<version>/: HyOS990-<version>.wsl and HyOS990-WSL-Setup.exe
+```
+
+`HyOS990-WSL-Setup.exe`, run on Windows, imports our WSL distribution: Ubuntu 26.04.1 with the
+`hyos` user, no password and passwordless sudo. It then opens a window running `hyos990-setup`,
+which installs the packages, clones the repository, runs `./build.sh deps` and opens VS Code.
+
 ## Output directory `out/`
 
 The installation images include HyperOS `system_dlkm` (ext4) and `vendor_dlkm` (EROFS). The
