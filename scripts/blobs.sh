@@ -42,6 +42,11 @@ done
 
 blobs_dir=${HYOS_BLOBS_DIR:-"$root/blobs"}   # HYOS_BLOBS_DIR: tests only
 out_base="$HYOS_OUT_DIR/blobs"
+# Xiaomi serves the same packages from several hosts (same path). cdnorg is in China and gave a
+# US Actions runner about 0.6 MB/s (10 GB never finished in 90 min); the Singapore Aliyun bucket
+# also has them. Before a download every host is probed with an 8 MiB range and the fastest one
+# is used; the MD5 still checks the package. A recipe may add hosts with MIRRORS="host ...".
+xiaomi_hosts=(bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com cdnorg.d.miui.com bigota.d.miui.com)
 
 # load DEVICE: reads blobs/DEVICE/device-blob.conf into CONF[] (KEY=value lines, not executed).
 declare -A CONF=()
@@ -111,6 +116,20 @@ install_from() {
         "$(entries "$device" | wc -l)" "$(du -sh "$out_base/$device" | cut -f1)" "$origin" >&2
 }
 
+# pick_url: the recipe URL on the fastest host that answers (see xiaomi_hosts).
+pick_url() {
+    local path=${CONF[URL]#https://*/} host url speed best=${CONF[URL]} best_speed=0 hosts
+    hosts=("${CONF[URL]#https://}"); hosts=("${hosts[0]%%/*}" ${CONF[MIRRORS]:-} "${xiaomi_hosts[@]}")
+    for host in $(printf '%s\n' "${hosts[@]}" | awk '!seen[$0]++'); do
+        url="https://$host/$path"
+        speed=$(curl -sfL -r 0-8388607 -o /dev/null -m 20 -w '%{speed_download}' -- "$url" 2>/dev/null) || speed=0
+        speed=${speed%.*}
+        echo "  $host: $((speed / 1024)) KiB/s" >&2
+        (( speed > best_speed )) && { best=$url; best_speed=$speed; }
+    done
+    printf '%s\n' "$best"
+}
+
 # local_fetch: downloads the package (scripts/downloader.sh with a one-entry catalog made from the
 # recipe: resume and MD5 check; the version stays reachable after the official catalog drops it)
 # and extracts only the recipe partitions, without FUSE or the full extraction: super.img ->
@@ -118,13 +137,15 @@ install_from() {
 # scripts/lpa_global.sh). The work directory is deleted at the end; the package stays unless --prune.
 local_fetch() {
     hyos_check_dependencies blobs fetch
-    local downloads="$HYOS_OUT_DIR/downloads" package catalog work super raw p name img
+    local downloads="$HYOS_OUT_DIR/downloads" package catalog work super raw p name img url
     package="$downloads/hyperos/${CONF[DEVICE]}/${CONF[PACKAGE]}"
     if [[ ! -f $package.json || ! -f $package ]]; then
+        echo "- Probing the Xiaomi hosts for ${CONF[PACKAGE]}..." >&2
+        url=$(pick_url); echo "- Downloading from ${url#https://}" >&2
         catalog=$(mktemp "$out_base/.catalog.XXXXXX.json")
         jq -n --arg c "${CONF[DEVICE]}" --arg n "${CONF[NAME]:-${CONF[DEVICE]}}" --arg v "${CONF[HYPEROS]}" \
             --arg a "${CONF[ANDROID]}.0" --arg b "${CONF[BRANCH]:-Stable}" --arg m "${CONF[METHOD]}" \
-            --arg d "${CONF[DATE]:-}" --arg s "${CONF[SIZE]:-}" --arg l "${CONF[URL]}" --arg md5 "${CONF[MD5]}" \
+            --arg d "${CONF[DATE]:-}" --arg s "${CONF[SIZE]:-}" --arg l "$url" --arg md5 "${CONF[MD5]}" \
             '[{codename: $c, name: $n, version: $v, android: $a, branch: $b, method: $m, date: $d,
                size: $s, link: $l, md5: $md5}]' > "$catalog"
         bash "$root/scripts/downloader.sh" hyperos download --catalog "$catalog" --device "${CONF[DEVICE]}" \

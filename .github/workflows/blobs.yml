@@ -29,7 +29,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180   # the 10 GB package; Xiaomi hosts vary a lot in speed
     env:
       DEVICE: ${{ inputs.device }}
       RECIPE: ${{ inputs.recipe }}
