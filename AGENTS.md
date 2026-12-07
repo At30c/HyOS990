@@ -6931,7 +6931,12 @@ User request: continue the OTA project (ShitStockMod model).
   - The adapter build and `micam_stack.sh` from `out/blobs/rodin` gave the same tree and MANIFEST
     as the build from the full extraction.
   - `hyperos_ramdisk.sh` found the nezha ramdisk.
-- **Pending:** the first workflow run (needs the workflow and the recipe on `main`). Later, the
+- **Actions runs (06-07/12):** three failed: `libbz2-dev` undeclared, then two timeouts with one curl
+  connection throttled by the Xiaomi hosts (29% in 90 min, 64% in 3 h). Fixed with a host probe and
+  `aria2c` (16 connections over cdnorg and the Singapore Aliyun bucket; `aria2c` joins the `blobs`
+  group). Run 47746865638 passed in 8 min (download step 3 min 47 s), files identical to the local
+  `out/blobs/rodin` (`diff -r`). Table in `docs/blobs.md`.
+- **Pending:** later, the
   global LPA (`scripts/lpa_global.sh`, nezha global) could move to a `blobs/nezha_global` recipe.
 
 ## 06/12/2026 — Transition to Windows (WSL2)

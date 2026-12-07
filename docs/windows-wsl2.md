@@ -189,7 +189,7 @@ name) starts with an empty memory, unless the memory folder is copied from
 
 - 06/12/2026: transition decided and recorded. `scripts/wsl_check.sh` and the `build.sh` check were
   added; outside WSL they do nothing (checked on the Ubuntu machine). The 0.2.9 OTA, the push and
-  the first blobs Actions run are finished on Ubuntu first.
+  the first blobs Actions run are finished on Ubuntu first (the blobs run passed on 07/12, 8 min).
 - 06/12/2026: HyOS990 WSL distribution 1 and its installer built. The image was checked (tar
   listing: the hyos user, groups, shadow, sudoers mode 0440, home owner). The installer was run
   under wine: without WSL it offers the install; with a fake `wsl.exe` it called `--status`,

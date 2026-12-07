@@ -119,3 +119,20 @@ The rodin list was generated on 06/12/2026 from the files the camera stack copie
 the full extraction (240 files, 86 MB). The library closure was resolved against the LineageOS
 24.0 y2s vendor: libraries that vendor already has are not listed. The stack built from
 `out/blobs/rodin` gave the same tree and MANIFEST as the build from the full extraction.
+
+## Download speed and the first Actions runs
+
+Xiaomi serves each package from several hosts under the same path (`xiaomi_hosts` in
+`scripts/blobs.sh`; a recipe may add more with `MIRRORS=`). `fetch` probes each host with an 8 MiB
+range, then downloads with `aria2c` over 16 connections split across every host that answered. The
+downloader then checks the MD5 of the file.
+
+A single connection is not enough. The Xiaomi hosts throttle it after the first megabytes. On
+06/12/2026 the first Actions runs downloaded with one curl connection:
+
+| Run | Result |
+|---|---|
+| 47716298974 | android-tools did not build: `libbz2-dev` was not declared (now in `scripts/android_tools.sh`). |
+| 47716714870 | timed out at 90 min, package at 29% (cdnorg, about 0.6 MB/s). |
+| 47726529499 | timed out at 3 h, package at 64%. cdnorg gave 5.8 MB/s in the probe, then throttled. |
+| 47746865638 (07/12, aria2c) | **passed in 8 min.** The 9.6 GiB package came from cdnorg and the Singapore Aliyun bucket at up to ~400 MiB/s. The download, extraction and copy step took 3 min 47 s. The 240 files that came back were identical to the local `out/blobs/rodin`. |
