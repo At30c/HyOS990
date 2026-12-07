@@ -7021,6 +7021,13 @@ User request: continue the OTA project (ShitStockMod model).
     At30c/HyOS990 (image, installer, SHA256SUMS checked before the upload; the built-in URL
     answers 200);
   - our own icon, if wanted (the shortcut uses Ubuntu's).
+- **Later the same day:** `modules/windows/mount-out/mount_out_disk.bat` (CRLF, `*.bat text eol=crlf`
+  in `.gitattributes`) for the owner's plan of keeping the ext4 `out/` disk (Kingston SATA SSD; Windows
+  goes on the NVMe): self-elevates, finds the disk by model through `Get-Disk`, skips when
+  `/mnt/wsl/hyos-out` is already mounted, runs `wsl --mount ... --type ext4 --name hyos-out`;
+  `/install` copies it to `%LOCALAPPDATA%\HyOS990` and adds a log-on task with the highest
+  privileges, `/uninstall` removes it. Backups for the move in `out/migration/`
+  (`claude-backup.tar.gz`, `hyos990-keys.tar.gz`, SHA256SUMS). Not run on Windows (no cmd here).
 
 ## 06/12/2026 — 0.2.9 published
 

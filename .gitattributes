@@ -11,3 +11,5 @@
 *.tgz binary
 # Kept byte-identical (CRLF) as copied from ExtremeKRNL: the LTE DTBO table mkdtimg reads.
 configs/kernel/lineage/y2slte.cfg -text
+# Windows batch files need CRLF (cmd mis-parses labels and goto with LF only).
+*.bat text eol=crlf
