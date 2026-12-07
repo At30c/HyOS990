@@ -7017,8 +7017,9 @@ User request: continue the OTA project (ShitStockMod model).
 - **Pending:**
   - a real Windows run (WSL install path, import of the gzip `.wsl`, systemd, the first setup,
     VS Code);
-  - publishing the image and the installer: a `wsl-1` release on At30c/HyOS990, the URL built
-    into the installer; owner's decision;
+  - published later the same day, at the owner's request, as the **pre-release** `wsl-1` on
+    At30c/HyOS990 (image, installer, SHA256SUMS checked before the upload; the built-in URL
+    answers 200);
   - our own icon, if wanted (the shortcut uses Ubuntu's).
 
 ## 06/12/2026 — 0.2.9 published
