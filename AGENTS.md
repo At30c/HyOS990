@@ -7056,5 +7056,6 @@ User request: continue the OTA project (ShitStockMod model).
     4K, at 30 and 60 fps, with sound. Not working yet: zoom past 8x, 0.6x, beauty, Xiaomi photo
     processing; 4K60 drops frames; filters untested. `docs/beta-status.md` says the same (pushed
     earlier, `f369002`).
-- **Pending:** the owner's install of the 0.2.9 incremental; the y2s build for 0.2.9 (memory
-  note); the first blobs Actions run.
+- **07/12:** the owner installed 0.2.9 through the Updater and reports it working well. The blobs
+  Actions run passed (see the blobs entry).
+- **Pending:** the y2s build for 0.2.9, moved by the owner to after the Windows (WSL2) migration.
