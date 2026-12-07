@@ -116,18 +116,19 @@ install_from() {
         "$(entries "$device" | wc -l)" "$(du -sh "$out_base/$device" | cut -f1)" "$origin" >&2
 }
 
-# pick_url: the recipe URL on the fastest host that answers (see xiaomi_hosts).
-pick_url() {
-    local path=${CONF[URL]#https://*/} host url speed best=${CONF[URL]} best_speed=0 hosts
+# pick_urls: the recipe URL on every host that answers (see xiaomi_hosts), fastest first.
+pick_urls() {
+    local path=${CONF[URL]#https://*/} host url speed hosts list=''
     hosts=("${CONF[URL]#https://}"); hosts=("${hosts[0]%%/*}" ${CONF[MIRRORS]:-} "${xiaomi_hosts[@]}")
     for host in $(printf '%s\n' "${hosts[@]}" | awk '!seen[$0]++'); do
         url="https://$host/$path"
         speed=$(curl -sfL -r 0-8388607 -o /dev/null -m 20 -w '%{speed_download}' -- "$url" 2>/dev/null) || speed=0
         speed=${speed%.*}
         echo "  $host: $((speed / 1024)) KiB/s" >&2
-        (( speed > best_speed )) && { best=$url; best_speed=$speed; }
+        (( speed > 0 )) && list+="$speed $url"$'\n'
     done
-    printf '%s\n' "$best"
+    [[ -n $list ]] || list="1 ${CONF[URL]}"$'\n'
+    printf '%s' "$list" | sort -rn | cut -d' ' -f2
 }
 
 # local_fetch: downloads the package (scripts/downloader.sh with a one-entry catalog made from the
@@ -137,11 +138,24 @@ pick_url() {
 # scripts/lpa_global.sh). The work directory is deleted at the end; the package stays unless --prune.
 local_fetch() {
     hyos_check_dependencies blobs fetch
-    local downloads="$HYOS_OUT_DIR/downloads" package catalog work super raw p name img url
+    local downloads="$HYOS_OUT_DIR/downloads" package catalog work super raw p name img url urls
     package="$downloads/hyperos/${CONF[DEVICE]}/${CONF[PACKAGE]}"
     if [[ ! -f $package.json || ! -f $package ]]; then
         echo "- Probing the Xiaomi hosts for ${CONF[PACKAGE]}..." >&2
-        url=$(pick_url); echo "- Downloading from ${url#https://}" >&2
+        mapfile -t urls < <(pick_urls); url=${urls[0]}
+        # aria2c: 16 connections split over every host that answered. The Xiaomi hosts throttle a
+        # single connection after the first megabytes (cdnorg went from 5.8 MB/s in the probe to
+        # ~0.6 MB/s on the Actions runner: 64% of 10 GB in 3 h). The downloader then finds the file
+        # in place and checks its MD5 (a wrong one fails there).
+        if [[ ! -f $package ]]; then
+            echo "- Downloading with aria2c from: ${urls[*]#https://}" >&2
+            mkdir -p -- "${package%/*}"
+            aria2c --max-connection-per-server=16 --split=16 --min-split-size=32M --file-allocation=none \
+                --continue=true --max-tries=10 --retry-wait=10 --console-log-level=warn --summary-interval=60 \
+                --download-result=hide --dir="${package%/*}" --out="${package##*/}.aria2part" \
+                -- "${urls[@]}" >&2 || fail 'aria2c download failed (run again to resume).'
+            mv -- "$package.aria2part" "$package"
+        fi
         catalog=$(mktemp "$out_base/.catalog.XXXXXX.json")
         jq -n --arg c "${CONF[DEVICE]}" --arg n "${CONF[NAME]:-${CONF[DEVICE]}}" --arg v "${CONF[HYPEROS]}" \
             --arg a "${CONF[ANDROID]}.0" --arg b "${CONF[BRANCH]:-Stable}" --arg m "${CONF[METHOD]}" \

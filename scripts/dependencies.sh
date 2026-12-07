@@ -231,7 +231,7 @@ declare -A HYOS_APT=(
     [libssl-dev]=libssl-dev [libjsoncpp-dev]=libjsoncpp-dev [zlib1g-dev]=zlib1g-dev
     [openssl]=openssl [debugfs]=e2fsprogs [dumpe2fs]=e2fsprogs [resize2fs]=e2fsprogs [e2fsck]=e2fsprogs [patchelf]=patchelf [patch]=patch
     [adb]=adb [rg]=ripgrep
-    [split]=coreutils [gh]=gh [go]=golang-go
+    [split]=coreutils [gh]=gh [go]=golang-go [aria2c]=aria2
 )
 # Local download: apt's yq is kislyuk's (Python),
 # incompatible; jq uses the local download only when apt is not available.
@@ -324,7 +324,7 @@ hyos_dependencies_for() {
         # blobs: scripts/blobs.sh local fetch (download through the downloader, super.img -> simg2img ->
         # lpunpack -> fsck.erofs, no FUSE); blobs-remote: the same through the GitHub Actions workflow
         # .github/workflows/blobs.yml (gh CLI, authenticated).
-        blobs) HYOS_REQUIRED=(tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl yq cut sed find mktemp flock) ;;
+        blobs) HYOS_REQUIRED=(tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl aria2c yq cut sed find mktemp flock) ;;
         blobs-remote) HYOS_REQUIRED=(gh jq sha256sum mktemp flock) ;;
         avb) HYOS_REQUIRED=("${HYOS_AVB[@]}" yq jq simg2img) ;;
         apex) HYOS_REQUIRED=("${HYOS_APK[@]}" "${HYOS_AVB[@]}" yq jq unzip zip perl od) ;;
@@ -791,7 +791,7 @@ hyos_group_tools() {
         ota-publish) printf '%s\n' unzip jq split md5sum stat ln mktemp gh ;;
         lpa-global) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum cut sed find mktemp ;;
         wsl) printf '%s\n' tar gzip curl sha256sum go awk sed mktemp ;;
-        blobs) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl yq cut sed find mktemp flock ;;
+        blobs) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl aria2c yq cut sed find mktemp flock ;;
         blobs-remote) printf '%s\n' gh jq sha256sum mktemp flock ;;
         all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera; do hyos_group_tools "$group"; done ;;
     esac
