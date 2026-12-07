@@ -95,8 +95,11 @@ build.sh: Android clang 14.0.6, r450784d, tag android-13.0.0_r13.
 URL and SHA-256 centralized in the catalog; package hash obtained over HTTPS:
 `1700055d4bc494382326774dbd5f5ecfaa2893002c85c7f5da0ede635f5e4d58`.
 This hash was computed at the initial download, not compared with a checksum published
-independently by AOSP. Subsequent installations require it before extracting
-or running. The receipt checks the regular files and link targets of the tree,
+independently by AOSP. Since 07/12/2026 the pin is the digest of the extracted tree instead
+(`70f40583227b77c7b3a28fabd3bbf95eb9aea60ac0361934fdf00576f0b61d4c`): googlesource generates
+`+archive` tarballs on request and the gzip bytes changed (a new download gave `4043d5ae...` with
+the same build 8490178), so the archive hash broke fresh installs. The archive must be a complete
+gzip, is extracted into staging and nothing is run before the tree digest matches. The receipt checks the regular files and link targets of the tree,
 including the libc++ runtime. Kernel and host tools use exclusively
 the package's executables. It does not replace the system LLVM used by other groups.
 

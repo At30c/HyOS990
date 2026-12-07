@@ -251,11 +251,9 @@ apps stage fetches them before its `compile.sh`. No Xiaomi binary is committed. 
 
 ### Bluetooth A2DP audio
 
-The A2DP module integrates LineageOS's PCM output and the ARM32 HIDL 2.1 provider for `y2s` and
-`y2slte`. Installing the `audio` group dependencies prepares the binaries in
-`out/tools/audio-lineage/`. To prepare or check only the five binaries, use
-`bash scripts/bluetooth_sources.sh prepare` or `bash scripts/bluetooth_sources.sh check`. The
-port checks the hashes before installing. See [docs/bluetooth-a2dp.md](docs/bluetooth-a2dp.md).
+The LineageOS 24.0 vendor base ships its own Bluetooth audio, so the LineageOS 19.1 A2DP binaries
+(and `scripts/bluetooth_sources.sh`, removed on 07/12/2026) are no longer used. See
+[docs/bluetooth-a2dp.md](docs/bluetooth-a2dp.md) for the history.
 
 ### HIDL 6.0 audio sources
 

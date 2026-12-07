@@ -17,8 +17,10 @@ factory is `hal_audio_hwservice` and the Bluetooth domain already belongs to
 `hal_audio_client`. The SELinux policy stays as it was, including the rule associated with
 the write AVC on the Qualcomm property.
 
-`scripts/dependencies.sh install audio` and `install all` prepare the artifacts. It is
-possible to run `bash scripts/bluetooth_sources.sh prepare` on its own. The script checks the
+(Historical: the Bluetooth part of `vendor/LineageOS` was deleted with the Samsung vendor base on
+29/11/2026 and `scripts/bluetooth_sources.sh` on 07/12/2026, after it broke `./build.sh deps` on a
+fresh machine.) `scripts/dependencies.sh install audio` and `install all` prepared the artifacts,
+and `bash scripts/bluetooth_sources.sh prepare` could run on its own. The script checks the
 SHA-256 of the ROM, rebuilds the vendor ext4 image under `out/tools/`, extracts five files
 with `debugfs` and checks the hashes of the module manifest. The intermediate image is
 discarded.

@@ -7059,3 +7059,43 @@ User request: continue the OTA project (ShitStockMod model).
 - **07/12:** the owner installed 0.2.9 through the Updater and reports it working well. The blobs
   Actions run passed (see the blobs entry).
 - **Pending:** the y2s build for 0.2.9, moved by the owner to after the Windows (WSL2) migration.
+
+## 07/12/2026 — `hyos990-setup` failing on Windows (WSL distribution 1)
+
+- **Why:** the owner reported that `hyos990-setup` fails in the HyOS990 WSL distribution.
+- **Found** (run inside the distribution, log in `~/setup-run.log`):
+  - `apt-get update` sometimes stalls for a minute on `security.ubuntu.com` (unacknowledged
+    packets, then it finishes); network, not the script.
+  - `./build.sh deps` stopped with "No automatic installation (apt unavailable): secilc (package
+    ?)": `secilc` (tests group) had no entry in `HYOS_APT`. On the old Ubuntu machine it was
+    never installed through the catalog (an extracted copy in `out/tools/testes/secilc-apt`).
+  - With that fixed, it stopped with "Wrong SHA-256 for android-clang": the archive downloaded
+    whole (`gzip -t` passes, build 8490178, clang 14.0.6) but its SHA-256 is now `4043d5ae...`,
+    not the pinned `1700055d...`. googlesource generates `+archive` tarballs on request; the gzip
+    bytes are not stable.
+- **Done:**
+  - `scripts/dependencies.sh`: `[secilc]=secilc` (Ubuntu 26.04 has 3.9-1).
+  - `scripts/dependencies.sh`: `HYOS_ANDROID_CLANG_SHA256` replaced by `HYOS_ANDROID_CLANG_DIGEST`
+    (`70f40583...`, the `hyos_clang_digest` of the extracted tree: every file's SHA-256 and every
+    link). The archive must be a complete gzip, is extracted into staging and nothing is run
+    before the digest matches; a wrong tree deletes the cached archive. `hyos_clang_ok` checks
+    only the receipt's tree digest, so existing installs whose content matches stay valid.
+  - `tests/test_dependencies.sh`: the corrupted download now fails with "Corrupted android-clang
+    download". `docs/kernel-extremekrnl.md` updated.
+  - Next stop: the erofs-utils build links with `-fuse-ld=lld` and `lld` was not installed on a
+    fresh system; `scripts/erofs_utils.sh` `BUILD_APT` gains `lld`.
+  - Last stop: `install audio|all` still ran `scripts/bluetooth_sources.sh`, whose manifest
+    (`vendor/LineageOS/bluetooth/bluetooth.sha256`) went away with the Bluetooth part on 29/11
+    (the old machine never reran it). Script deleted, its call and the three
+    `HYOS_LINEAGE_AUDIO_URL/SHA256/VERSION` keys (only it used them) removed from
+    `dependencies.sh`; README and `docs/bluetooth-a2dp.md` mark it as history.
+- **Caveat:** the new digest comes from the 07/12 download, not from the tree installed on the old
+  machine (its receipt is on the kept ext4 out/ disk, not mounted in WSL at the time). Compare the
+  second field of `out/tools/kernel/bin/android-clang.receipt` there with `70f40583...`.
+- **Checks:** `bash -n`; `tests/test_dependencies.sh` exits 0 but stops early at
+  `[MISSING] lz4` on the unmodified HEAD too (an older problem: the failure is masked and the
+  Clang part of the test never runs); real `./build.sh deps` in the distribution with all four fixes: "Missing or incompatible:
+  none", stage finished (the only warnings: release keys and heimdall, both expected).
+- **Pending:** `hyos990-setup` does not update an existing clone, so after the push run
+  `git -C ~/Git/HyOS990 pull` before `hyos990-setup` again; the `wsl-1` image itself needs no
+  change. `apt-get update` stalls on security.ubuntu.com are network only.

@@ -24,7 +24,7 @@ EROFS_URL=https://github.com/sekaiacg/erofs-utils.git
 EROFS_COMMIT=620bf019a3eb6a9a2d8fa807a3034e5cc2b38d8a
 EROFS_TARGETS=(mkfs.erofs dump.erofs fsck.erofs)
 UN1CA_DIR=${HYOS_UN1CA_DIR:-"$(cd -- "$ROOT/.." && pwd)/ShitStockModOrSomething"}
-BUILD_APT=(git cmake make clang)
+BUILD_APT=(git cmake make clang lld)  # lld: the build links with -fuse-ld=lld
 # ]
 
 BASE="$HYOS_TOOLS_DIR/erofs-utils"

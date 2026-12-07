@@ -2,11 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990 central dependency catalog. Can also be loaded with source.
 
-# Pinned reference of the HIDL 6.0 audio binaries; manual import for analysis,
-# not yet installed automatically by deps nor replacing the port's vendor.
-HYOS_LINEAGE_AUDIO_URL='https://github.com/Exynoobs/OTA/releases/download/y2s-20220323/lineage-19.1-20220323-UNOFFICIAL-y2s.zip'
-HYOS_LINEAGE_AUDIO_SHA256='664eef33297ef2d83c9b91dab450dbff8ec692a7723dc8f31683ebb76a65609a'
-HYOS_LINEAGE_AUDIO_VERSION='lineage-19.1-20220323-UNOFFICIAL-y2s'
 HYOS_LINEAGE_AUDIO_SOURCE_URL='https://github.com/LineageOS/android_hardware_interfaces'
 HYOS_LINEAGE_AUDIO_SOURCE_COMMIT='91fa300c9e17925cd9e6a422f2590eb475d695a0'
 HYOS_AUDIO_BUILD_TARGETS=(android.hardware.audio@6.0-impl android.hardware.audio.effect@6.0-impl
@@ -217,7 +212,7 @@ declare -A HYOS_APT=(
     [mke2fs]=e2fsprogs [truncate]=coreutils
     [fsck.f2fs]=f2fs-tools [dump.f2fs]=f2fs-tools
     [sudo]=sudo [fuse2fs]=fuse2fs [erofsfuse]=erofsfuse [fusermount3]=fuse3
-    [mountpoint]=util-linux [getfattr]=attr
+    [mountpoint]=util-linux [getfattr]=attr [secilc]=secilc
     [find]=findutils [df]=coreutils [du]=coreutils [awk]=mawk [sort]=coreutils [sed]=sed [comm]=coreutils
     [cut]=coreutils [id]=coreutils [tr]=coreutils [dirname]=coreutils [touch]=coreutils [uuidgen]=uuid-runtime
     [bc]=bc [flex]=flex [bison]=bison [make]=make [g++]=g++ [nproc]=coreutils
@@ -268,7 +263,11 @@ HYOS_EXTREME_MKDTIMG_SHA256=fa6cdaa4eb6a6d99baabcac37799e4bc4f4a3ea7f2cb6acbabc3
 # this Android distribution with its executables and runtime libraries.
 HYOS_ANDROID_CLANG_VERSION=r450784d
 HYOS_ANDROID_CLANG_URL=https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-13.0.0_r13/clang-r450784d.tar.gz
-HYOS_ANDROID_CLANG_SHA256=1700055d4bc494382326774dbd5f5ecfaa2893002c85c7f5da0ede635f5e4d58
+# googlesource builds +archive tarballs on request and their gzip bytes change between downloads
+# (1700055d... on 15/11/2026, 4043d5ae... on 07/12/2026, same files). So the pin is the digest of
+# the extracted tree (hyos_clang_digest: every file's SHA-256 and every link), checked in staging
+# before anything is installed or run.
+HYOS_ANDROID_CLANG_DIGEST=70f40583227b77c7b3a28fabd3bbf95eb9aea60ac0361934fdf00576f0b61d4c
 HYOS_JQ_VERSION=1.8.1
 HYOS_YQ_VERSION=4.54.3
 # AOSP updater (lineage-23.2) prebuilt by UN1CA: salvogiangri/UN1CA, commit
@@ -454,7 +453,7 @@ hyos_dependency_asset() {
     case "$tool/$arch" in
         android-ndk/x86_64) HYOS_ASSET_HASH=$HYOS_AUDIO_NDK_SHA256 ;;
         android-ndk/*) hyos_fail 'The audio NDK requires a Linux x86_64 host.'; return 1 ;;
-        android-clang/x86_64) HYOS_ASSET_HASH=$HYOS_ANDROID_CLANG_SHA256 ;;
+        android-clang/x86_64) HYOS_ASSET_HASH=$HYOS_ANDROID_CLANG_DIGEST ;;
         extreme-mkbootimg/x86_64) HYOS_ASSET_HASH=$HYOS_EXTREME_MKBOOTIMG_SHA256 ;;
         extreme-mkdtimg/x86_64) HYOS_ASSET_HASH=$HYOS_EXTREME_MKDTIMG_SHA256 ;;
         extreme-mkbootimg/*|extreme-mkdtimg/*) hyos_fail 'The original ExtremeKRNL tools require Linux x86_64.'; return 1 ;;
@@ -564,8 +563,10 @@ hyos_clang_digest() {
 hyos_clang_ok() {
     local receipt="$HYOS_TOOLS_DIR/kernel/bin/android-clang.receipt" asset digest tool
     [[ -f $receipt && -d $HYOS_CLANG_DIR ]] || return 1
+    # Receipt: "<archive or pin> <tree digest>"; only the tree digest decides (installs from before
+    # 07/12/2026 carry the old archive hash in the first field).
     read -r asset digest < "$receipt"
-    [[ $asset == "$HYOS_ANDROID_CLANG_SHA256" ]] || return 1
+    [[ $digest == "$HYOS_ANDROID_CLANG_DIGEST" ]] || return 1
     for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
         [[ -x $HYOS_CLANG_DIR/bin/$tool ]] || return 1
     done
@@ -579,20 +580,26 @@ hyos_install_android_clang() {
     if hyos_clang_ok; then printf '[OK] Android Clang %s intact at %s\n' "$HYOS_ANDROID_CLANG_VERSION" "$HYOS_CLANG_DIR"; return 0; fi
     cached="$HYOS_TOOLS_DIR/downloads/android-clang/${HYOS_ASSET_URL##*/}"
     mkdir -p -- "${cached%/*}"
-    checksum=$( [[ -f $cached ]] && sha256sum < "$cached" || true)
-    if [[ ${checksum%% *} != "$HYOS_ASSET_HASH" ]]; then
+    # A cached archive is reused when it is a complete gzip; its content is checked below anyway.
+    if ! { [[ -f $cached ]] && gzip -t -- "$cached" 2>/dev/null; }; then
         curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 \
             --connect-timeout 30 --output "$cached.part" "$HYOS_ASSET_URL" || return 1
-        checksum=$(sha256sum < "$cached.part")
-        [[ ${checksum%% *} == "$HYOS_ASSET_HASH" ]] || { hyos_fail 'Wrong SHA-256 for android-clang.'; return 1; }
+        gzip -t -- "$cached.part" 2>/dev/null ||
+            { hyos_fail 'Corrupted android-clang download (not a complete gzip archive).'; return 1; }
         mv -- "$cached.part" "$cached"
     fi
     staging=$(mktemp -d "$HYOS_TOOLS_DIR/.install.XXXXXX")
     HYOS_STAGING=$staging
     tar -xzf "$cached" -C "$staging" || return 1
+    # Content check before running anything from the package.
+    digest=$(hyos_clang_digest "$staging")
+    if [[ $digest != "$HYOS_ANDROID_CLANG_DIGEST" ]]; then
+        rm -f -- "$cached"
+        hyos_fail "Wrong content for android-clang (tree digest $digest, expected $HYOS_ANDROID_CLANG_DIGEST)."
+        return 1
+    fi
     [[ -f $staging/lib64/libc++.so.1 ]] || { hyos_fail 'libc++ runtime missing from the Clang package.'; return 1; }
     "$staging/bin/clang" --version || return 1
-    digest=$(hyos_clang_digest "$staging")
     mkdir -p -- "$HYOS_TOOLS_DIR/kernel/bin"
     [[ ! -e $HYOS_CLANG_DIR ]] || mv -- "$HYOS_CLANG_DIR" "$staging/previous-install"
     mv -- "$staging" "$HYOS_CLANG_DIR"
@@ -1027,9 +1034,6 @@ hyos_dependencies_main() {
             bash "$HYOS_ROOT/scripts/audio_sources.sh" prepare || return 1
             bash "$HYOS_ROOT/scripts/audio_dependencies.sh" || return 1
         fi
-    fi
-    if [[ $group == audio || $group == all ]]; then
-        bash "$HYOS_ROOT/scripts/bluetooth_sources.sh" prepare || return 1
     fi
     if [[ $group == all ]]; then
         hyos_dependencies_key

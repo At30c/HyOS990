@@ -111,6 +111,6 @@ fi
 if PATH="$work/bin:$PATH" HYOS_TOOLS_DIR="$work/clang-corrupted" "$ROOT/scripts/dependencies.sh" install kernel > "$work/clang.log" 2>&1; then
     echo 'FAILED: corrupted Clang package accepted' >&2; exit 1
 fi
-grep -q 'Wrong SHA-256 for android-clang' "$work/clang.log"
+grep -q 'Corrupted android-clang download' "$work/clang.log"
 [[ ! -e $work/clang-corrupted/kernel/bin/android-clang ]]
 echo 'OK: original Clang required and corrupted package rejected before extracting/running'
