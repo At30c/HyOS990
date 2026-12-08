@@ -1,7 +1,9 @@
 # HyOS990: blob collection on a GitHub runner (scripts/blobs.sh fetch DEVICE, the default remote
 # mode, starts it). The runner downloads the HyperOS package of blobs/<device>/device-blob.conf,
 # extracts only the recipe partitions and uploads the files of proprietary-files.txt as a short-lived
-# artifact; the caller downloads it and checks every SHA-256 again. Nothing is committed or released.
+# artifact; the caller downloads it and checks every SHA-256 again. Mode archive (scripts/blobs.sh
+# archive DEVICE) uploads the whole vendor, odm and dlkm EROFS images instead, kept on the caller's
+# machine. Nothing is committed or released.
 name: Blobs
 run-name: blobs ${{ inputs.device }} ${{ inputs.nonce }}
 
@@ -14,6 +16,10 @@ on:
       recipe:
         description: Recipe id (bash scripts/blobs.sh id DEVICE); must match the checked out recipe
         required: true
+      mode:
+        description: fetch (the listed files) or archive (the whole vendor, odm and dlkm images)
+        required: false
+        default: fetch
       nonce:
         description: Caller tag, to find this run
         required: false
@@ -33,6 +39,7 @@ jobs:
     env:
       DEVICE: ${{ inputs.device }}
       RECIPE: ${{ inputs.recipe }}
+      MODE: ${{ inputs.mode }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,9 +47,13 @@ jobs:
         id: recipe
         run: |
           [[ $DEVICE =~ ^[a-z0-9]+(_[a-z0-9]+)*$ ]] || { echo "::error::invalid device: $DEVICE"; exit 1; }
-          id=$(bash scripts/blobs.sh id "$DEVICE" 2>/dev/null)
+          case $MODE in
+            fetch) id=$(bash scripts/blobs.sh id "$DEVICE" 2>/dev/null); artifact="blobs-$DEVICE-${id:0:16}" ;;
+            archive) id=$(bash scripts/blobs.sh conf-id "$DEVICE" 2>/dev/null); artifact="blobs-$DEVICE-archive-${id:0:16}" ;;
+            *) echo "::error::invalid mode: $MODE"; exit 1 ;;
+          esac
           [[ $id == "$RECIPE" ]] || { echo "::error::blobs/$DEVICE here ($id) is not the caller's recipe ($RECIPE)"; exit 1; }
-          echo "artifact=blobs-$DEVICE-${id:0:16}" >> "$GITHUB_OUTPUT"
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
 
       # The package (about 10 GB) and its super.img both sit on the disk for a while.
       - name: Free disk space
@@ -56,13 +67,29 @@ jobs:
           bash scripts/dependencies.sh install blobs
 
       - name: Download, extract and copy
+        if: inputs.mode == 'fetch'
         run: bash scripts/blobs.sh fetch "$DEVICE" --local --prune
 
       - uses: actions/upload-artifact@v4
+        if: inputs.mode == 'fetch'
         with:
           name: ${{ steps.recipe.outputs.artifact }}
           path: |
             out/blobs/${{ inputs.device }}/
             !out/blobs/${{ inputs.device }}/.ready
           if-no-files-found: error
+          retention-days: 3
+
+      # The EROFS images are already compressed: stored as they are in the artifact.
+      - name: Download and unpack the partition images
+        if: inputs.mode == 'archive'
+        run: bash scripts/blobs.sh archive "$DEVICE" --local --prune --out out/archive
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode == 'archive'
+        with:
+          name: ${{ steps.recipe.outputs.artifact }}
+          path: out/archive/
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 3

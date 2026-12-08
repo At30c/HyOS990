@@ -13,6 +13,9 @@
 #        bash scripts/blobs.sh id DEVICE                print the recipe hash (module hashes use it)
 #        bash scripts/blobs.sh update DEVICE [--extract DIR]  maintainer: rewrite the hashes of the
 #                                                      listed paths from an extraction
+#        bash scripts/blobs.sh archive DEVICE [--local|--remote]  the whole vendor, odm and dlkm
+#                                                      EROFS images of the recipe's ROM, kept in
+#                                                      out/blobs-archive and extracted for update
 # fetch: by default GitHub Actions (.github/workflows/blobs.yml) downloads and extracts the package
 # and only the listed files come back (gh CLI, the recipe pushed first); --local downloads and
 # extracts on this machine (super.img -> lpunpack -> fsck.erofs, no FUSE). A full local extraction
@@ -22,10 +25,10 @@ set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
 fail() { echo "Error: $*" >&2; exit 1; }
-usage() { sed -n '09,22s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '09,25s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 
 action=${1:-}; shift || true
-device='' prune=false extract='' mode=remote
+device='' prune=false extract='' mode=remote archive_out=''
 # Inside the workflow itself the fetch is local.
 [[ ${GITHUB_ACTIONS:-} != true ]] || mode=local
 while (( $# )); do
@@ -34,6 +37,7 @@ while (( $# )); do
         --local) mode=local; shift ;;
         --remote) mode=remote; shift ;;
         --extract) extract=${2:?--extract needs a directory}; shift 2 ;;
+        --out) archive_out=${2:?--out needs a directory}; shift 2 ;;
         --help|-h) usage; exit 0 ;;
         -*) fail "unknown option: $1" ;;
         *) [[ -z $device ]] || fail "unexpected argument: $1"; device=$1; shift ;;
@@ -138,7 +142,59 @@ pick_urls() {
 # scripts/lpa_global.sh). The work directory is deleted at the end; the package stays unless --prune.
 local_fetch() {
     hyos_check_dependencies blobs fetch
-    local downloads="$HYOS_OUT_DIR/downloads" package catalog work super raw p name img url urls
+    local p name img
+    download_package
+    work=$(mktemp -d "$out_base/.$device.work.XXXXXX")
+    trap 'rm -rf -- "${work:?}"' EXIT
+    unpack_super
+    mkdir -p "$work/part" "$work/fs"
+    for p in ${CONF[PARTITIONS]:-vendor odm}; do
+        img=$(partition_image "$p") || fail "$p missing from the super."
+        echo "- Extracting $p..." >&2
+        fsck.erofs --extract="$work/fs/$p" --no-preserve "$img" > /dev/null || fail "$p is not a readable EROFS."
+        rm -f -- "$img"
+    done
+    rm -f -- "$raw"
+    install_from "$work/fs" "${CONF[PACKAGE]} (MD5 ${CONF[MD5]}), extracted on this machine"
+    rm -rf -- "${work:?}"; trap - EXIT
+}
+
+# partition_image NAME: lpunpacks NAME (or NAME_a) of $raw into $work/part and prints the image
+# path; fails when the super has neither. The image must be EROFS.
+partition_image() {
+    local name
+    for name in "${1}_a" "$1"; do
+        if lpunpack -p "$name" "$raw" "$work/part" >/dev/null 2>&1 && [[ -s $work/part/$name.img ]]; then
+            [[ $(od -An -tx1 -j 1024 -N4 -- "$work/part/$name.img" | tr -d ' \n') == e2e1f5e0 ]] ||
+                fail "$1 is not EROFS (only EROFS is supported)."
+            printf '%s\n' "$work/part/$name.img"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# unpack_super: the package's super.img as a raw image in $work ($raw); with --prune the package
+# is deleted as soon as super.img is out (the Actions runner's disk).
+unpack_super() {
+    local super
+    echo "- Extracting super.img from ${package##*/}..." >&2
+    tar -xzf "$package" -C "$work" --no-same-owner --wildcards '*/images/super.img' || fail 'super.img missing from the package.'
+    super=$(find "$work" -path '*/images/super.img' -type f | head -1)
+    [[ -f $super ]] || fail 'super.img not found (packages split into parts are not supported).'
+    [[ $prune != true ]] || rm -f -- "$package"
+    raw=$super
+    if [[ $(od -An -tx1 -N4 -- "$super" | tr -d ' \n') == 3aff26ed ]]; then
+        echo '- Converting the sparse super...' >&2
+        raw="$work/super.raw.img"
+        simg2img "$super" "$raw"
+        rm -f -- "$super"
+    fi
+}
+
+# download_package: the recipe package in out/downloads ($package), MD5 checked.
+download_package() {
+    local downloads="$HYOS_OUT_DIR/downloads" catalog url urls
     package="$downloads/hyperos/${CONF[DEVICE]}/${CONF[PACKAGE]}"
     if [[ ! -f $package.json || ! -f $package ]]; then
         echo "- Probing the Xiaomi hosts for ${CONF[PACKAGE]}..." >&2
@@ -168,35 +224,54 @@ local_fetch() {
         rm -f -- "$catalog"
     fi
     [[ -f $package ]] || fail "package not downloaded: $package"
+}
+
+# The archive: the whole vendor-side partitions of the recipe's ROM as their EROFS images
+# (everything kept: modes, owners, SELinux contexts), for analysis and for update. Its identity is
+# device-blob.conf alone (the file list does not change the images).
+archive_parts="vendor odm vendor_dlkm odm_dlkm"   # vendor and odm are required, the dlkm ones optional
+conf_id() { sha256sum < "$blobs_dir/$1/device-blob.conf" | cut -c1-64; }
+archive_dir() { printf '%s/blobs-archive/%s/%s' "$HYOS_OUT_DIR" "${CONF[DEVICE]}" "${CONF[HYPEROS]}"; }
+
+# local_archive DIR: the partition images into DIR with SHA256SUMS (the runner, or --local).
+local_archive() {
+    hyos_check_dependencies blobs fetch
+    local dest=$1 p img
+    download_package
     work=$(mktemp -d "$out_base/.$device.work.XXXXXX")
     trap 'rm -rf -- "${work:?}"' EXIT
-    echo "- Extracting super.img from ${package##*/}..." >&2
-    tar -xzf "$package" -C "$work" --no-same-owner --wildcards '*/images/super.img' || fail 'super.img missing from the package.'
-    super=$(find "$work" -path '*/images/super.img' -type f | head -1)
-    [[ -f $super ]] || fail 'super.img not found (packages split into parts are not supported).'
-    [[ $prune != true ]] || rm -f -- "$package"   # frees the disk early (the Actions runner)
-    raw=$super
-    if [[ $(od -An -tx1 -N4 -- "$super" | tr -d ' \n') == 3aff26ed ]]; then
-        echo '- Converting the sparse super...' >&2
-        raw="$work/super.raw.img"
-        simg2img "$super" "$raw"
-        rm -f -- "$super"
-    fi
-    mkdir -p "$work/part" "$work/fs"
-    for p in ${CONF[PARTITIONS]:-vendor odm}; do
-        img=''
-        for name in "${p}_a" "$p"; do
-            lpunpack -p "$name" "$raw" "$work/part" >/dev/null 2>&1 && [[ -s $work/part/$name.img ]] && { img="$work/part/$name.img"; break; }
-        done
-        [[ -n $img ]] || fail "$p missing from the super."
-        [[ $(od -An -tx1 -j 1024 -N4 -- "$img" | tr -d ' \n') == e2e1f5e0 ]] || fail "$p is not EROFS (only EROFS is supported)."
-        echo "- Extracting $p..." >&2
-        fsck.erofs --extract="$work/fs/$p" --no-preserve "$img" > /dev/null || fail "$p is not a readable EROFS."
-        rm -f -- "$img"
+    unpack_super
+    mkdir -p "$work/part" "$dest"
+    for p in $archive_parts; do
+        if ! img=$(partition_image "$p"); then
+            [[ $p == *_dlkm ]] || fail "$p missing from the super."
+            echo "- $p: not in the super, skipped" >&2
+            continue
+        fi
+        mv -- "$img" "$dest/$p.img"
+        echo "- $p.img: $(du -h "$dest/$p.img" | cut -f1)" >&2
     done
     rm -f -- "$raw"
-    install_from "$work/fs" "${CONF[PACKAGE]} (MD5 ${CONF[MD5]}), extracted on this machine"
+    (cd -- "$dest" && sha256sum -- *.img > SHA256SUMS)
+    cp -- "$blobs_dir/$device/device-blob.conf" "$dest/device-blob.conf"
     rm -rf -- "${work:?}"; trap - EXIT
+}
+
+# extract_archive DIR: checks DIR/SHA256SUMS and extracts every image into the full local
+# extraction (out/extract/hyperos/DEVICE/VERSION/fs/<partition>), which fetch and update use.
+extract_archive() {
+    local dir=$1 x img p
+    (cd -- "$dir" && sha256sum --quiet -c SHA256SUMS >&2) || fail "archive images in $dir do not match SHA256SUMS."
+    x="$(extraction)/fs"
+    mkdir -p "$x"
+    for img in "$dir"/*.img; do
+        p=${img##*/}; p=${p%.img}
+        echo "- Extracting $p into $x/$p..." >&2
+        rm -rf -- "${x:?}/${p:?}"
+        fsck.erofs --extract="$x/$p" --no-preserve "$img" > /dev/null || fail "$p.img is not a readable EROFS."
+    done
+    printf 'Archive of %s %s: images in %s, extracted in %s (%s)\n' "$device" "${CONF[HYPEROS]}" "$dir" "$x" \
+        "$(du -sh "$x" | cut -f1)" >&2
 }
 
 # remote_fetch: the same on a GitHub Actions runner (.github/workflows/blobs.yml), so the package
@@ -205,17 +280,46 @@ local_fetch() {
 # remote), so the recipe must be pushed first: it is compared with the local one before starting.
 # An artifact of an earlier run with the same recipe (not expired) is reused.
 remote_fetch() {
-    hyos_check_dependencies blobs-remote fetch
-    local repo ref id name run nonce tries remote_id tmpd
-    repo=${HYOS_BLOBS_REPO:-$(git -C "$root" remote get-url origin 2>/dev/null | sed -nE 's#^(https://github\.com/|git@github\.com:)([^/]+/[^/.]+)(\.git)?$#\2#p')}
-    [[ -n $repo ]] || fail 'GitHub repository unknown: set HYOS_BLOBS_REPO=owner/name (or use --local).'
-    ref=${HYOS_BLOBS_REF:-main}
-    gh auth status >/dev/null 2>&1 || fail 'gh is not logged in (gh auth login), or use --local.'
-    id=$(recipe_id "$device") name="blobs-$device-${id:0:16}"
+    local id remote_id
+    remote_setup
+    id=$(recipe_id "$device")
     remote_id=$( { gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/blobs/$device/device-blob.conf?ref=$ref" &&
         gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/blobs/$device/proprietary-files.txt?ref=$ref"; } 2>/dev/null |
         sha256sum | cut -c1-64)
     [[ $remote_id == "$id" ]] || fail "blobs/$device on $repo@$ref differs from the local recipe: push it first (or use --local)."
+    remote_run fetch "$id" "blobs-$device-${id:0:16}"
+    install_from "$tmpd" "GitHub Actions run $run of $repo (artifact blobs-$device-${id:0:16})"
+    rm -rf -- "${tmpd:?}"; trap - EXIT
+}
+
+# remote_archive: the archive (local_archive) made on the runner; the images come back as an
+# artifact into archive_dir and are extracted there (extract_archive).
+remote_archive() {
+    local id remote_id dest
+    remote_setup
+    id=$(conf_id "$device")
+    remote_id=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/blobs/$device/device-blob.conf?ref=$ref" 2>/dev/null |
+        sha256sum | cut -c1-64)
+    [[ $remote_id == "$id" ]] || fail "blobs/$device/device-blob.conf on $repo@$ref differs from the local one: push it first (or use --local)."
+    remote_run archive "$id" "blobs-$device-archive-${id:0:16}"
+    dest=$(archive_dir)
+    rm -rf -- "${dest:?}"; mkdir -p "${dest%/*}"
+    mv -- "$tmpd" "$dest"; trap - EXIT
+    extract_archive "$dest"
+}
+
+remote_setup() {
+    hyos_check_dependencies blobs-remote fetch
+    repo=${HYOS_BLOBS_REPO:-$(git -C "$root" remote get-url origin 2>/dev/null | sed -nE 's#^(https://github\.com/|git@github\.com:)([^/]+/[^/.]+)(\.git)?$#\2#p')}
+    [[ -n $repo ]] || fail 'GitHub repository unknown: set HYOS_BLOBS_REPO=owner/name (or use --local).'
+    ref=${HYOS_BLOBS_REF:-main}
+    gh auth status >/dev/null 2>&1 || fail 'gh is not logged in (gh auth login), or use --local.'
+}
+
+# remote_run MODE ID ARTIFACT: reuses an unexpired ARTIFACT or starts the workflow in MODE (fetch
+# or archive) for recipe/conf ID and waits; the artifact ends up in $tmpd (removed on exit).
+remote_run() {
+    local mode=$1 id=$2 name=$3 nonce tries
     run=$(gh api "repos/$repo/actions/artifacts?name=$name&per_page=20" \
         --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // empty' 2>/dev/null || true)
     if [[ -n $run ]]; then
@@ -223,7 +327,8 @@ remote_fetch() {
     else
         nonce="$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM"
         echo "- Starting the blobs workflow on $repo@$ref for $device (tag $nonce)..." >&2
-        gh workflow run blobs.yml -R "$repo" --ref "$ref" -f device="$device" -f recipe="$id" -f nonce="$nonce" >&2 ||
+        gh workflow run blobs.yml -R "$repo" --ref "$ref" -f device="$device" -f recipe="$id" -f mode="$mode" \
+            -f nonce="$nonce" >&2 ||
             fail 'could not start .github/workflows/blobs.yml (is it on the default branch?).'
         for (( tries = 0; tries < 30; tries++ )); do
             run=$(gh run list -R "$repo" --workflow blobs.yml --limit 20 --json databaseId,displayTitle \
@@ -241,8 +346,6 @@ remote_fetch() {
     tmpd=$(mktemp -d "$out_base/.$device.artifact.XXXXXX")
     trap 'rm -rf -- "${tmpd:?}"' EXIT
     gh run download "$run" -R "$repo" -n "$name" -D "$tmpd" >&2 || fail "could not download the artifact $name of run $run."
-    install_from "$tmpd" "GitHub Actions run $run of $repo (artifact $name)"
-    rm -rf -- "${tmpd:?}"; trap - EXIT
 }
 
 case $action in
@@ -258,6 +361,9 @@ list)
 id)
     [[ -n $device ]] || fail 'id needs a DEVICE'
     load "$device"; recipe_id "$device" ;;
+conf-id)   # the archive identity (device-blob.conf alone)
+    [[ -n $device ]] || fail 'conf-id needs a DEVICE'
+    load "$device"; conf_id "$device" ;;
 path)
     [[ -n $device ]] || fail 'path needs a DEVICE'
     load "$device"
@@ -292,6 +398,22 @@ fetch)
         [[ ! -d $x ]] || rm -rf -- "${x:?}"
         rm -f -- "$HYOS_OUT_DIR/downloads/hyperos/${CONF[DEVICE]:?}/${CONF[PACKAGE]:?}"{,.json,.lock}
         echo "Pruned the ${CONF[DEVICE]} package and extraction." >&2
+    fi ;;
+archive)
+    # --out DIR (the workflow): only make the images there; otherwise get them (runner by default,
+    # --local here) into out/blobs-archive and extract them into the full local extraction.
+    [[ -n $device ]] || fail 'archive needs a DEVICE'
+    load "$device"
+    mkdir -p "$out_base"
+    exec 9> "$out_base/.$device.lock"
+    flock 9
+    if [[ -n $archive_out ]]; then
+        local_archive "$archive_out"
+    elif [[ $mode == remote ]]; then
+        remote_archive
+    else
+        local_archive "$(archive_dir)"
+        extract_archive "$(archive_dir)"
     fi ;;
 update)
     [[ -n $device ]] || fail 'update needs a DEVICE'

@@ -52,6 +52,9 @@ bash scripts/blobs.sh fetch rodin --local        # on this machine
 bash scripts/blobs.sh path rodin                 # out/blobs/rodin (fails if missing or stale)
 bash scripts/blobs.sh id rodin                   # recipe hash
 bash scripts/blobs.sh update rodin [--extract DIR]
+bash scripts/blobs.sh archive rodin              # the whole vendor-side images (GitHub Actions)
+bash scripts/blobs.sh archive rodin --local      # the same, downloading the package here
+bash scripts/blobs.sh conf-id rodin              # archive identity (device-blob.conf only)
 ```
 
 `fetch` gets the files in one of three ways:
@@ -85,6 +88,24 @@ Each way ends in `out/blobs/<device>/` with:
 - `.ready`, holding the recipe hash. If the recipe changes, `path` fails until the next `fetch`.
 
 The tools are in the `blobs` and `blobs-remote` groups of `scripts/dependencies.sh`.
+
+### Archive of the whole vendor side
+
+`archive` keeps the complete `vendor`, `odm`, `vendor_dlkm` and `odm_dlkm` partitions of the
+recipe's ROM (the dlkm ones when the super has them), for analysis (the camera plugins not in the
+list yet, their libraries) and for `update` without downloading the ROM again (08/12/2026).
+
+- The runner (workflow input `mode=archive`) downloads the package, unpacks `super.img` and uploads
+  the partition images as they are (EROFS, already compressed; modes, owners and SELinux contexts
+  kept), with `SHA256SUMS` and `device-blob.conf`, as the artifact
+  `blobs-<device>-archive-<conf id>`, kept for 3 days. Its identity is `device-blob.conf` alone:
+  changing the file list does not redo it.
+- Locally the images go to `out/blobs-archive/<device>/<version>/`, are checked against
+  `SHA256SUMS` and extracted into `out/extract/hyperos/<device>/<version>/fs/`, the full local
+  extraction that `fetch` and `update` already use.
+- `--local` does the same with the package downloaded on this machine.
+- Nothing goes into the repository or a release. Keeping the images online for longer than the
+  artifact would need a private place (a private repository), which is the owner's choice.
 
 **Note:** the repository is public, so while the artifact is kept (3 days), any logged-in GitHub
 user can download it. These are the same files that already ship inside the ROM images and the OTA.

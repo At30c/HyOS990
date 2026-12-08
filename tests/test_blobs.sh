@@ -74,6 +74,13 @@ printf '%s  system/bin/sh\n' "$(printf x | sha256sum | cut -c1-64)" >> "$d/propr
 if blobs fetch testdev; then failed 'path outside PARTITIONS'; fi
 grep -q 'outside PARTITIONS' "$work/err" || failed 'partition message'
 
+# The archive identity follows device-blob.conf only, the recipe id follows the list too.
+a1=$(blobs conf-id testdev) r1=$(blobs id testdev)
+printf '# another line\n' >> "$d/proprietary-files.txt"
+a2=$(blobs conf-id testdev) r2=$(blobs id testdev)
+[[ $a1 =~ ^[a-f0-9]{64}$ && $a1 == "$a2" && $r1 != "$r2" ]] || failed 'conf-id / id'
+sed -i '/# another line/d' "$d/proprietary-files.txt"
+
 # --prune removes the extraction.
 sed -i '/system\/bin\/sh/d; /# changed/d' "$d/proprietary-files.txt"
 blobs update testdev && blobs fetch testdev --prune || failed "fetch --prune: $(cat "$work/err")"
