@@ -1,0 +1,311 @@
+// HyOS990: Exynos 990 MSCL client (hwscaler.h). By At30c, GPL-3.0-or-later.
+#include "hwscaler.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/videodev2.h>
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <cstring>
+#include <mutex>
+
+#include <android/log.h>
+
+namespace hyos::mscl {
+namespace {
+
+constexpr char kTag[] = "HyosMscl";
+constexpr char kDevice[] = "/dev/video50";
+constexpr uint32_t kMinIn = 16, kMinOut = 4, kMax = 8192;
+constexpr size_t kContexts = 3;  // concurrent callers served without waiting (preview, video, photo)
+
+std::atomic<int> gErrors{0};
+constexpr int kErrorLogs = 20;  // failures logged per process, the rest are counted only
+
+#define MSCL_ERROR(...)                                                        \
+    do {                                                                       \
+        if (gErrors.fetch_add(1) < kErrorLogs)                                 \
+            __android_log_print(ANDROID_LOG_WARN, kTag, __VA_ARGS__);          \
+    } while (0)
+
+uint32_t fourccOf(Format f) {
+    switch (f) {
+        case Format::kNv12: return V4L2_PIX_FMT_NV12;
+        case Format::kNv21: return V4L2_PIX_FMT_NV21;
+        case Format::kNv12M: return V4L2_PIX_FMT_NV12M;
+        case Format::kNv21M: return V4L2_PIX_FMT_NV21M;
+    }
+    return 0;
+}
+
+int planesOf(Format f) { return f == Format::kNv12M || f == Format::kNv21M ? 2 : 1; }
+
+int xioctl(int fd, unsigned long request, void* arg) {
+    int r;
+    do {
+        r = ioctl(fd, request, arg);
+    } while (r < 0 && errno == EINTR);
+    return r;
+}
+
+// Bytes of a DMA-BUF (its file size).
+uint32_t dmabufSize(int fd) {
+    const off_t size = lseek(fd, 0, SEEK_END);
+    lseek(fd, 0, SEEK_SET);
+    return size > 0 ? static_cast<uint32_t>(size) : 0;
+}
+
+bool sameRect(const Rect& a, const Rect& b) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h; }
+
+bool sameShape(const Frame& a, const Frame& b) {
+    return a.format == b.format && a.stride == b.stride && a.rows == b.rows && sameRect(a.rect, b.rect);
+}
+
+// One m2m context of the driver (one open of the device), used by one caller at a time: the
+// driver serializes the jobs of all contexts on the hardware.
+class Context {
+public:
+    ~Context() {
+        if (fd_ >= 0) {
+            stop();
+            close(fd_);
+        }
+    }
+
+    bool run(const Frame& src, const Frame& dst, int timeoutMs) {
+        if (fd_ < 0) {
+            if (failedOpen_) return false;
+            fd_ = open(kDevice, O_RDWR | O_CLOEXEC | O_NONBLOCK);
+            if (fd_ < 0) {
+                failedOpen_ = true;
+                MSCL_ERROR("open %s: %s", kDevice, strerror(errno));
+                return false;
+            }
+            __android_log_print(ANDROID_LOG_INFO, kTag, "%s opened", kDevice);
+        }
+        if (!configured_ || !sameShape(src, src_) || !sameShape(dst, dst_)) {
+            if (!configure(src, dst)) {
+                configured_ = false;
+                return false;
+            }
+        }
+        if (!queue(V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, src) || !queue(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, dst)) {
+            stop();
+            configured_ = false;
+            return false;
+        }
+        pollfd p = {fd_, POLLIN | POLLOUT, 0};
+        bool doneOut = false, doneCap = false;
+        while (!doneOut || !doneCap) {
+            const int r = poll(&p, 1, timeoutMs);
+            if (r <= 0) {
+                MSCL_ERROR("timeout after %d ms (%ux%u -> %ux%u)", timeoutMs, src.rect.w, src.rect.h, dst.rect.w,
+                           dst.rect.h);
+                stop();
+                configured_ = false;
+                return false;
+            }
+            if (p.revents & POLLERR) {
+                MSCL_ERROR("device error");
+                stop();
+                configured_ = false;
+                return false;
+            }
+            if (!doneOut && (p.revents & POLLOUT)) doneOut = dequeue(V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, src);
+            if (!doneCap && (p.revents & POLLIN)) {
+                doneCap = dequeue(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, dst);
+                if (doneCap && failedJob_) {
+                    failedJob_ = false;
+                    stop();
+                    configured_ = false;
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+private:
+    bool setFormat(uint32_t type, const Frame& f) {
+        v4l2_format fmt = {};
+        fmt.type = type;
+        fmt.fmt.pix_mp.width = f.stride;
+        fmt.fmt.pix_mp.height = f.rows;
+        fmt.fmt.pix_mp.pixelformat = fourccOf(f.format);
+        fmt.fmt.pix_mp.num_planes = planesOf(f.format);
+        fmt.fmt.pix_mp.field = V4L2_FIELD_ANY;
+        if (xioctl(fd_, VIDIOC_S_FMT, &fmt) < 0) {
+            MSCL_ERROR("S_FMT %s %ux%u: %s", type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE ? "src" : "dst", f.stride,
+                       f.rows, strerror(errno));
+            return false;
+        }
+        if (fmt.fmt.pix_mp.width != f.stride || fmt.fmt.pix_mp.height != f.rows) {
+            MSCL_ERROR("S_FMT changed %ux%u to %ux%u", f.stride, f.rows, fmt.fmt.pix_mp.width,
+                       fmt.fmt.pix_mp.height);
+            return false;
+        }
+        for (int i = 0; i < planesOf(f.format); ++i) planeBytes_[type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE][i] =
+                fmt.fmt.pix_mp.plane_fmt[i].sizeimage;
+        return true;
+    }
+
+    bool setCrop(uint32_t type, const Rect& r) {
+        v4l2_crop crop = {};
+        crop.type = type;
+        crop.c.left = static_cast<int32_t>(r.x);
+        crop.c.top = static_cast<int32_t>(r.y);
+        crop.c.width = r.w;
+        crop.c.height = r.h;
+        if (xioctl(fd_, VIDIOC_S_CROP, &crop) < 0) {
+            MSCL_ERROR("S_CROP %s %u,%u %ux%u: %s", type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE ? "src" : "dst", r.x,
+                       r.y, r.w, r.h, strerror(errno));
+            return false;
+        }
+        return true;
+    }
+
+    bool requestBuffers(uint32_t type, uint32_t count) {
+        v4l2_requestbuffers req = {};
+        req.count = count;
+        req.type = type;
+        req.memory = V4L2_MEMORY_DMABUF;
+        if (xioctl(fd_, VIDIOC_REQBUFS, &req) < 0) {
+            MSCL_ERROR("REQBUFS %u: %s", count, strerror(errno));
+            return false;
+        }
+        return true;
+    }
+
+    void stop() {
+        if (!streaming_) return;
+        uint32_t type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+        xioctl(fd_, VIDIOC_STREAMOFF, &type);
+        type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+        xioctl(fd_, VIDIOC_STREAMOFF, &type);
+        requestBuffers(V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, 0);
+        requestBuffers(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, 0);
+        streaming_ = false;
+    }
+
+    bool configure(const Frame& src, const Frame& dst) {
+        stop();
+        if (!setFormat(V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, src) || !setFormat(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, dst) ||
+            !setCrop(V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, src.rect) || !setCrop(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, dst.rect) ||
+            !requestBuffers(V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, 1) || !requestBuffers(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, 1)) {
+            stop();
+            return false;
+        }
+        uint32_t type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+        if (xioctl(fd_, VIDIOC_STREAMON, &type) < 0) {
+            MSCL_ERROR("STREAMON src: %s", strerror(errno));
+            return false;
+        }
+        streaming_ = true;
+        type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+        if (xioctl(fd_, VIDIOC_STREAMON, &type) < 0) {
+            MSCL_ERROR("STREAMON dst: %s", strerror(errno));
+            stop();
+            return false;
+        }
+        src_ = src;
+        dst_ = dst;
+        configured_ = true;
+        if (configures_++ < 4)
+            __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u (%u,%u %ux%u) -> %ux%u (%u,%u %ux%u)", src.stride,
+                                src.rows, src.rect.x, src.rect.y, src.rect.w, src.rect.h, dst.stride, dst.rows,
+                                dst.rect.x, dst.rect.y, dst.rect.w, dst.rect.h);
+        return true;
+    }
+
+    bool queue(uint32_t type, const Frame& f) {
+        v4l2_plane planes[2] = {};
+        v4l2_buffer buf = {};
+        buf.type = type;
+        buf.memory = V4L2_MEMORY_DMABUF;
+        buf.index = 0;
+        buf.m.planes = planes;
+        buf.length = planesOf(f.format);
+        const int side = type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+        for (uint32_t i = 0; i < buf.length; ++i) {
+            const uint32_t size = dmabufSize(f.fd[i]);
+            if (size < planeBytes_[side][i]) {
+                MSCL_ERROR("%s plane %u: DMA-BUF of %u bytes, %u needed", side ? "src" : "dst", i, size,
+                           planeBytes_[side][i]);
+                return false;
+            }
+            planes[i].m.fd = f.fd[i];
+            planes[i].length = size;
+            planes[i].bytesused = side ? planeBytes_[side][i] : 0;
+        }
+        if (xioctl(fd_, VIDIOC_QBUF, &buf) < 0) {
+            MSCL_ERROR("QBUF %s: %s", side ? "src" : "dst", strerror(errno));
+            return false;
+        }
+        return true;
+    }
+
+    bool dequeue(uint32_t type, const Frame& f) {
+        v4l2_plane planes[2] = {};
+        v4l2_buffer buf = {};
+        buf.type = type;
+        buf.memory = V4L2_MEMORY_DMABUF;
+        buf.m.planes = planes;
+        buf.length = planesOf(f.format);
+        if (xioctl(fd_, VIDIOC_DQBUF, &buf) < 0) {
+            if (errno == EAGAIN) return false;  // not done yet
+            MSCL_ERROR("DQBUF: %s", strerror(errno));
+            failedJob_ = true;
+            return true;
+        }
+        if (buf.flags & V4L2_BUF_FLAG_ERROR) {
+            MSCL_ERROR("job failed (%ux%u -> %ux%u)", src_.rect.w, src_.rect.h, dst_.rect.w, dst_.rect.h);
+            failedJob_ = true;
+        }
+        return true;
+    }
+
+    int fd_ = -1;
+    bool failedOpen_ = false;
+    bool configured_ = false;
+    bool streaming_ = false;
+    bool failedJob_ = false;
+    int configures_ = 0;
+    Frame src_, dst_;
+    uint32_t planeBytes_[2][2] = {};  // [capture, output][plane]
+};
+
+bool validFrame(const Frame& f, uint32_t minSize) {
+    if (f.stride < minSize || f.rows < minSize || f.stride > kMax || f.rows > kMax) return false;
+    if (f.rect.w < minSize || f.rect.h < minSize) return false;
+    if (f.rect.x + f.rect.w > f.stride || f.rect.y + f.rect.h > f.rows) return false;
+    if ((f.stride | f.rows | f.rect.x | f.rect.y | f.rect.w | f.rect.h) & 1) return false;  // 4:2:0
+    for (int i = 0; i < planesOf(f.format); ++i)
+        if (f.fd[i] < 0) return false;
+    return true;
+}
+
+}  // namespace
+
+bool ratioSupported(uint32_t in, uint32_t out) {
+    return in > 0 && out > 0 && static_cast<uint64_t>(out) <= 8ull * in && static_cast<uint64_t>(in) <= 16ull * out;
+}
+
+bool scale(const Frame& src, const Frame& dst, int timeoutMs) {
+    if (!validFrame(src, kMinIn) || !validFrame(dst, kMinOut)) return false;
+    if (!ratioSupported(src.rect.w, dst.rect.w) || !ratioSupported(src.rect.h, dst.rect.h)) return false;
+    // A few contexts shared by the callers (no thread_local: it brings emulated TLS exports into
+    // the adapter library): the first free one, else wait for the first.
+    static Context contexts[kContexts];
+    static std::mutex locks[kContexts];
+    for (size_t i = 0; i < kContexts; ++i) {
+        std::unique_lock lock(locks[i], std::try_to_lock);
+        if (lock.owns_lock()) return contexts[i].run(src, dst, timeoutMs);
+    }
+    std::lock_guard lock(locks[0]);
+    return contexts[0].run(src, dst, timeoutMs);
+}
+
+}  // namespace hyos::mscl

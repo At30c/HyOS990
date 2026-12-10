@@ -574,6 +574,9 @@ with `ORIGIN`, `NOTICE`, `BUILD-INPUTS` and `SHA256SUMS`.
   `camera_metadata_hidden.h`, so the adapter declares it itself.
   - The core's own ids are `0xF000000x`. Ids below `0x80000000` and duplicates are skipped.
     The tags we add in step 3 must avoid the core range.
+  - Since 08/12/2026, MediaTek ids the RAW plugins read by number keep fixed ids
+    (`tag ... <id>`, `reserve <id>`), and the numbered Xiaomi sections skip their sections.
+    `result`/`derive` statements add frame values. See `docs/micam-raw-plugins.md`.
   - `convertNameToId` resolves AOSP names (section tables) and the installed vendor names.
 - `src/adapter.cpp` holds the customization, the platform information holder and the entry
   points.
@@ -662,6 +665,33 @@ with `ORIGIN`, `NOTICE`, `BUILD-INPUTS` and `SHA256SUMS`.
     settings only on the first one.
   - It checks shutters, results, buffer statuses and the frame rate, and writes the last frame
     as I420.
+  - Options added on 08/12/2026 for the Samsung seamless zoom camera 20
+    (`docs/camera-hyperos.md`):
+    - `--preview 1`: an app-like preview stream;
+    - `--zoom R`: `samsung.android.scaler.zoomRatio`, `android.control.zoomRatio` and a centered
+      `android.scaler.cropRegion` (the whole array under 1x);
+    - `--crop R`: the crop ratio apart from `--zoom`;
+    - `--fps N`: `aeTargetFpsRange` [N, N].
+  - It prints the exposure, ISO and AE state of the first results and the zoom-related
+    characteristics.
+- `params <id> <key=value;...>` in `hyos_micam.conf` (08/12/2026) is a CameraParameters string.
+  After each successful `configure_streams`, the session hands it to the Samsung HAL
+  `set_parameters` extension (`camera3_device_ops.reserved[0]`, `setParameters_vendor`). That call
+  is what starts the HAL's UniPlugin loader thread, which camera 20 needs for its fusion plugins.
+  The test kit has `params 20 shootingmode=0`; the repo conf has no `params` line yet.
+  For such a camera the session also publishes the Samsung zoom ratio of each request
+  (`samsung.android.scaler.zoomRatio`) through the exported `float hyos_micam_fusion_zoom()`,
+  which our fusion plugin reads to crop past the ISP's 8x (`docs/camera-hyperos.md`, "Past 8x").
+- `request <full.name>` (09/12/2026) lists a declared tag in `availableRequestKeys` and
+  `availableResultKeys`; the HyperOS app turns a feature on only for listed keys.
+- `night <id|*> <enter> <capture ms> [<frames> [<ev>...]]` (09/12/2026) stands in for the Xiaomi
+  scene detector: from exposure ms × ISO / 100 ≥ `<enter>` (off below half) the frame results
+  carry `xiaomi.ai.misd.NonSemanticScene` night, `SuperNightCaptureExpTime` and
+  `xiaomi.supernight.checker` (burst of `<frames>`, 1..8, default 6, per-frame EVs). It drives the
+  photo mode's auto super night (`docs/micam-raw-plugins.md`).
+- `libmialgoengine_custom.so` `disablePortSelect` (09/12/2026) also cuts, in
+  `FrontSingleSnapshot`, the RAW branch of a normal photo or the YUV branch of a super night
+  burst, from `xiaomi.supernight.raw.enabled`; it logs each pipeline name once.
 - `service/main.cpp` replaces rodin's `camerahalserver` main without the MTK services.
   - It names itself `camerahalserver`, sets a 16-thread binder pool and calls
     `micam::AidlCameraProviderIntf::CreateProvider(instance)`.
@@ -1325,12 +1355,106 @@ Order of work:
    missing `hwjpeg` from (10 snapshot graphs). Run `20261206T151800Z` (bind mount): photo
    4464x3024 with the frame watermark (model, exposure, date, location). Vendor `c5eb79f2…` and
    odm `e22adb19…` flashed.
-2. Our own `com.xiaomi.plugin.hwproc` (CPU, NEON): BSS (sharpest frame), MFNR (align and merge
-   the six YUV frames), Yuv2YuvScale (the scaler) and Raw2Yuv as a pass-through on YUV; needs
-   the `ProcessRequestInfo` multi-frame input (map of port → vector of `ImageParams`).
+2. Our own `com.xiaomi.plugin.hwproc` (CPU): started on 08/12/2026 for the photo quality (the
+   owner found the single-frame photos noisy), built and tested on the host, **not yet run on the
+   device**. See "hwproc plugin (CPU MFNR)" below. Yuv2YuvScale and Raw2Yuv stay bypassed (the
+   memcpy scaler and the YUV source cover them).
 3. `hwjpeg` on the Exynos `libhwjpeg` (hardware JPEG, faster than `swjpegencode`).
 4. The `libmtkcam_*` plugins (skin beauty, LDC for the ultra wide), if those utility libraries
    load without the MediaTek HAL.
+
+### hwproc plugin (CPU MFNR)
+
+`modules/exynos990/micam_adapter/plugins/hwproc/` (08/12/2026): `com.xiaomi.plugin.hwproc.so`,
+built by `scripts/micam_adapter_build.sh` (CMake target `hwproc_plugin`, `-O3`, exports
+`miviconnect` only, links rodin's `libcom.xiaomi.pluginutils.so` for `ProviderManager::add` and
+the provider constants) and published as `odm/lib64/camera/plugins/capture/` in the adapter
+result; `scripts/micam_stack.sh` installs it before the graphs are rewritten.
+
+- **ABI** (`plugin.cpp`): the PluginWraper vtable in slot order (rodin's memcpy plugin as the
+  model: slots 2 to 21), the 88-byte `MiaNodeInterface` at +8 like rodin's 96-byte objects, the
+  provider (destructors, `PLUMA_INTERFACE_VERSION`, `PLUMA_PROVIDER_TYPE`, `create`, name),
+  `ProcessRequestInfo` input/output `std::map<uint32_t, std::vector<ImageParams>>` and the
+  224-byte `ImageParams` (format@0, width@4, height@8, stride@40, scanline@44, planes@96,
+  fds@100, addresses@112).
+- **Frames:** it merges whatever one call brings (port 3 first). If the engine sends the burst one
+  frame per call without an output, it keeps copies until the call with the output (up to 16).
+  On the device (08/12/2026) the engine hands all six frames in one call (`HyosHwproc` logs
+  every request with ports, formats, sizes and strides).
+- **Merge** (`mfnr.cpp`, NV21/NV12, 8-bit):
+  - BSS: Laplacian energy of the 1/4 luma, central 80 %; the sharpest frame is the reference.
+  - Global alignment: ±6 px at 1/16 scale, refined ±3 px at 1/4.
+  - Per 64×64 tile: ±2 px at 1/4, then ±3 px at full resolution.
+  - Noise per brightness bin: robust median of the 2×2 block differences, capped at twice the
+    global value, so a bin filled by a moving object keeps the ghost rejection.
+  - Weight per 2×2 block: 1 below 1.5σ+1, 0 above 4σ+2, linear between. Chroma follows the
+    luma weight with half the offset.
+  - Runs on 8 threads. Frames under 256 px, with odd sizes or with different sizes are refused,
+    and the first frame is copied instead.
+- **Output:** always written in the input's chroma order, whatever the output port format
+  (`0x11` or `0x21` on the device). Before the plugin, the same `0x23` frames reached the filter,
+  watermark and swjpegencode nodes unchanged, with the right colors. A swap for an NV21 output
+  port (first device version) swapped red and blue in the photos (owner's tests, 08/12/2026).
+- **Dump:** with `/data/vendor/camera/hyos_hwproc_dump` present, the input and output frames go to
+  `/data/vendor/camera/hwproc/<time>_in<i>_<w>x<h>.nv21`. `mfnr_test DUMP...` (the host test
+  binary, `out/micam-adapter/<device>/mfnr_test`) merges such dumps off the device to tune
+  parameters.
+- **Graphs** (`scripts/micam_graphs.pl`): of the hwproc nodes only the `Mfnr*` nodes that read
+  port 3 stay, with their port-3 input alone (rodin's port 0 is the RAW anchor from Raw2Yuv; a node
+  with two fed inputs waits for both). The other hwproc nodes (Raw2Yuv*, Raw2Raw*, Bss*,
+  Yuv2Yuv*, Rgb*) and the Mfnr nodes without port 3 (dual bokeh, the second SuperHD stage) are
+  bypassed as before. In those graphs the P010 port formats become `YUV420_NV21`. Ten snapshot
+  graphs change. FrontSingleSnapshot becomes `SourceBuffer:3 → virtualInstanceBssToGainmap →
+  MfnrInstance:3 → Swflip → Filter → MovieEffect → Watermark → swjpegencode → sink`. Rear photos
+  run SatSnapshot (the same chain without Swflip). A graph with a kept MFNR node follows its
+  paths from SourceBuffer port 3 as well as port 0, so the swjpegencode preference of the hwjpeg
+  bypass holds. Preview, video and dual bokeh graphs are byte-identical to the ones without the plugin.
+- **Host test** (`tests/mfnr_test.cpp`, run by the build): a synthetic 1024×768 burst of six
+  frames shifted by up to 12 px, with noise σ 8, one blurred frame and an object present in one
+  frame only. Results:
+  - BSS avoids the blurred frame and the offsets are found.
+  - Gain +5.7 to +5.8 dB PSNR (30.0 → 35.8 dB).
+  - The object stays whole when it is in the reference, and leaves no ghost (mean error 3.0) when
+    it is in another frame.
+  - About 40 ms on the PC.
+- **Device run** (08/12/2026, bind-mount kit over the installed 0.2.9; logs and dumps in
+  `out/logs/hwproc-20261208/`):
+  - Rear (SatSnapshot) and ultra-wide (0.6x): six `0x23` 4032×3024 frames (stride 4032, two
+    planes) in one call. The output port is `0x21` (one plane, scanline 3072) or `0x11`. The front
+    (FrontSingleSnapshot) gets six 3648×2736 frames and a `0x11` output.
+  - Colors: the first version swapped the chroma for the `0x11` output port, and the photos had
+    red and blue swapped (the owner saw it). In the dumps, the output chroma was the input's with
+    U and V exchanged (byte shift ±1 matches, 0.5 mean difference). Without the swap, the photos
+    have the right colors (white screen, green plants, natural skin).
+  - Merge time: 340 to 560 ms on the phone. The global offsets were 0 (phone on a stand). The
+    noise per bin reached the 2× cap in most bins of a dark room (6.7 to 7.4).
+  - Low-light result (dark room, screen light): the luma noise of the reference frame is mostly
+    gone and the key labels of a keyboard stay sharp. A hand that moved slightly shows no ghost.
+  - First run: the SatSnapshot photo was saved as raw YUV (19.9 MB, not a JPEG). Keeping only the
+    port-3 input of the MFNR node left no path from SourceBuffer port 0 past it. The hwjpeg bypass
+    then lost its swjpegencode preference, and the watermark output went straight to the BLOB
+    sink. `micam_graphs.pl` now also follows paths from port 3 when a graph keeps an MFNR node.
+    All ten changed graphs end in `swjpegencode`, and the other graphs are byte-identical.
+
+### Front photos and the conflicting device list (08/12/2026)
+
+- **Symptom:** a front photo saves no full-size image. The MIVI JPEG (3648×2736) reaches the app,
+  and the app hands it to mock camera 3 to post-process it (beauty). Opening mock camera 3 fails
+  with `CameraService::connect X ... rejected (existing client(s) with higher priority)` and
+  `MockCameraImageReceiver-3: onError ... error:2`. Only a preview-size picture (~150 KB) is saved
+  later, when the lens changes. This also happens without the hwproc plugin (installed 0.2.9).
+- **Cause:** `dumpsys media.camera` shows that the front camera declares conflicting devices
+  `{2, 20, 21, 22, 23, 3, 4, 40, 5, 50, 51, 52, 80}`. These are the Samsung HAL's own camera ids,
+  copied by the adapter from `camera_info.conflicting_devices`. On our provider, ids 3 and 4 are
+  the MIVI core's mock cameras.
+- **Fix:** `src/provider.cpp` (`addCamera`) keeps only the conflicting ids of cameras the adapter
+  hands over (`hyos_micam.conf`) and logs how many it dropped (8, 12 and 11 for cameras 0, 1
+  and 2).
+- **Checked on the device** (bind mount of the new `libmicamera_adapter.so`): mock camera 3 opens,
+  and the front photo is saved at 3648×2736 (2.3 MB) through the MFNR.
+- **0.6x:** the same session switches to the ultra-wide (camera 2, role 21) from the zoom bar. It
+  shows the preview and saves a 4032×3024 photo through the MFNR. The "0.6x dead" report of
+  06/12 does not reproduce here.
 
 Photo capture (05/12/2026, 05:25–05:38; logs in `out/micam-adapter/y2slte/test-logs/20261205T082532Z`
 and `20261205T083834Z-interrompido`):

@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 
@@ -98,6 +99,7 @@ struct Pruner {
                                    unsigned, DisabledPorts& disabled, int&, void*) {
         auto meta = static_cast<const std::shared_ptr<MiMetadata>*>(settings);
         if (!meta || !*meta) return;
+        nightBranch(pipeline, **meta, disabled);
         MiEntry entry = (*meta)->find("xiaomi.video.output.count");
         if (!entry.count || !entry.data) return;
         int count = *static_cast<const int32_t*>(entry.data);
@@ -121,7 +123,40 @@ struct Pruner {
     virtual void slot8(long, long, long, long) {}
 
 private:
+    // The photo graphs that carry the super night RAW branch next to their YUV branch
+    // (scripts/micam_stack.sh night_grafts: SourceBuffer:0 RAW16 -> RawSuperlightInstance -> ...
+    // -> Raw2YuvInstance -> swjpegInstance1, beside SourceBuffer:3 -> virtualInstanceBssToGainmap
+    // -> MfnrInstance -> ... -> swjpegInstance1). The engine keeps every link whatever ports got an
+    // image, so the encoder waited for the branch that had none (09/12/2026). The super night
+    // photographer sets xiaomi.supernight.raw.enabled on its burst: then the YUV branch is cut
+    // (into its first node, out of the MFNR node), otherwise the RAW branch (into the ArcSoft node,
+    // out of Raw2Yuv). Other graphs have none of these instances in this combination.
+    void nightBranch(const std::string& pipeline, const MiMetadata& meta, DisabledPorts& disabled) {
+        {
+            std::lock_guard<std::mutex> lock(seenLock_);
+            if (seen_.insert(pipeline).second) ALOGI("pruner: pipeline %s", pipeline.c_str());
+        }
+        if (pipeline != "FrontSingleSnapshot") return;
+        MiEntry entry = meta.find("xiaomi.supernight.raw.enabled");
+        const bool night = entry.count > 0 && entry.data != nullptr &&
+                           *static_cast<const uint8_t*>(entry.data) != 0;
+        if (night != lastNight_) {
+            ALOGI("%s: super night RAW branch %s", pipeline.c_str(), night ? "on" : "off");
+            lastNight_ = night;
+        }
+        if (night) {
+            disabled[pipeline + "_virtualInstanceBssToGainmap"].insert({3, 0});
+            disabled[pipeline + "_MfnrInstance"].insert({0, 1});
+        } else {
+            disabled[pipeline + "_RawSuperlightInstance"].insert({0, 0});
+            disabled[pipeline + "_Raw2YuvInstance"].insert({0, 1});
+        }
+    }
+
     int lastCount_ = -1;  // for the log only
+    bool lastNight_ = false;
+    std::mutex seenLock_;         // the realtime and offline sessions prune from their own threads
+    std::set<std::string> seen_;  // pipeline names already logged (a handful per session)
 };
 
 struct Session {

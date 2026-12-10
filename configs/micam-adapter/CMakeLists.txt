@@ -25,6 +25,7 @@ add_library(micamera_adapter SHARED
     "${MICAM_SOURCE_DIR}/src/adapter.cpp"
     "${MICAM_SOURCE_DIR}/src/config.cpp"
     "${MICAM_SOURCE_DIR}/src/gralloc.cpp"
+    "${MICAM_SOURCE_DIR}/src/hwscaler.cpp"
     "${MICAM_SOURCE_DIR}/src/metadata.cpp"
     "${MICAM_SOURCE_DIR}/src/provider.cpp"
     "${MICAM_SOURCE_DIR}/src/record_format.cpp"
@@ -33,7 +34,8 @@ add_library(micamera_adapter SHARED
 set_target_properties(micamera_adapter PROPERTIES OUTPUT_NAME micamera_adapter)
 target_link_options(micamera_adapter PRIVATE -Wl,-soname,libmicamera_adapter.so)
 # libcom.xiaomi.metadatautils (rodin): MiMetadata. libhardware, libcutils (port vendor): gralloc import.
-foreach(lib libcom.xiaomi.metadatautils libhardware libcutils libcamera_metadata liblog libc++)
+# libnativewindow: the anchor preview buffers of the seamless zoom camera (src/session.cpp).
+foreach(lib libcom.xiaomi.metadatautils libhardware libcutils libcamera_metadata libnativewindow liblog libc++)
     target_link_libraries(micamera_adapter PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
 endforeach()
 target_link_libraries(micamera_adapter PRIVATE dl)
@@ -41,6 +43,7 @@ target_link_libraries(micamera_adapter PRIVATE dl)
 add_executable(service "${MICAM_SOURCE_DIR}/service/main.cpp"
     "${MICAM_SOURCE_DIR}/service/processgroup_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/scaler.cpp"
+    "${MICAM_SOURCE_DIR}/src/hwscaler.cpp"
     "${MICAM_SOURCE_DIR}/service/camera_manager_test.cpp")
 # Test only: catches the exception of the interposed getCameraDevice (camera_manager_test.cpp).
 set_source_files_properties("${MICAM_SOURCE_DIR}/service/camera_manager_test.cpp" PROPERTIES
@@ -72,6 +75,21 @@ foreach(lib libcom.xiaomi.metadatautils libcamera_metadata libnativewindow libc+
     target_link_libraries(probe PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
 endforeach()
 
+# Device test of the MSCL hardware scaler client (tests/mscl_test.cpp, src/hwscaler.cpp): test kit only.
+add_executable(mscl_test "${MICAM_SOURCE_DIR}/tests/mscl_test.cpp" "${MICAM_SOURCE_DIR}/src/hwscaler.cpp")
+set_target_properties(mscl_test PROPERTIES OUTPUT_NAME hyos_mscl_test)
+foreach(lib libnativewindow liblog libc++)
+    target_link_libraries(mscl_test PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
+endforeach()
+
+# Device test of the RAW to YUV development on the GPU and the CPU (tests/raw2yuv_tool.cpp,
+# plugins/hwproc/raw2yuv*): test kit only. OpenCL is loaded at run time (dl), not linked.
+add_executable(raw2yuv_tool "${MICAM_SOURCE_DIR}/tests/raw2yuv_tool.cpp"
+    "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cpu.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cl.cpp")
+set_target_properties(raw2yuv_tool PROPERTIES OUTPUT_NAME hyos_raw2yuv)
+target_compile_options(raw2yuv_tool PRIVATE -O3)
+target_link_libraries(raw2yuv_tool PRIVATE "${MICAM_LINK_DIR}/libc++.so" dl)
+
 # libmialgoengine_custom.so: the engine customization library (custom/engine_custom.cpp). Only
 # GetInstance is exported. libcom.xiaomi.metadatautils: MiMetadata::find (the request settings
 # handed to the pruner); libc++: the engine's std::map/std::set of disabled ports.
@@ -89,4 +107,41 @@ add_executable(misys "${MICAM_SOURCE_DIR}/service/misys_service.cpp" "${MICAM_SO
 set_target_properties(misys PROPERTIES OUTPUT_NAME hyos_misys_service)
 foreach(lib libbinder_ndk liblog libc++)
     target_link_libraries(misys PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
+endforeach()
+
+# com.xiaomi.plugin.hwproc.so: our CPU replacement of rodin's MediaTek hwproc engine plugin, the
+# multi-frame noise reduction of the photo graphs, the RAW16 burst merge of the super night node
+# and the RAW16 development of the Raw2Yuv nodes (plugins/hwproc). Only miviconnect is exported;
+# libcom.xiaomi.pluginutils (rodin): ProviderManager::add and the provider constants;
+# libcom.xiaomi.metadatautils: MiMetadata::find (the frame metadata); dl: the vendor
+# libOpenCL.so, opened at run time.
+add_library(hwproc_plugin SHARED "${MICAM_SOURCE_DIR}/plugins/hwproc/plugin.cpp"
+    "${MICAM_SOURCE_DIR}/plugins/hwproc/mfnr.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cpu.cpp"
+    "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cl.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/rawmerge.cpp")
+set_target_properties(hwproc_plugin PROPERTIES PREFIX "" OUTPUT_NAME com.xiaomi.plugin.hwproc)
+target_compile_options(hwproc_plugin PRIVATE -O3)
+target_link_options(hwproc_plugin PRIVATE -Wl,-soname,com.xiaomi.plugin.hwproc.so
+    "-Wl,--version-script=${MICAM_SOURCE_DIR}/plugins/hwproc/exports.map")
+foreach(lib libcom.xiaomi.pluginutils libcom.xiaomi.metadatautils liblog libc++)
+    target_link_libraries(hwproc_plugin PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
+endforeach()
+target_link_libraries(hwproc_plugin PRIVATE dl)
+
+# libneuron_runtime.8.so: a pass-through stand-in for the MediaTek Neuron runtime that rodin's
+# ArcSoft super night opens for its NPU stages (plugins/neuron). Test kit only; only the
+# NeuronRuntime_* entry points are exported.
+add_library(neuron_passthrough SHARED "${MICAM_SOURCE_DIR}/plugins/neuron/neuron_passthrough.cpp")
+set_target_properties(neuron_passthrough PROPERTIES OUTPUT_NAME neuron_runtime.8)
+target_link_options(neuron_passthrough PRIVATE -Wl,-soname,libneuron_runtime.8.so
+    "-Wl,--version-script=${MICAM_SOURCE_DIR}/plugins/neuron/exports.map")
+foreach(lib liblog libc++)
+    target_link_libraries(neuron_passthrough PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
+endforeach()
+
+# Empty libmtkcam_metadata.so and libgralloc_extra.so (stubs/empty.cpp): DT_NEEDED of rodin's RAW
+# plugins, which import nothing from them.
+foreach(stub mtkcam_metadata gralloc_extra)
+    add_library(stub_${stub} SHARED "${MICAM_SOURCE_DIR}/stubs/empty.cpp")
+    set_target_properties(stub_${stub} PROPERTIES OUTPUT_NAME ${stub})
+    target_link_options(stub_${stub} PRIVATE -nostdlib++ -Wl,-soname,lib${stub}.so)
 endforeach()

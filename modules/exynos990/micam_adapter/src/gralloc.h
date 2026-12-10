@@ -28,4 +28,12 @@ bool isEmptyBuffer(const native_handle_t* raw);
 // have that layout.
 bool swapChroma(buffer_handle_t handle, uint32_t width, uint32_t height);
 
+// Copies a semi-planar 4:2:0 frame (the same fd 0 layout as swapChroma) between two buffers of
+// the same size. Returns false when either buffer is smaller than the frame or cannot be mapped.
+bool copyFrame(buffer_handle_t from, buffer_handle_t to, uint32_t width, uint32_t height);
+
+// Rewrites a packed RAW16 frame (fd 0, stride == width) in place as min(v × mul + add, max).
+// Returns false when the buffer is smaller than the frame or cannot be mapped.
+bool scaleRaw16(buffer_handle_t handle, uint32_t width, uint32_t height, int mul, int add, int max);
+
 }  // namespace hyos::micam

@@ -263,6 +263,117 @@ on 03/12. Building against the AOSP `camera3.h` (32-bit `usage`) instead of the 
 change it. Next: compare with the adapter's working configuration (legacy data space, usage
 flags, the format) to find the field the HAL reads.
 
+Through the MIVI adapter instead (08/12/2026): `camera 20 60` was added to the kit's
+`hyos_micam.conf`, and the adapter's session probe was run on it (`hyos_micam_probe --camera 20`,
+in a private namespace over the kit). Logs are in `out/logs/sat-20261208/` and
+`out/micam-adapter/y2slte/test-logs/20261208T183505Z`.
+
+- The "Invalid stream rotation" error is gone: the adapter's `camera3_stream_t` setup is
+  accepted. The adapter hands camera 20 over (role 60, cost 100, master 0, slave 2).
+- A CPU YUV stream becomes `PREVIEW_CB`, and `configure_streams` then fails in
+  `setDualSolutionRefSize` (`outputPortId -1`). The probe's new `--preview 1` option uses an
+  app-like preview stream (IMPLEMENTATION_DEFINED, GPU and composer usage). With it,
+  configuration passes (1920x1080, usage 0x20933).
+- The first request then fails (-19, the HAL state goes to ERROR):
+  `processCaptureRequest_vendor_initDualSolutionZoom` → `ExynosCameraFusionWrapper::m_initDualSolution`:
+  `[Fusion] m_previewHandle is NULL`.
+- **Cause:** the seamless zoom needs Samsung's triple fusion plugins. The HAL loads them through
+  `libuniplugin.so` as `libtriplepreview_interface.so` (`TriplePreviewPlugin`) and
+  `libtriplecapture_interface.so` (`TripleCapturePlugin`), and at start-up it logs
+  `[FUSION] PREVIEW/CAPTURE load failed`. The LineageOS 24.0 y2s vendor does not ship them; it
+  has only `libexynoscamera_fakefusion[_plugin].so`. That is an `ExynosCameraPlugIn`
+  (`CREATE_PLUGIN`), not a UniPlugin (`uni_plugin_load/init/set/get/process`), so it cannot
+  stand in for them.
+- **Ways forward** (the owner chose 2 on 08/12/2026, next section):
+  1. Take the triple plugins (and their libraries) from the Samsung SM-G986B stock vendor. That
+     needs a Samsung blob recipe in `blobs/`, since the Samsung firmware is no longer in `out/`.
+  2. Write our own pass-through `libtriplepreview/capture_interface.so` on the UniPlugin API. It
+     would show the master lens frame with no smooth transition; the plugin's keys have to be
+     reverse-engineered.
+  3. Digital zoom on the main camera only, with a higher maximum: low quality past 8x.
+
+### Our own fusion pass-through (08/12/2026)
+
+The owner chose option 2. `modules/exynos990/camera/fusion/fusion_plugin.cpp` builds both
+`libtriplepreview_interface.so` and `libtriplecapture_interface.so` (one source, `FUSION_NAME`
+per library; no Samsung binary). For now it is built by hand with the NDK into
+`out/camera-fusion/y2slte/` and pushed into the test kit's `/vendor/lib64`; it is not in a build
+script, the port or an image. Tested on the device through the adapter's session probe
+(`hyos_micam_probe --camera 20 --preview 1`, kit only); logs in `out/logs/sat-20261208/`.
+
+How the HAL drives it (reverse engineered from `libuniplugin.so` and `libexynoscamera3.so`):
+
+- **Loading.** `libuniplugin` has a table of 41 plugins (name, library, `create_plugin_handle`).
+  It `dlopen`s the library, calls `create_plugin_handle()` without arguments and uses the object
+  only through its vtable: dtor, deleting dtor, `init()`, `deinit()`, `process()`,
+  `set(int, void*)`, `get(int, void*)`; 0 is success.
+- **Starting the loader.** The HAL loads the fusion plugins in `m_uniPluginThreadFunc`, and that
+  thread is started only by `setParameters_vendor`. This is the Samsung `set_parameters`
+  extension, `camera3_device_ops.reserved[0]`, which the Samsung app calls. The adapter now calls
+  it after every stream configuration with the text of a new `params <id> <key=value;...>` line in
+  `hyos_micam.conf`. The kit uses `params 20 shootingmode=0`. Without it, the first request fails
+  with `m_previewHandle is NULL`.
+- **Frames.** `set 0` hands a source frame and the output buffer in one 168-byte structure. It
+  carries the UNI camera type at +0 (32 wide, 33 tele, 36 ultra wide), the Y/UV pointers, the
+  fds, the formats and the sizes. Single mode makes one call per frame. Dual mode makes two, the
+  master and then the slave, both with index 0. `process()` must then write the output.
+- **Crop.** `set 25` carries the request crop region in wide active array coordinates
+  ({x1, y1, x2, y2}). The HAL reads `get 81` (`m_getActiveZoomInfo`) back as four rects at +152,
+  +168, +184 and +200, and makes them the per-lens crop and 3A statistics regions; it also hands
+  them back in `set 81`. A zeroed `get 81` gave empty regions and a dark AE. The plugin answers
+  the request crop.
+- **Displayed camera.** `get 87` (`UniPluginDualCameraParam`, 60 bytes) is read by
+  `setFusionParam`. A zero `dispType` aborts the HAL with "invalid uniCamType(0)". Echoing the
+  camera of `set 87` (+44) made the HAL switch lenses in a loop. That value is
+  `getDualSelectedCam()`, or a fixed 33 on some dual frames, not the camera to show. The plugin
+  reports the camera it actually shows.
+- **Lens choice** is the HAL's own (`m_opmodeByZoomRatio`). It uses the Samsung
+  `samsung.android.scaler.zoomRatio`, range 0.5 to 30, 1.0 = wide:
+
+  | Samsung zoom | Mode | Lenses |
+  | --- | --- | --- |
+  | under 1 | dual | ultra wide master, wide slave |
+  | 1 to 1.5 | dual for 300 frames after a zoom change, then single | wide (+ ultra wide) |
+  | 1.5 to 2 | dual | wide master, tele slave |
+  | 2 to 10 | dual | tele master, wide slave |
+  | 10 and up | single | tele |
+
+  The ISP crop follows `android.scaler.cropRegion`, capped at `availableMaxDigitalZoom` 8. The
+  Samsung ratio does not reach the plugin, so zoom past 8x needs a crop in the plugin fed by the
+  requested ratio (done, "Past 8x" below).
+- **Frame rate.** In dual mode `PIPE_SYNC` (pipe 41, syncType 3) pairs the two sensors. When AE
+  lets one sensor drop to 25 fps, about 1 frame in 6 goes out as "Skipped frame. Force callback
+  result" (a buffer error). With `android.control.aeTargetFpsRange` [30, 30] there were none. The
+  adapter will have to fix the range for camera 20.
+- **Darkness** in the first runs was the room, not the pipeline: the tele alone (camera 52, no
+  fusion) gave the same mean luma, and both were normal with the light on.
+
+Result: the pass-through shows the master lens (no smooth transition) and passes at 30 fps with
+no buffer errors at Samsung zoom 0.6 (ultra wide), 1, 1.6, 2.5, 5, 10 and 20 (crop region at
+the same ratio, capped at 8). The 10x and 20x frames are the cropped tele and look the same,
+since the crop stops at 8x. The probe gained `--zoom` (Samsung ratio, `android.control.zoomRatio`
+and a centered crop region), `--crop` (crop ratio apart from `--zoom`) and `--fps` (fixed AE
+range), and it prints the exposure and the zoom characteristics.
+
+**Past 8x (08/12/2026).** The adapter publishes the Samsung ratio of the last request
+(`samsung.android.scaler.zoomRatio`, 0x80040015) as `float hyos_micam_fusion_zoom()`, exported
+by `libmicamera_adapter.so` and only set when the camera has `params` (camera 20). The plugin,
+in the same process, looks it up once (`dlsym(RTLD_DEFAULT)`, else `dlopen` with `RTLD_NOLOAD`)
+and, when the requested ratio is above the ISP ratio (wide width / set 25 crop width), crops the
+centered rest of the master frame and scales it back with libyuv `ScalePlane` + `UVScale`
+(bilinear, from the vendor `libyuv.so`; a plain C bilinear fallback). Tested on the device with
+the probe: zoom 15 → plugin 1.88x and zoom 30 → plugin 3.75x over the ISP 8x, 330 frames each at
+30 fps without errors, 11-16 ms per 1080p frame (the plain C version took 15-25 ms; the cost is
+mostly reading the uncached DMA-BUF). `get 87` still reports the ISP ratio.
+
+Pending:
+
+- the capture plugin path (photos: `set 104/105`, `get 85/92/12`);
+- camera 20 for MIVI: role 60, translate `android.control.zoomRatio` into the Samsung ratio and
+  the crop region, fix the AE fps range, `activePhysicalId`, `params 20` in the repo
+  `hyos_micam.conf`;
+- the build script and the port module install of the two plugins.
+
 ## MediaTek reference: the MIVI framework is SoC-neutral (04/12/2026)
 
 To see how the HyperOS camera post-processing is built outside Qualcomm, the MediaTek HyperOS 4
@@ -293,18 +404,39 @@ vendor/odm plus AOSP/LLNDK ones).
 
 ### Plugins
 
-- **Portable as binaries** (CPU, GLES/Vulkan or OpenCL): the ArcSoft RAW plugins `arcrawhdr`,
-  `rawsuperlight_turbofusion(_front)` (super night), `arcsoftsr`, `sranchor`, `rawhdranchor`, plus
-  `misat` (`libmiSAT`, OpenCL), `ldc`, `filter`, `watermark(V2)`, `skinbeautifier`,
-  `beautydeformation`, `swjpegencode`, `swflip`, `gainmap*`, `jpegrAggr`, `depurple`. They list
-  `libmtkcam_metadata.so` in NEEDED but import no symbol from it; they read `xiaomi.*` tags
-  (`xiaomi.ae.*`, `xiaomi.hdr.*`, `xiaomi.sensorinfo.*`, `xiaomi.multiframe.inputNum`...), which the
-  adapter fills. The ArcSoft libraries (`libarcsoft_hdr_raw`, `libarcsoft_turbo_fusion_raw_super_night`,
-  `libarcsoft_raw_sr`) need only `libmpbase`, `libarc.ion` (dmabufheap) and `libOpenCL`, and carry
-  OpenCL tuning for **Mali-G77**, the Exynos 990 GPU; the LineageOS y2s vendor has `libOpenCL.so`.
-- **Not portable** (MediaTek APU through `libneuron_runtime`, or the whole mtkcam stack): `capdepth`,
-  `miaiie`, `portraitrepair`, `asdasync`, `asdmeta`, `midualbokehstream`, `GestureEffects`, and the
-  `hwproc`/`hwjpeg`/`hwstream`/`hwhalproc` plugins (MTK ISP reprocessing and JPEG).
+- **Portable as binaries** (CPU, GLES/Vulkan or OpenCL): `misat` (`libmiSAT`, OpenCL), `ldc`,
+  `filter`, `watermark(V2)`, `skinbeautifier`, `beautydeformation`, `swjpegencode`, `swflip`,
+  `gainmap*`, `jpegrAggr`, `depurple`. They list `libmtkcam_metadata.so` in NEEDED but import no
+  symbol from it; they read `xiaomi.*` tags (`xiaomi.ae.*`, `xiaomi.hdr.*`, `xiaomi.sensorinfo.*`,
+  `xiaomi.multiframe.inputNum`...), which the adapter fills. Filter, watermark and swjpeg run here.
+- **Correction (09/12/2026): the ArcSoft RAW plugins are not portable.** The 04/12 analysis put
+  `arcrawhdr`, `rawsuperlight_turbofusion(_front)`, `arcsoftsr`, `sranchor` and `rawhdranchor` in
+  the list above because their libraries only link `libmpbase`, `libarc.ion` and `libOpenCL` and
+  name the Mali-G77. That was wrong. Their GPU code is precompiled Mali binaries for a newer
+  driver (MBS2 v44), `libarc.ion` allocates on the MediaTek `mtk_mm` heap, and their neural
+  networks are MediaTek NPU (MDLA 5.3) programs embedded in the library itself, loaded with
+  `mcSuperNetMTK_NPUCreateFromArray` (no `libneuron_runtime` in NEEDED, which is why the scan
+  missed them). Embedded DLA blocks: `libarcsoft_turbo_fusion_raw_super_night` 23,
+  `libarcsoft_raw_sr` 23, `libarcsoft_hdr_raw` 17, `libarcsoft_portrait_hdr_raw` 16,
+  `libarcsoft_turbo_fusion_raw_portrait_super_night` 4, `libarcsoft_scbokeh_video` 4. No
+  `.tflite` source is shipped, so they cannot be rebuilt for the Exynos NPU. The super night was
+  run on the device and fails on these models (`docs/micam-raw-plugins.md`).
+- **Not portable** (MediaTek APU through `libneuron_runtime` or embedded MDLA models, or the whole
+  mtkcam stack): the ArcSoft RAW plugins above, `capdepth`, `miaiie`, `portraitrepair`,
+  `asdasync`, `asdmeta`, `midualbokehstream`, `GestureEffects`, the bokeh libraries
+  (`libmibokeh_mt6873`, `libanc_single_*bokeh`), `libmialgo_ie_capture`/`sd`/`ai_vision`/`ds_nn`,
+  and the `hwproc`/`hwjpeg`/`hwstream`/`hwhalproc` plugins (MTK ISP reprocessing and JPEG).
+- **Where rodin keeps its models:** embedded in the ArcSoft libraries (above); loose MDLA files
+  in `vendor/etc/camera/*.dla` (autofocus detection and tracking), `vendor/data/model/*.dla`
+  (MEMC, text, object detection, `x2/x3_SR_dynamic`), `vendor/etc/nn/{cam_aimemc,video_aimemc,
+  video_aisr,ot}` (frame interpolation, video SR); other formats in `odm/etc/camera`
+  (`sg_*_model`, `aivsModel_*`, `*.minn` stereo depth, `facesr_*_apu*.model`, `ldc/ldc_cap_model`,
+  `ai_scene.bin`), most of them APU builds as well.
+- **Replacement path (09/12/2026):** open models per plugin (portrait/bokeh: MediaPipe selfie
+  segmenter + Depth Anything V2 Small; scene: Places365/MobileNet; gesture: MediaPipe; HDR,
+  night, multi-frame SR and enhancement: classic GPU algorithms; RAW denoise: PMRID; SR:
+  Real-ESRGAN compact), the quantized CNNs on the Exynos NPU through the vendor's EDEN runtime,
+  the rest on the Mali GPU. NPU access and probe: `docs/npu-eden.md`.
 
 ### Lens and zoom configuration
 

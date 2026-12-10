@@ -3562,7 +3562,7 @@ Last update: 17/11/2026.
 2. Read this file and `CLAUDE.md` before changing the project, and `devices/<device>/AGENTS.md` before working on a device. See `README.md` for the script interface. Base changes are reserved to the repository owner; device work is recorded in the device's own `AGENTS.md` (section "Scope of this file and who changes the base" at the top).
 3. **Every change must be documented in the same delivery.** Update the current state, the decisions, the pending items and the history of this file according to the impact. Update the README when usage or behavior changes; keep the `CLAUDE.md` summary consistent. This also applies to documentation-only changes. One entry may group the changes of a single delivery, without requiring recursive entries for the documentation itself.
 4. Record what changed, the reason, the files involved, the checks performed and the limitations. Do not present something planned as implemented or a simulated check as a real download test.
-5. Keep scripts in Bash inside `scripts/`. The only exception is `build.sh`, at the root, the entry point that only orchestrates the stages and delegates the work to the scripts in `scripts/`. Do not introduce Python, pip or venv: the user asked for their removal to avoid environment problems.
+5. Keep scripts in Bash inside `scripts/`. The only exception is `build.sh`, at the root, the entry point that only orchestrates the stages and delegates the work to the scripts in `scripts/`. Do not introduce Python, pip or venv: the user asked for their removal to avoid environment problems. Exception (owner, 09/12/2026): converting and quantizing open models for the Exynos NPU (`modules/exynos990/npu/convert/`, its own environment in `out/tools/npu-convert`) may use Python; it stays outside the builder, and `build.sh`, `scripts/` and the tests remain Python-free.
 6. Centralize the declaration of the dependencies, their groups, versions, URLs and SHA-256 in `scripts/dependencies.sh`. The other scripts must use that source, without duplicating the catalog. **Every tool used by the project, including by the tests, must be declared there with its origin, so the `deps` stage of `build.sh` can install it.** Origin priority set by the user: 1) apt package (with sudo); 2) local download with a pinned version and SHA-256, when there is no compatible apt package; 3) a build pinned by commit, when there is neither. Exception set by the user: a component with its own script (today, `scripts/android_tools.sh`) declares its own dependencies in that script (pinned origin and apt build packages), and the catalog queries them (`--build-deps`) instead of duplicating them.
 7. Everything downloaded, built or changed stays under `out/` (root `HYOS_OUT_DIR`, defined in `scripts/dependencies.sh`): tools in `out/tools/`, per group, firmwares in `out/downloads/` and, in the future stages, extractions, adaptations and artifacts also in subdirectories of `out/`. Only scripts, configurations, tests and documentation live outside `out/`. Respect `HYOS_OUT_DIR`, `HYOS_TOOLS_DIR` and `--output` when given.
 8. Develop in stages as requested by the user. Do not automatically choose the donor ROM, the CSC or an Android version. The existing examples do not represent project decisions.
@@ -6097,7 +6097,8 @@ User request: continue the OTA project (ShitStockMod model).
   is `libmicamera_adapter`, reached through the single symbol `getAdapterProviderInstance()`
   (same contract on nezha, whose adapter wraps `camera.qcom.so`). ArcSoft RAW/night/SR plugins and
   `misat` are CPU/OpenCL with Mali-G77 tuning; APU (`libneuron_runtime`) and MTK ISP plugins are
-  not portable. SAT lens geometry is plain JSON; `CameraPlatformInfo.bin` is XOR-obfuscated JSON.
+  not portable. (Corrected 09/12/2026: only `misat` holds; the ArcSoft RAW libraries embed
+  MediaTek NPU (MDLA) models and do not port. See the 09/12 entry.) SAT lens geometry is plain JSON; `CameraPlatformInfo.bin` is XOR-obfuscated JSON.
 - Changed: `docs/camera-hyperos.md` (new section), `CLAUDE.md`. No code, build or device test.
 - Pending: decide whether to write an Exynos `libmicamera_adapter` (large reverse-engineering
   job); the tele via the Samsung seamless zoom camera 20 stays the next camera step. Delete the
@@ -7099,3 +7100,471 @@ User request: continue the OTA project (ShitStockMod model).
 - **Pending:** `hyos990-setup` does not update an existing clone, so after the push run
   `git -C ~/Git/HyOS990 pull` before `hyos990-setup` again; the `wsl-1` image itself needs no
   change. `apt-get update` stalls on security.ubuntu.com are network only.
+
+## 08/12/2026 — Our own CPU `hwproc` plugin (MFNR) for the MIVI photos
+
+- **Reason:** the owner finds the photo quality somewhat poor. The photos are one Samsung frame
+  with no post-processing, because rodin's `hwproc` (BSS, MFNR, RAW conversions) runs on the
+  MediaTek ISP and is bypassed. The owner chose to replace it with our own plugin (plan step 2 of
+  `docs/micam-adapter.md`).
+- **Done:**
+  - `modules/exynos990/micam_adapter/plugins/hwproc/`:
+    - `plugin.cpp`: `com.xiaomi.plugin.hwproc`, rodin's PluginWraper/provider ABI from the binary
+      analysis, `miviconnect` entry point. It logs every request (`HyosHwproc`) and dumps frames
+      when `/data/vendor/camera/hyos_hwproc_dump` exists.
+    - `mfnr.cpp`/`mfnr.h`: BSS by Laplacian energy, coarse-to-fine global and 64×64 tile
+      alignment, robust noise per brightness bin, per 2×2 block ghost-rejecting weights, 8
+      threads.
+    - `exports.map`.
+  - `tests/mfnr_test.cpp`: a synthetic burst (offsets, noise, a blurred frame, an object in one
+    frame only). It also merges device dumps.
+  - `configs/micam-adapter/CMakeLists.txt`: target `hwproc_plugin`.
+  - `scripts/micam_adapter_build.sh`:
+    - the MFNR host test step;
+    - `libcom.xiaomi.pluginutils.so` (rodin) as a link input;
+    - the audit (ARM64, exports `miviconnect` only, every symbol resolved; `libmialgoengine_custom.so`
+      now goes through the ELF checks too);
+    - publication in `odm/lib64/camera/plugins/capture/`, with `odm/` in `SHA256SUMS`;
+    - a CMake cache made from another checkout path (`/home/ats0c` on Ubuntu) is dropped
+      instead of failing.
+  - `scripts/micam_stack.sh`: installs the plugin (and its NEEDED closure) before the graph
+    rewrite.
+  - `scripts/micam_graphs.pl`:
+    - keeps only the hwproc `Mfnr*` nodes that read port 3, with their port-3 input alone;
+    - bypasses the other hwproc nodes as before;
+    - in those graphs, P010 port formats become `YUV420_NV21`.
+  - `docs/micam-adapter.md`: new section "hwproc plugin (CPU MFNR)"; plan step 2 updated.
+- **Checks:**
+  - Host test: +5.7/+5.8 dB PSNR, offsets found, BSS avoids the blurred frame, no ghost (mean
+    error 3.0), and the reference's own object stays whole.
+  - The full adapter build passed (`result.Geun29`, plugin 69 KB, NEEDED closure in the stack).
+  - `scripts/micam_stack.sh` into `out/analysis/micam-stack-hwproc`: the plugin is installed and
+    FrontSingleSnapshot reads `SourceBuffer:3 → virtual → MfnrInstance:3 → Swflip → …`.
+  - The graph rewrite compared with HEAD's script without the plugin: exactly the ten snapshot
+    graphs with a kept MFNR change; preview, video and dual bokeh are byte-identical.
+- **Device run, same day** (bind-mount kit over the installed 0.2.9, phone attached in WSL
+  through usbipd-win; logs and dumps in `out/logs/hwproc-20261208/`):
+  - The engine hands all six frames in one call. Rear and ultra-wide: `0x23` 4032×3024 in,
+    `0x21` or `0x11` out. Front: 3648×2736, `0x11` out.
+  - Swapped colors (owner's report): the plugin swapped the chroma for the `0x11` (NV21) output
+    port, and the photos had red and blue swapped. The dumps showed the output chroma as the
+    input's with U and V exchanged. Before the plugin, the `0x23` frames reached the filter,
+    watermark and JPEG nodes unchanged with the right colors. The output is now always written
+    in the input's order; checked on a photo (white screen, green plants, natural skin).
+  - Merge in 340–560 ms. In a dark room the reference frame's luma noise is mostly gone, the
+    detail is kept, and no ghost appears on a hand that moved.
+  - First run: the rear photo (SatSnapshot) was saved as raw YUV (19.9 MB, not a JPEG). With
+    only the port-3 input kept, no path from SourceBuffer port 0 went past the MFNR node, so the
+    hwjpeg bypass lost its swjpegencode preference. Fix in `scripts/micam_graphs.pl`: graphs with
+    a kept MFNR node also follow paths from port 3. Checked: the ten changed graphs end in
+    `swjpegencode`, the rest are byte-identical, and rear photos save as JPEG again (~8 MB).
+- **Front photos lost (existing bug, also without the plugin):** the app post-processes the
+  front JPEG through MIVI mock camera 3. cameraserver refused to open it ("existing client(s)
+  with higher priority") because the adapter copied the Samsung HAL's conflicting device ids
+  (`2, 20-23, 3, 4, ...`), and 3 and 4 are the mock cameras here. Only a preview-size picture was
+  saved.
+  - Fix: `modules/exynos990/micam_adapter/src/provider.cpp` keeps only the conflicting ids of
+    cameras handed over.
+  - Checked on the device (bind mount of the new `libmicamera_adapter.so`): the front photo is
+    saved at 3648×2736 through the MFNR.
+- **0.6x:** the ultra-wide shows the preview and saves a 4032×3024 photo through the MFNR. The
+  "0.6x dead" report of 06/12 does not reproduce.
+- **Pending:**
+  - Zoom past 8x (tele/SAT camera).
+  - Tuning with the dumps (`mfnr_test DUMP...`).
+  - None of this is in an image or OTA yet; the full build was not run (owner rule). It goes
+    into the next vendor/odm image.
+
+## 08/12/2026 — Our own Samsung fusion pass-through: zoom through camera 20
+
+- **Why:** zoom past 8x needs the Samsung seamless zoom logical camera 20 (wide + tele + ultra
+  wide). The HAL needs Samsung's triple fusion UniPlugins for it, and the LineageOS vendor does
+  not ship them. The owner chose our own pass-through over Samsung blobs.
+- **Changes:**
+  - New `modules/exynos990/camera/fusion/fusion_plugin.cpp` (GPL-3.0-or-later, by At30c). It is
+    one source for `libtriplepreview_interface.so` and `libtriplecapture_interface.so` and was
+    written from a reverse engineering of `libuniplugin.so` and `libexynoscamera3.so`.
+    - It shows the master lens frame (no smooth transition).
+    - It answers `get 81` with the request crop and `get 87` with the displayed camera.
+    - It dumps one output frame when the kit's trigger file exists.
+    - It is built by hand into `out/camera-fusion/y2slte/` for now: no build script, port module
+      or image.
+  - `modules/exynos990/micam_adapter`:
+    - a new `params <id> <key=value;...>` line in `hyos_micam.conf` (`src/config.*`). After each
+      stream configuration, `src/session.*` hands it to the Samsung HAL `set_parameters`
+      extension (`camera3_device_ops.reserved[0]`), which starts the HAL's plugin loader
+      (`src/provider.cpp` passes it through);
+    - session probe options `--preview`, `--zoom`, `--crop` and `--fps`, plus exposure and
+      zoom-characteristics output.
+- **Findings** (details in `docs/camera-hyperos.md`):
+  - The HAL picks the lenses itself (`m_opmodeByZoomRatio`) and crops in the ISP from the crop
+    region, capped at 8x.
+  - In dual mode, `set 0` comes twice per frame (master, then slave).
+  - `PIPE_SYNC` drops frames when AE lets one sensor fall to 25 fps; `aeTargetFpsRange` [30, 30]
+    avoids it.
+  - The dark first frames were a dark room.
+- **Checks:**
+  - The plugin builds with `-Wall -Werror`, and the adapter build passes.
+  - On the device (kit only, `hyos_micam_probe --camera 20 --preview 1 --fps 30`), every zoom
+    passes at 30 fps with no buffer errors. Tested: Samsung zoom 0.6 (ultra wide), 1, 1.6
+    (wide), 2.5, 5, 10 and 20 (tele, cropped up to 8x).
+  - Frames were checked visually. Logs are in `out/logs/sat-20261208/`.
+- **Past 8x (same day):**
+  - `src/session.cpp` keeps the Samsung zoom ratio of each request
+    (`samsung.android.scaler.zoomRatio`, 0x80040015) for cameras with `params`, and the library
+    exports it as `extern "C" float hyos_micam_fusion_zoom()`. `scripts/micam_adapter_build.sh`
+    allows that export in its audit.
+  - The plugin looks it up once (`dlsym(RTLD_DEFAULT)`, else `dlopen` with `RTLD_NOLOAD`). When
+    the requested ratio is above the ISP ratio, it crops the centered rest of the master frame
+    and scales it back with libyuv `ScalePlane` + `UVScale` (vendor `libyuv.so`, loaded with
+    `dlopen`; C bilinear fallback). It links `-ldl`.
+  - Checks on the device (kit, probe `--zoom 15` and `--zoom 30`, 330 frames each): plugin 1.88x
+    and 3.75x over the ISP 8x, 30 fps without errors, 11-16 ms per 1080p frame (15-25 ms with
+    the first C version). Frames checked visually.
+- **Pending:**
+  - the capture plugin path;
+  - camera 20 in MIVI (role 60, zoom translation, fixed fps range, `activePhysicalId`,
+    `params 20` in the repo conf);
+  - the build script and port module for the two plugins.
+  - Nothing is in an image.
+
+## 08/12/2026 — Interface map of the MIVI RAW plugins
+
+- **Why:** the owner decided to feed the Samsung RAW to the Xiaomi ArcSoft RAW plugins (RAW HDR,
+  HDR anchor, super night, RAW super resolution), with our own Raw2Yuv on the Mali GPU first and
+  the Exynos ISP later. Before writing anything, the plugins' metadata needs had to be known.
+- **Done (offline, no device run):**
+  - Every `MiMetadata::find` call site of the four rodin plugins was mapped to a tag id or name.
+    The MTK ids were named from the plugins' own log strings, and the types and scales were read
+    from the loads after each call (for example, sensor gain is int32 with 1024 = 1x and ISP gain
+    is int32 with 4096 = 1x).
+  - `libmtkcam_metadata.so` is not used for symbols, so our `camera_metadata` implementation can
+    serve the MTK ids once the vendor tag table declares them.
+  - 12 Xiaomi tags the plugins read are missing from `hyos_micam.conf`.
+  - Missing black level makes RAW HDR force 256, so the adapter has to publish
+    `SENSOR_DYNAMIC_BLACK_LEVEL`.
+  - Our RAW16 already matches ArcSoft's `RAW10_GRBG_16B`.
+- **Files:** new `docs/micam-raw-plugins.md`. Analysis output in `out/analysis/raw-plugins/`.
+- **Pending:** device calibration (black residual, LSC grid, noise), Raw2Yuv on the GPU, the RAW
+  graphs.
+- **Adapter tags (same day, at the owner's request before the calibration):**
+  - `src/config.*`: `tag <name> <type> <id>` (fixed vendor id, `0x80000000`–`0xEFFFFFFF`),
+    `reserve <id>`, `result <id|*> <tag> <values|@characteristic>`,
+    `derive <id|*> <tag> <source> <factor>`.
+  - `src/provider.cpp`:
+    - puts the fixed-id tags in their own sections;
+    - when a Samsung tag has the same id and type, keeps the name as an alias (MTK BSS index
+      = Samsung `availableFullPreviewStreamConfigurations`);
+    - numbers the Xiaomi sections around the reserved ones. Before, they ran over `0x800e`–`0x80d3`
+      and hit MTK `0x801e0002` and `0x80240001`;
+    - resolves `result`/`derive` per camera.
+  - `src/session.cpp` (`resultCopy`) adds them to the result carrying
+    `android.sensor.exposureTime`.
+  - `hyos_micam.conf`:
+    - 11 Xiaomi tags and 7 MTK ids (MediaTek names where its binaries print them), 4 reserved
+      sections;
+    - black level 0; white level, CFA and pixel array from the characteristics;
+    - RAW bpp 10, ISP gain 4096, sensor gain = ISO × 10.24, CCT from the Samsung
+      `colorTemperature`.
+  - `tests/config_test.cpp` covers the new statements.
+  - Checks: the adapter build (`scripts/micam_adapter_build.sh y2slte`) and all host tests pass;
+    the shipped conf parses with no warnings.
+  - Not run on the device. To check there: cameraserver accepting the `com.mediatek.3afeature`
+    section inside the Samsung section number `0x8006`, the values in the results, and the
+    Samsung scales.
+- **Wide camera calibration (same day, on the device, kit probe):**
+  - Probe options `--rawcount`, `--iso` and `--exposure`, plus the 3A and added values in its
+    log. New host tool `tests/raw_calibrate.c` (`dark`, `flat`, `flatfit`). The conf parser reads
+    lines of any length (`getline`).
+  - Seen in the results:
+    - the adapter's values are there, and the sensor gain follows the ISO;
+    - the Samsung `colorTemperature` is in kelvin;
+    - the Samsung `gain` tag is never sent.
+  - Black is 0, clipped at zero (half the pixels at 0). Temporal noise is 0.64 DN at ISO 100 and
+    6.3 DN at ISO 3200.
+  - Lens shading:
+    - a lamp straight ahead through paper, at 0° and 180°, with a radial fit that removes the
+      light slope (the two agree within 1%);
+    - corner gains R 1.84, G 1.79, B 1.86;
+    - in `hyos_micam.conf` as `result` for Samsung 0 and 20.
+    - Two setups failed: a lamp at an angle (30% slope) and the PC screen (the LCD's viewing
+      angle).
+  - Noise S ≈ 1.7e-6 × ISO (normalized).
+  - Checked on the phone: cameras 0 and 20 load 8 result values, 30 fps with no errors.
+  - The camera app has to be closed for the probe; otherwise the configure returns 7.
+  - Data is in `out/raw-cal/`, details in `docs/micam-raw-plugins.md`.
+  - Tele (Samsung 52), same day: RAW16 4864×3648 GRBG. Corner gains R 1.77, G 1.67, B 1.69
+    (0° and 180° agree within 2–4%). In the conf as `result 52`. The probe prints the sensor CFA,
+    white level and pixel array.
+  - Front (Samsung 1), same day: RAW16 3648×2736 GRBG.
+    - The phone's screen has to be off: its light reached the paper around the punch hole and
+      made the edges brightest.
+    - The fitted tilt kept its sign at 0° and 180° (x +0.12 / +0.17), so it belongs to the
+      camera. All three maps were rebuilt keeping the mean of the two planes (the lens) and
+      dropping half their difference (the light).
+    - Front green corners 1.66 / 1.24 (left / right). Wide corners 1.73–1.85, tele 1.61–1.73.
+    - The conf has one lens shading block for Samsung 0, 20, 52 and 1. Cameras 0, 20 and 1 load
+      it on the phone.
+  - Ultra wide (Samsung 2), same day: RAW16 4032×3024 GRBG.
+    - The first capture failed: the paper did not cover its ~120° field (one side at 21–30%). It
+      was redone with 3–4 larger sheets.
+    - Its fall-off levels off at 55–66% in the outer half, the same at 0° and 180°. The radial fit
+      cannot follow it (up to 10% off), so its map is the measured one: the geometric mean of the
+      two `flat` maps.
+    - Green corners 1.55–1.90. In the conf as `result 2`; camera 2 loads it on the phone.
+  - Per-lens selection on camera 20, same day (kit test on the phone):
+    - The Samsung HAL leaves `activePhysicalId` out of the results. It names the frame's sensor in
+      `samsung.android.control.runningPhysicalId` (0x8000003e, string `"0"`/`"52"`), found with the
+      new probe option `--results N` (every entry of results N to N+3).
+    - `provider.cpp` (`addPhysicalResults`) resolves the `result`/`derive` statements of each id in
+      the logical camera's `physicalIds` against that camera's characteristics, kept in
+      `SessionOptions::physicalResults`.
+    - `session.cpp` (`resultCopy`) takes `activePhysicalId`, else `runningPhysicalId`, and adds that
+      camera's values; it logs each change.
+    - Checked: zoom 1 → wide map, zoom 1.8/3/5 → tele map; a 1 → 5 → 1 sweep switched 0 → 52 → 0,
+      150/150 frames at 29.6 fps, no errors. Files: `src/session.h`, `src/session.cpp`,
+      `src/provider.cpp`, `tests/session_probe.cpp`, `docs/micam-raw-plugins.md`. No full build.
+
+## 08/12/2026 — Raw2Yuv on the Mali GPU (development core)
+
+- **Why:** the rodin RAW plugins output RAW, and the MediaTek ISP that develops it on rodin
+  (`hwproc` `Raw2Yuv*` nodes) does not exist here. The owner decided: GPU first, Exynos ISP later,
+  behind one interface. Details in `docs/micam-raw2yuv.md`.
+- **Code:**
+  - `plugins/hwproc/raw2yuv.h` (interface), `raw2yuv_cpu.cpp` (CPU reference) and
+    `raw2yuv_cl.cpp` (OpenCL; the vendor `libOpenCL.so` is loaded with `dlopen`).
+  - Steps: black/white, our lens shading map, the frame's WB gains (clip at 1), Malvar-He-Cutler
+    demosaic (credited), the frame's colour transform, a tone curve (default sRGB), full-range
+    BT.601 NV21/NV12.
+- **Dependency:** Khronos OpenCL-Headers v2026.05.29 (Apache-2.0) in `HYOS_CAMERA_SOURCE_PROJECTS`,
+  fetched by `scripts/camera_build.sh`. `scripts/micam_adapter_build.sh` checks for it, adds it to
+  the includes, runs `tests/raw2yuv_test.cpp` and builds `tests/raw2yuv_compare.cpp`.
+  `configs/micam-adapter/CMakeLists.txt` builds the device tool `hyos_raw2yuv`
+  (`tests/raw2yuv_tool.cpp`, published in `test/`, kit only).
+- **Probe:** `tests/session_probe.cpp` prints rational entries and the colour characteristics.
+- **Checked:**
+  - Host test: luma 56.4 dB and chroma 60.8 dB PSNR. Neutral grey and highlight. Flat field
+    spread 1 with the map, 39 without. All four CFA patterns. NV12/NV21.
+  - On the phone, Mali-G77 at 4032×3024: GPU 34–37 ms warm (set-up 286 ms once), CPU 8 threads
+    281–286 ms. GPU and CPU differ by at most 1 level.
+  - Against the Samsung ISP's YUV of the same frame: the same framing (correlation 0.957);
+    chroma within 0.7/1.1 per tile with the sRGB curve. The ISP has more contrast. A tone curve
+    fitted by histogram matching makes the global luma match. A radial residual is left (centre
+    −12, corners +18), from the ISP's tone or the fall-off it keeps.
+- **Pending:**
+  - Tuning (the owner's choices: tone, fall-off, saturation, denoise).
+  - The `hwproc` `Raw2Yuv*` node, DMA-BUF zero copy, the RAW stream in the photo sessions and the
+    RAW graphs.
+  - Not in any image; no full build.
+
+## 09/12/2026 — Auto super night in the photo mode through RAW and our Raw2Yuv (kit)
+
+- **Why:** the HyperOS app on nezha has no night mode or toggle; its super night ("SE") runs
+  inside the photo mode when the scene detector reports a dark scene. Route it through RAW16, the
+  rodin ArcSoft super night plugin and our GPU Raw2Yuv.
+- **Code:**
+  - `plugins/hwproc/plugin.cpp`: RAW16 inputs developed in the `Raw2Yuv*` nodes (GPU, CPU
+    fallback) and copied in the `Raw2Raw*` nodes.
+  - `scripts/micam_graphs.pl --raw PIPELINE,...`: keeps the ArcSoft RAW plugin and `Raw2Yuv*`
+    nodes in the named pipelines (RAW16 ports aligned), bypasses them elsewhere.
+  - `scripts/micam_stack.sh`: the super night plugin, MediaTek stubs (`libmtkcam_metadata.so`,
+    `libgralloc_extra.so`), `raw_signatures` (RAW16 kept in `RearSuperNight` and `Single:0`),
+    `night_se_modes` (FeatureMask bit 8 on `Single:0`), `raw_pipelines`, and the graft of the
+    RAW chain of `rearsupernightsnapshot.json` into `frontsinglesnapshot.json`, joined at
+    `swjpegInstance1`.
+  - Adapter: `request` and `night` statements (`src/config.*`), `xiaomi.supernight.checker`
+    published from the night frames/EVs (`src/session.cpp`, `src/provider.cpp`), the photo NV21
+    → NV12 swap skips RAW/BLOB streams.
+  - `custom/engine_custom.cpp`: `disablePortSelect` cuts the RAW or the YUV branch of
+    `FrontSingleSnapshot` from `xiaomi.supernight.raw.enabled`.
+  - `hyos_micam.conf`: super night mask 0x10001, the two request keys, `night 20 1500 2000`.
+  - `tests/config_test.cpp`: night lines (good and bad), shipped-conf checks.
+- **Checked:** config test passed; adapter, engine library and stack built. On the device with
+  kit binds: dark scene → SN photographer, 6 RAW16 frames, ArcSoft plugin, Raw2Yuv on the
+  Mali-G77 (42–254 ms), swjpeg, JPEG saved (197 KB); bright scene → MFNR, 6 MB JPEG.
+- **Pending:**
+  - ArcSoft `ARC_TFRSN_Process` −45: its OpenCL kernels are only precompiled Mali binaries
+    (MBS2 v44, newer Valhall; the G77 driver r38p1 takes v41; tested with
+    `out/analysis/arcsoft-sn/cl_bintest`). Cannot run here: one frame passed through; the burst
+    needs our own GPU fusion. Follow-up the same day (kit-only copies, never committed): with
+    the version patched to 41 the kernels are created; the next error, −61, is a size-0
+    `clImportMemoryARM` because `libarc.ion.so` allocates on the MediaTek `mtk_mm` heap
+    (missing here) and the empty output `Mat` gives the size; with the heap renamed `system`
+    the imports pass. Then the scene segmentation, the scene detection and the RGB AI denoise
+    are MediaTek NPU (MDLA) models only; skipping the first two lets the shot finish, but the
+    run returns 1001 and the output RAW is all zeros. Confirms our own fusion.
+  - Correction of the 04/12 rodin analysis (owner's request): the ArcSoft RAW HDR, super night,
+    SR, portrait HDR, portrait super night and video bokeh libraries embed MediaTek MDLA 5.3
+    models (23/17/23/16/4/4 DLA blocks, found by the flatbuffer header `0c000000 08000000
+    1afd5238`, names `mtkNNNN.tflite` in the compiler line inside each block); no `.tflite`
+    source ships. Loose rodin models: `vendor/etc/camera/*.dla`, `vendor/data/model/*.dla`,
+    `vendor/etc/nn/*`, `odm/etc/camera` (`sg_*`, `aivsModel_*`, `*.minn`, `facesr_*apu*`).
+    Changed: `docs/camera-hyperos.md` (plugin lists), `CLAUDE.md` (04/12 line), this file.
+  - Missing metadata for the plugin (black level, bayer pattern, CCT, TNC, frame luma).
+  - No filter or watermark on the night photo; EV/frame tuning.
+  - Not in any image; no full build; no commit. Details in `docs/micam-raw-plugins.md`.
+
+## 09/12/2026 — Exynos 990 NPU through the Samsung EDEN runtime (probe)
+
+- **Why:** the owner wants the AI stages of the HyperOS camera plugins (MediaTek MDLA models,
+  not portable) replaced by open models running on the S20+'s own NPU. Survey of open
+  candidates per plugin given in chat; the NPU-capable ones are listed in the new doc.
+- **Found (read-only, LineageOS vendor and kernel config):** the whole NPU stack is already
+  there: `CONFIG_EXYNOS_NPU=y`, `/dev/vertex10` (`npu_device`), Samsung EDEN 1.6.2x with an
+  on-device NPU compiler that takes plain `.tflite` files, the `eden_runtime` HIDL service and
+  the NNAPI 1.3 `eden-drv` HAL; `hal_camera_default` already has `npu_device` access. Nothing
+  to import.
+- **Code:**
+  - `modules/exynos990/npu/eden_api.h`: the EDEN C API, reconstructed from the C++ symbols of
+    `libeden_nn(.so|_on_vendor.so)` and from how Samsung's `libvpl.so` fills the structures
+    (preference, model file, options, buffers, request, completion callback); no Samsung code.
+  - `modules/exynos990/npu/eden_probe.c`: opens a TFLite model (in-process or through the
+    service; NPU/GPU/CPU/all; boost), prints the compile time, buffers and shape words, run
+    times and output statistics; `--as-hal` runs it as the camera HAL domain.
+  - `modules/exynos990/npu/eden_run.sh`: device runner (probe bound over a vendor path in a
+    private mount namespace, as the camera probes).
+  - `scripts/npu_probe_build.sh`: NDK build (`camera` group), output `out/npu/eden_probe`.
+  - `scripts/dependencies.sh` (camera group comment), `README.md`, `docs/npu-eden.md`,
+    `docs/camera-hyperos.md` (pointer), `CLAUDE.md`, `devices/y2slte/AGENTS.md`.
+- **Checked:** the probe builds with `-Wall -Wextra -Werror`; structure sizes are checked with
+  static asserts against the layouts read from libVPL. Test models in `out/npu/models` (NFD from
+  the vendor, MobileNet v1 UINT8 and MediaPipe selfie segmenter; hashes in the doc).
+- **Pending:** first run on the phone (not connected); the third preference word and the option
+  words are unknown (copied from libVPL); then a MIVI plugin using `libeden_nn.so`. No image,
+  no build, no commit.
+- **Model converter (same day, owner's Python exception, rule 5 updated):**
+  `modules/exynos990/npu/convert/` — `setup.sh` (uv pinned in `scripts/dependencies.sh`
+  `HYOS_NPU_UV_*`, Python 3.12 venv in `out/tools/npu-convert` from the hash-pinned
+  `requirements.lock`), `convert.py` (batch fixed to 1 + onnxsim, then onnx2tf with the TF Lite
+  Converter backend → INT8 TFLite with calibration images) and `inspect_tflite.py`. Checked:
+  MobileNetV2 (ONNX Model Zoo) converts to a fully INT8 model with only conv/depthwise/add/pad/
+  mean/FC ops (`out/npu/models/mobilenetv2_int8.tflite`, random calibration, tool check only).
+  Fixed on the way: `setup.sh` failed when started from its own directory; `tensorflow-cpu`
+  next to `tensorflow` (pulled by onnx2tf) shared files, removing it broke TensorFlow until
+  reinstalled; `flatbuffer_direct` refused INT8 (`FILL` from the dynamic batch). CLAUDE.md
+  summary line and `docs/npu-eden.md` updated. PyTorch export not set up yet.
+- **First run on the phone (same day, 0.2.9 y2slte):** the NPU runs and the reconstructed API
+  is right: Samsung's `NPU_NFD_P4.7.tflite` opens in ~95 ms and runs in 6.3–9.1 ms (mean
+  7.3 ms) with sane outputs. Plain TFLite models do not reach the NPU through the C API: three
+  checks in `libeden_model.so` refused or crashed on them (description must start with
+  `programmatic model`; `Buffer.data` and quantization `scale`/`zero_point` read unchecked),
+  worked around by the new `modules/exynos990/npu/convert/eden_compat.py`; after that the
+  runtime sends them to the GPU driver, which refuses MobileNet (`CONV_2D`, `PAD`). The NFD
+  file carries a precompiled NCP program; the on-device compiler is linked only by the NNAPI
+  service `eden-drv`. Next: the NNAPI route. Details and logs: `docs/npu-eden.md`,
+  `out/npu/device-20261209/`. The stated "on-device compiler for `.tflite`" of the C API was
+  wrong and is corrected in the doc.
+
+## 09/12/2026 — Pass-through Neuron runtime for the ArcSoft super night (kit test)
+
+- **Why:** the owner asked to test the "fake NPU" idea: run rodin's ArcSoft super night with its
+  MediaTek NPU stages answered by a runtime that runs nothing, to see whether the rest of the
+  pipeline (alignment and fusion on the GPU) gives a photo.
+- **Code:** `modules/exynos990/micam_adapter/plugins/neuron/neuron_passthrough.cpp` and
+  `exports.map` (our `libneuron_runtime.8.so`: the 28 `NeuronRuntime_*` entry points ArcSoft
+  looks up; tensor sizes read from ArcSoft's own tensor table through x19 with
+  `process_vm_readv`; outputs copied from the input of the same shape); target
+  `neuron_passthrough` in `configs/micam-adapter/CMakeLists.txt`; `scripts/micam_adapter_build.sh`
+  builds it, checks ARM64 and the exact 28 exports, publishes it in `test/` (never installed by
+  the port). API names from MediaTek's public NeuroPilot documentation; no MediaTek code.
+- **Checked on the device (kit, 0.2.9):** round n26 (full v41 library): the runtime is loaded, one
+  program (`cfeef66c`, 3x544x544) runs with an all-zero input, then ArcSoft dies on a null pointer
+  of its own in the sky segmentation post-processing (0x181b380). Round n27 (`noseg` copy):
+  `RawNightHDR_RGB_Run` returns 0 in 3.55 s (1001 before), the shot completes through our
+  Raw2Yuv and swjpeg, JPEG 4032x3024 of 10.8 MB, luma mean 5.9 of 255 (max 24), little green:
+  a real but very dark image, matching the zero gains/ISO/CCM/lux ArcSoft reads. Kit mounts
+  removed afterwards and the camera service restarted on the original libraries. Logs:
+  `out/raw-dev/night29`, `night30`. Details: `docs/micam-raw-plugins.md`.
+- **Pending:** the metadata ArcSoft reads, the empty network input, a real network behind the
+  same entry points; or stay with our own GPU fusion. No image, no build, no commit.
+
+## 09/12/2026 — ArcSoft super night: metadata fed, GPU kernels do not compute on the G77 (kit)
+
+- **Why:** the owner chose to continue with the ArcSoft path after the pass-through runtime.
+- **Code (built, kit only, not in an image):** `micam_adapter` config `rawscale <id|*> <mul>
+  <add> <max>` (`src/config.h/.cpp`, `SessionOptions::RawScale`, `provider.cpp`,
+  `session.cpp` `stillRaw`, `gralloc.cpp` `scaleRaw16`): RAW16 frames rewritten in place before
+  the core gets them (MediaTek-like 14-bit, black 1024). `derive` can now write rational tags
+  (denominator 65536; `provider.cpp` no longer refuses them). `plugins/neuron`: the
+  `BufferAttribute` fd is kept, logged and synced (it turned out to be -1).
+- **Found:** the plugin's black level is a per-rodin-sensor table (no tag), the bit depth comes
+  from the engine (14), the colour matrix is id 0x910000ba. With all of it fed (rounds n31–n33)
+  `RawNightHDR_RGB_Run` returns 0 but its output is a fixed near-zero pattern (n31 and n33
+  byte-identical). `cl_knltest` (out/analysis) shows the version-patched ArcSoft kernel
+  `Knl_PPG_Merge` zeroes all its buffers on the G77 while our own kernel works: the G720 machine
+  code does not compute here. The ArcSoft super night is closed; the night shot goes to our own
+  fusion. Details: `docs/micam-raw-plugins.md`.
+- **Device:** all kit mounts of the rounds removed; adapter `3b587f41`, conf `night3`, original
+  ArcSoft libraries. No image, no full build, no commit.
+
+## 09/12/2026 — Our own RAW16 burst merge for the night shot (kit)
+
+- **Why:** the ArcSoft super night cannot compute on the Mali-G77; the owner approved our own
+  fusion in place of its node.
+- **Code (built, kit only, not in an image):**
+  - `micam_adapter/plugins/hwproc/rawmerge.{h,cpp}`: CPU merge on 2x2 Bayer quads, in this order:
+    1. sharpest reference;
+    2. global and tile alignment in whole quads;
+    3. noise per brightness bin, capped by a reference-only estimate;
+    4. per-quad weights.
+  - `plugin.cpp`: the RAW16 burst arrives one frame per call, with the output on the first call
+    and the count in `xiaomi.multiframe.inputNum`. The plugin merges on the last frame, and on a
+    flush or a new burst; it dumps `rawin<i>`/`rawmerged`.
+  - CMake target, `tests/rawmerge_test.cpp` and the `rawmerge-test` step in
+    `scripts/micam_adapter_build.sh`.
+  - `scripts/micam_graphs.pl` renames the super night node of the RAW pipelines to hwproc,
+    keeping the instance name.
+  - `scripts/micam_stack.sh` drops the ArcSoft plugin.
+- **Checks:**
+  - **Build:** `micam_adapter_build.sh y2slte` passed, all host tests included (rawmerge: noise
+    2.17x lower, offsets, no ghost, CFA phase).
+  - **Device (kit n40/n41, hwproc `db0a18a1`):** a dark photo merged 6 of 6 frames in 436 ms;
+    the GPU Raw2Yuv developed the result and the JPEG was saved. On the dumps the noise σ went
+    from 12.1 to 4.8 DN (2.5x).
+- **Pending:**
+  - The night RAW is very dark (means 12–18 DN of 1023; black reads 0, no Bayer order or
+    shading map in its metadata): exposure and gain per frame, and extra bits.
+  - Then the GPU merge; filter and watermark on night photos.
+  - Docs: `docs/micam-raw-plugins.md`.
+- **Device:** hwproc and graphs of the kit still mounted (`odmlib`, `n40_*.json`; previous
+  hwproc saved as `hwproc_before_n40.so`); adapter `3b587f41`, conf `night3`. No image, no full
+  build, no commit.
+
+## 09/12/2026 — Night exposure, development gain and the merge's exposure filter (kit n42/n43)
+
+- **Why:** the merged night RAW was very dark: the burst frames kept the preview's exposure
+  (60 ms, ISO ~3200), and the development had no gain. The owner asked for the next steps to be
+  implemented freely.
+- **Code (built, kit only, not in an image):**
+  - Adapter: conf statement `nightexp <camera|*> <gain> <max ms> <max ISO>`
+    (`config.{h,cpp}`, `NightExposure`).
+    - `provider.cpp` applies it to the night options.
+    - `session.{h,cpp}` keeps the last auto-exposure time and ISO from the results.
+    - On a dark request that carries the RAW16 stream, the frame goes to manual exposure:
+      exposure × ISO × gain, time first up to the limit, then ISO.
+    - The next request resends the full settings, so the preview returns to auto exposure.
+    - `tests/config_test.cpp` covers the statement; `hyos_micam.conf` has
+      `nightexp 20 4 200 3200`.
+  - hwproc Raw2Yuv: an automatic development gain that brings the mean linear green to 0.15
+    (capped at 16×), through the tone curve sRGB(g·x / (1 + (g−1)·x)).
+  - `rawmerge.{h,cpp}`: step 0 leaves out frames off the burst's median level by more than
+    1.35×. `Stats` gained `brightness` and `dropped`, and the plugin log prints them.
+    `rawmerge_test` gained the mixed-exposure case.
+- **Checks:**
+  - **Build:** `micam_adapter_build.sh y2slte` passed, all host tests included.
+  - **Device n42:** frames 1–5 came 2.6× brighter. The first frame (preview exposure, already
+    picked by the Samsung reprocessing) became the sharpest reference, the others misaligned
+    (weight 0.61), and the gain was 6.25 (luma 99).
+  - **Device n43** (hwproc `c9fab467`): 6 frames at the manual exposure, 0 left out,
+    weight 0.96, 549 ms. Noise σ went from 15.7 to 6.7 DN, the gain was 3.80, and the luma
+    100/104/186 (mean/median/p99). The owner judged it good, with improvements for later.
+- **Pending:**
+  - 200 ms frames show handheld blur (Laplacian ~27 against 56): try about 100 ms with
+    ISO 6400.
+  - Extra bits in the merged output, Bayer and shading metadata, the GPU merge, and filter and
+    watermark on night photos.
+  - Docs: `docs/micam-raw-plugins.md`.
+- **Device:** adapter `14a41279` bound on `/vendor/lib64/libmicamera_adapter.so`, conf
+  `hyos_micam_n42.conf` (night3 + `nightexp 0 4 200 3200`) bound on
+  `/vendor/etc/hyos_micam.conf`, hwproc `c9fab467` in `odmlib`, `n40_*.json` graph binds. No
+  image, no full build, no commit.

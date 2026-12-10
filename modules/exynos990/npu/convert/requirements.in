@@ -1,0 +1,14 @@
+# HyOS990 NPU model converter (outside the builder). Resolved into requirements.lock by setup.sh.
+# onnx2tf (PINTO0309, MIT) converts ONNX to TFLite and does the INT8 quantization with calibration
+# data; the rest are its documented companions. PyTorch is added when a PyTorch model needs export.
+onnx2tf
+tf-keras
+onnx
+onnxruntime
+onnxsim
+onnx-graphsurgeon
+sng4onnx
+ai-edge-litert
+psutil
+numpy
+pillow

@@ -10,10 +10,13 @@
 // fd ownership on each side of the boundary unambiguous.
 #include "session.h"
 
+#include <android/hardware_buffer.h>
 #include <poll.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -33,6 +36,9 @@
 
 #include "gralloc.h"
 #include "metadata.h"
+
+// libnativewindow, declared in the VNDK header vndk/hardware_buffer.h (not in the NDK headers used).
+extern "C" const native_handle_t* AHardwareBuffer_getNativeHandle(const AHardwareBuffer* buffer);
 
 namespace hyos::micam {
 
@@ -99,6 +105,37 @@ std::shared_ptr<MiMetadata> overlay(const camera_metadata_t* base, const camera_
 // switches to the 4032x2268 sensor mode whose 3AA output buffers were never allocated (VIDIOC_QBUF
 // EINVAL on 3AA_PREVIEW, every request failed, 06/12/2026).
 constexpr uint32_t kSamsungRecordingMaxFps = 0x80000040;
+// samsung.android.scaler.zoomRatio: the zoom of the Samsung seamless zoom camera 20 (0.5 to 30,
+// 1.0 = wide). The HAL crops in the ISP only up to 8x (android.scaler.availableMaxDigitalZoom), so
+// the fusion plugin crops the rest: it reads the last requested ratio through
+// hyos_micam_fusion_zoom() (08/12/2026).
+constexpr uint32_t kSamsungZoomRatio = 0x80040015;
+// samsung.android.control.runningPhysicalId: the Samsung id (string) of the sensor a frame of the
+// seamless zoom camera came from (resultCopy).
+constexpr uint32_t kSamsungRunningPhysicalId = 0x8000003e;
+std::atomic<float> gFusionZoom{0.0f};
+// The zoom left past the HAL crop of each buffer handed to the seamless zoom camera, by DMA-BUF
+// inode: the MIVI service scaler crops it when that buffer is its source (hyos_micam_fusion_crop),
+// since the app streams never pass through the fusion plugin, which only fills the anchor
+// (08/12/2026). Only crops above 1 are kept.
+std::mutex gCropLock;
+std::unordered_map<uint64_t, float> gCropByInode;
+
+uint64_t inodeOf(int fd) {
+    struct stat st;
+    return fd >= 0 && fstat(fd, &st) == 0 ? static_cast<uint64_t>(st.st_ino) : 0;
+}
+
+void markCrop(buffer_handle_t handle, float crop) {
+    if (handle == nullptr || handle->numFds < 1) return;
+    const uint64_t inode = inodeOf(handle->data[0]);
+    if (inode == 0) return;
+    std::lock_guard lock(gCropLock);
+    if (crop > 1.001f)
+        gCropByInode[inode] = crop;
+    else
+        gCropByInode.erase(inode);
+}
 // Xiaomi vendor operation mode of the 60 fps video session (the app's 0x8000 | fps). The core sends
 // it straight to the HAL, mapped to NORMAL, with the frame rate only in the requests.
 constexpr int32_t kXiaomiVideo60OperationMode = 0x803c;
@@ -151,6 +188,56 @@ std::shared_ptr<MiMetadata> withoutOneShots(const camera_metadata_t* sent, uint8
     return std::make_shared<MiMetadata>(impl);
 }
 
+// The settings of a seamless zoom camera (config "fusion") for the Samsung HAL, from the complete
+// settings the app and the core sent; null when there is nothing to change. *zoom gets the
+// requested zoom.
+// - Zoom: the app zooms through the crop region (and android.control.zoomRatio, 1 unless it sets
+//   one), up to the announced fusionAppMax. The Samsung camera picks its lens from
+//   samsung.android.scaler.zoomRatio and crops in the ISP from the crop region up to 8x
+//   (m_updateCropRegion "maxZoom(8000)"), so it gets the requested ratio in its tag and in
+//   zoomRatio (as the session probe sent them, 08/12/2026), and the crop region capped at
+//   fusionHalMax around the app's center; our fusion plugin crops the rest
+//   (hyos_micam_fusion_zoom).
+// - Frame rate: with two sensors running, PIPE_SYNC drops a frame whenever AE lets one fall below
+//   the other (25 fps: 1 frame in 6 went out as a buffer error, 08/12/2026), so the AE target range
+//   is fixed at its maximum.
+std::shared_ptr<MiMetadata> fusionSettings(const camera_metadata_t* s, const SessionOptions& o, float* zoom) {
+    *zoom = 0.0f;
+    if (s == nullptr || o.fusionHalMax <= 0.0f || o.activeWidth <= 0 || o.activeHeight <= 0) return nullptr;
+    camera_metadata_ro_entry_t e;
+    float ratio = 1.0f;
+    if (find_camera_metadata_ro_entry(s, ANDROID_CONTROL_ZOOM_RATIO, &e) == 0 && e.count == 1 && e.data.f[0] > 0.0f) {
+        ratio = e.data.f[0];
+    }
+    float cx = o.activeWidth / 2.0f, cy = o.activeHeight / 2.0f;
+    if (find_camera_metadata_ro_entry(s, ANDROID_SCALER_CROP_REGION, &e) == 0 && e.count >= 4 && e.data.i32[2] > 0 &&
+        e.data.i32[3] > 0) {
+        // The smaller of the two ratios: a 16:9 crop of the 4:3 array at 1x is full width.
+        ratio *= std::min(static_cast<float>(o.activeWidth) / e.data.i32[2],
+                          static_cast<float>(o.activeHeight) / e.data.i32[3]);
+        cx = e.data.i32[0] + e.data.i32[2] / 2.0f;
+        cy = e.data.i32[1] + e.data.i32[3] / 2.0f;
+    }
+    ratio = std::clamp(ratio, 1.0f, o.fusionAppMax);
+    const float halRatio = std::min(ratio, o.fusionHalMax);
+    const int32_t w = static_cast<int32_t>(o.activeWidth / halRatio) & ~1;
+    const int32_t h = static_cast<int32_t>(o.activeHeight / halRatio) & ~1;
+    const int32_t x = std::clamp(static_cast<int32_t>(cx - w / 2.0f), 0, o.activeWidth - w) & ~1;
+    const int32_t y = std::clamp(static_cast<int32_t>(cy - h / 2.0f), 0, o.activeHeight - h) & ~1;
+    const int32_t crop[4] = {x, y, w, h};
+    Metadata own(clone_camera_metadata(s));
+    own.update(ANDROID_SCALER_CROP_REGION, const_cast<int32_t*>(crop), TYPE_INT32, 4);
+    own.update(ANDROID_CONTROL_ZOOM_RATIO, &ratio, TYPE_FLOAT, 1);
+    own.update(kSamsungZoomRatio, &ratio, TYPE_FLOAT, 1);
+    if (find_camera_metadata_ro_entry(s, ANDROID_CONTROL_AE_TARGET_FPS_RANGE, &e) == 0 && e.count == 2 &&
+        e.data.i32[0] < e.data.i32[1]) {
+        const int32_t fixed[2] = {e.data.i32[1], e.data.i32[1]};
+        own.update(ANDROID_CONTROL_AE_TARGET_FPS_RANGE, const_cast<int32_t*>(fixed), TYPE_INT32, 2);
+    }
+    *zoom = ratio;
+    return std::make_shared<MiMetadata>(Metadata::create(own.toAndroidMetaReleaseImpl()));
+}
+
 // "min-max" of android.control.aeTargetFpsRange, for the log.
 std::string fpsRange(const camera_metadata_t* meta) {
     camera_metadata_ro_entry_t e;
@@ -173,19 +260,174 @@ std::string fpsRange(const camera_metadata_t* meta) {
 // app reads afMode from the same partial result without a null check once a touch focus is
 // running (MiCamera2 processAfResult; 06/12/2026: NullPointerException on Integer.intValue in
 // onCaptureProgressed, the app crashed on every tap to focus).
-std::shared_ptr<MiMetadata> resultCopy(const camera_metadata_t* meta, int cameraId, int afMode) {
+template <typename T>
+void append(std::vector<uint8_t>& data, T value) {
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
+    data.insert(data.end(), bytes, bytes + sizeof(value));
+}
+
+// One element of a metadata entry as a number.
+double elementOf(const camera_metadata_ro_entry_t& e, size_t i) {
+    switch (e.type) {
+        case TYPE_BYTE: return e.data.u8[i];
+        case TYPE_INT32: return e.data.i32[i];
+        case TYPE_FLOAT: return e.data.f[i];
+        case TYPE_INT64: return static_cast<double>(e.data.i64[i]);
+        case TYPE_DOUBLE: return e.data.d[i];
+        case TYPE_RATIONAL:
+            return e.data.r[i].denominator != 0
+                           ? static_cast<double>(e.data.r[i].numerator) / e.data.r[i].denominator
+                           : 0.0;
+        default: return 0.0;
+    }
+}
+
+// The config "result" values and "derive" entries (docs/micam-raw-plugins.md), put in the frame
+// result: the one carrying android.sensor.exposureTime, where the RAW plugins read the frame's
+// black level, gains and sensor data. Derived entries are computed from the HAL's own result.
+void addResultValues(Metadata& own, const camera_metadata_t* meta,
+                     const std::vector<SessionOptions::ResultValue>& values,
+                     const std::vector<SessionOptions::ResultDerive>& derives) {
+    for (const auto& v : values) {
+        own.update(v.tag, const_cast<uint8_t*>(v.data.data()), v.type, v.count);
+    }
+    for (const auto& d : derives) {
+        camera_metadata_ro_entry_t e;
+        if (find_camera_metadata_ro_entry(meta, d.source, &e) != 0 || e.count == 0) continue;
+        std::vector<uint8_t> data;
+        for (size_t i = 0; i < e.count; ++i) {
+            const double x = elementOf(e, i) * d.factor;
+            switch (d.type) {
+                case TYPE_BYTE: data.push_back(static_cast<uint8_t>(std::llround(x))); break;
+                case TYPE_INT32: append(data, static_cast<int32_t>(std::llround(x))); break;
+                case TYPE_FLOAT: append(data, static_cast<float>(x)); break;
+                case TYPE_INT64: append(data, static_cast<int64_t>(std::llround(x))); break;
+                case TYPE_DOUBLE: append(data, x); break;
+                case TYPE_RATIONAL: {
+                    // Fixed denominator: the rodin ArcSoft super night reads its colour matrix
+                    // (0x910000ba) as num/den pairs.
+                    constexpr int32_t kDen = 1 << 16;
+                    append(data, camera_metadata_rational_t{static_cast<int32_t>(std::llround(x * kDen)), kDen});
+                    break;
+                }
+                default: return;
+            }
+        }
+        own.update(d.tag, data.data(), d.type, e.count);
+    }
+}
+
+// Config "night": what the Xiaomi scene detector (misd) of a Xiaomi HAL publishes for a dark scene,
+// derived from the Samsung AE. The HyperOS app (w2.C0, ma.e, ma.r) reads, from the frame results:
+//   xiaomi.ai.misd.NonSemanticScene: int32 pairs {scene, value}; scene 3 is night, value >> 8 the
+//       trigger mode (1 = super night on);
+//   xiaomi.ai.misd.SuperNightCaptureExpTime: int32 count, then count pairs {mode, capture ms}; the
+//       app takes the pair of the trigger mode. Without it there is no night state at all.
+// and, for the MIVI policy (DeviceSessionPolicyImpl::updateSuperNightStatus copies it into the
+// SuperNightData the super night photographer is built from; the app also forwards it, ma.E):
+//   xiaomi.supernight.checker: 72 bytes of int32: the burst length (the photographer makes one
+//       request per frame and aborts with "frameCount is 0" without it), ev[8], 8 unused words and,
+//       at byte 68, the burst exposure sum in ms. Zero frames while the scene is bright.
+// Brightness = exposure ms × ISO / 100 × post-RAW boost / 100; dark from `enter`, bright again
+// below half of it (no flicker at the edge).
+void addNightResult(Metadata& own, const camera_metadata_t* meta, int cameraId,
+                    const SessionOptions::Night& night) {
+    camera_metadata_ro_entry_t e;
+    if (find_camera_metadata_ro_entry(meta, ANDROID_SENSOR_EXPOSURE_TIME, &e) != 0 || e.count == 0) return;
+    const double exposureMs = static_cast<double>(e.data.i64[0]) / 1e6;
+    const int64_t exposureNs = static_cast<int64_t>(exposureMs * 1e6);
+    if (find_camera_metadata_ro_entry(meta, ANDROID_SENSOR_SENSITIVITY, &e) != 0 || e.count == 0) return;
+    const int32_t iso = e.data.i32[0];
+    double level = exposureMs * iso / 100.0;
+    // The base of the burst's manual exposure ("nightexp"): frames the AE exposed itself only (the
+    // burst frames report AE off and must not raise it frame after frame).
+    camera_metadata_ro_entry_t ae;
+    const bool manual = find_camera_metadata_ro_entry(meta, ANDROID_CONTROL_AE_MODE, &ae) == 0 && ae.count > 0 &&
+                        ae.data.u8[0] == ANDROID_CONTROL_AE_MODE_OFF;
+    if (!manual && night.autoExposureNs && night.autoIso) {
+        night.autoExposureNs->store(exposureNs, std::memory_order_relaxed);
+        night.autoIso->store(iso, std::memory_order_relaxed);
+    }
+    if (find_camera_metadata_ro_entry(meta, ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST, &e) == 0 &&
+        e.count > 0 && e.data.i32[0] > 0) {
+        level *= e.data.i32[0] / 100.0;
+    }
+    bool dark = night.dark->load();
+    if (!dark && level >= night.enter) {
+        dark = true;
+    } else if (dark && level < night.enter / 2.0) {
+        dark = false;
+    }
+    if (night.dark->exchange(dark) != dark) {
+        ALOGI("camera %d: night scene %s (exposure %.1f ms, level %.0f)", cameraId, dark ? "on" : "off",
+              exposureMs, level);
+    }
+    std::vector<uint8_t> scene;
+    append(scene, int32_t{3});
+    append(scene, static_cast<int32_t>(dark ? 1 << 8 : 0));
+    own.update(night.sceneTag, scene.data(), TYPE_BYTE, scene.size());
+    if (dark) {
+        std::vector<uint8_t> plan;
+        append(plan, int32_t{1});
+        append(plan, int32_t{1});
+        append(plan, night.captureMs);
+        own.update(night.expTimeTag, plan.data(), TYPE_BYTE, plan.size());
+    }
+    if (night.checkerTag != 0) {
+        std::vector<uint8_t> checker;
+        append(checker, static_cast<int32_t>(dark ? night.frames : 0));
+        for (int32_t ev : night.ev) append(checker, dark ? ev : int32_t{0});
+        for (int i = 0; i < 8; ++i) append(checker, int32_t{0});
+        append(checker, static_cast<int32_t>(dark ? exposureMs * night.frames + 0.5 : 0));
+        own.update(night.checkerTag, checker.data(), TYPE_BYTE, checker.size());
+    }
+}
+
+std::shared_ptr<MiMetadata> resultCopy(const camera_metadata_t* meta, int cameraId, int afMode,
+                                       const SessionOptions& options, std::atomic<int>* lastPhysical) {
     if (meta == nullptr) return std::make_shared<MiMetadata>(Metadata::create(nullptr));
     camera_metadata_ro_entry_t e;
-    const bool hasId = find_camera_metadata_ro_entry(meta, ANDROID_LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID, &e) == 0;
+    // A logical camera: the physical camera the HAL names in this result picks the entries. The
+    // Samsung HAL leaves android.logicalMultiCamera.activePhysicalId out and names the sensor of
+    // the frame in samsung.android.control.runningPhysicalId ("0" wide, "52" tele, in the same
+    // partial result as android.sensor.exposureTime; 08/12/2026).
+    const std::vector<SessionOptions::ResultValue>* values = &options.resultValues;
+    const std::vector<SessionOptions::ResultDerive>* derives = &options.resultDerives;
+    if (!options.physicalResults.empty() &&
+        ((find_camera_metadata_ro_entry(meta, ANDROID_LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID, &e) == 0 &&
+          e.count > 1) ||
+         (find_camera_metadata_ro_entry(meta, kSamsungRunningPhysicalId, &e) == 0 && e.count > 1))) {
+        const int physical = atoi(std::string(reinterpret_cast<const char*>(e.data.u8), strnlen(
+                reinterpret_cast<const char*>(e.data.u8), e.count)).c_str());
+        auto found = options.physicalResults.find(physical);
+        if (found != options.physicalResults.end()) {
+            values = &found->second.values;
+            derives = &found->second.derives;
+        }
+        if (lastPhysical != nullptr && lastPhysical->exchange(physical) != physical) {
+            ALOGI("camera %d: active physical camera %d%s", cameraId, physical,
+                  found != options.physicalResults.end() ? " (its own result values)" : "");
+        }
+    }
+    const bool night = options.night.sceneTag != 0 && options.night.dark != nullptr;
+    const bool frameResult = (!values->empty() || !derives->empty() || night) &&
+                             find_camera_metadata_ro_entry(meta, ANDROID_SENSOR_EXPOSURE_TIME, &e) == 0;
+    // A Samsung logical camera (seamless zoom 20) may name its own physical sensor here, a Samsung
+    // id the core does not know (or one of our other cameras): it is replaced too.
+    const std::string own_id = std::to_string(cameraId);
+    const bool hasId = find_camera_metadata_ro_entry(meta, ANDROID_LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID, &e) == 0 &&
+                       e.count == own_id.size() + 1 && memcmp(e.data.u8, own_id.c_str(), e.count) == 0;
     const bool needAfMode = afMode >= 0 && find_camera_metadata_ro_entry(meta, ANDROID_CONTROL_AF_STATE, &e) == 0 &&
                             find_camera_metadata_ro_entry(meta, ANDROID_CONTROL_AF_MODE, &e) != 0;
-    if (hasId && !needAfMode) {
+    if (hasId && !needAfMode && !frameResult) {
         return std::make_shared<MiMetadata>(Metadata::create(clone_camera_metadata(meta)));
     }
     Metadata own(clone_camera_metadata(meta));
+    if (frameResult) addResultValues(own, meta, *values, *derives);
+    if (frameResult && night) addNightResult(own, meta, cameraId, options.night);
     if (!hasId) {
-        std::string id = std::to_string(cameraId);
-        own.update(ANDROID_LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID, id.data(), TYPE_BYTE, id.size() + 1);
+        own.update(ANDROID_LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID, const_cast<char*>(own_id.c_str()), TYPE_BYTE,
+                   own_id.size() + 1);
     }
     if (needAfMode) {
         uint8_t mode = static_cast<uint8_t>(afMode);
@@ -240,8 +482,12 @@ struct Callbacks : camera3_callback_ops_t {
 
 class Session final : public IMicamDeviceSession {
 public:
-    Session(camera3_device_t* device, int id, std::shared_ptr<IMicamDeviceCallback> callback)
-        : device_(device), id_(id), callback_(std::move(callback)) {
+    Session(camera3_device_t* device, const SessionOptions& options, std::shared_ptr<IMicamDeviceCallback> callback)
+        : device_(device),
+          options_(options),
+          id_(options.frameworkId),
+          halParams_(options.halParams),
+          callback_(std::move(callback)) {
         ops_.process_capture_result = onResult;
         ops_.notify = onNotify;
         ops_.request_stream_buffers = onRequestBuffers;
@@ -312,6 +558,32 @@ public:
                 next.emplace(s.id, std::move(entry));
             }
         }
+        // The seamless zoom camera fills one YUV stream next to its preview: a second one got no
+        // frame at all (08/12/2026, session probe --yuv 2: 89 and 0 buffers back), and the MIVI
+        // photo mode configures two 4032x3024 YUV streams. Further YUV streams of the first one's
+        // size stay out of the HAL configuration, and their buffers get a copy of its frame.
+        int32_t primary = -1;
+        std::set<int32_t> mirrors;
+        if (options_.fusionHalMax > 0.0f) {
+            const Stream* first = nullptr;
+            for (const Stream& s : config.streams) {
+                if (s.streamType != CAMERA3_STREAM_OUTPUT || s.format != HAL_PIXEL_FORMAT_YCbCr_420_888) continue;
+                if (first == nullptr) {
+                    first = &s;
+                } else if (s.width == first->width && s.height == first->height) {
+                    mirrors.insert(s.id);
+                }
+            }
+            if (!mirrors.empty()) {
+                primary = first->id;
+                std::lock_guard lock(lock_);
+                for (int32_t id : mirrors) {
+                    const camera3_stream_t* p = &next.at(id)->stream;
+                    streams.erase(std::remove(streams.begin(), streams.end(), p), streams.end());
+                }
+            }
+        }
+        const bool anchored = addAnchor(config, streams);
         camera3_stream_configuration_t hal = {};
         hal.num_streams = static_cast<uint32_t>(streams.size());
         hal.streams = streams.data();
@@ -319,6 +591,7 @@ public:
         const std::shared_ptr<MiMetadata> sessionParams = withRecordingFps(config, id_);
         hal.session_parameters = sessionParams ? settingsOf(sessionParams) : settingsOf(config.sessionParams);
         int err = device_->ops->configure_streams(device_, &hal);
+        if (err == 0) setHalParameters();
         std::lock_guard lock(lock_);
         if (err != 0) {
             ALOGE("camera %d: configure_streams (%u streams, mode 0x%x): %d", id_, hal.num_streams,
@@ -326,10 +599,22 @@ public:
             putBack(next);
             return toStatus(err);
         }
+        setAnchorBuffers(anchored);  // lock_ held
         // Streams left out of the new configuration are gone: drop their buffers.
         for (auto& [id, entry] : streams_) dropStreamBuffers(id);
         streams_ = std::move(next);
         for (auto& [id, entry] : streams_) entry->configured = true;
+        primaryYuv_ = primary;
+        mirrors_ = mirrors;
+        mirrorFrames_.clear();
+        for (int32_t id : mirrors) {
+            camera3_stream_t& m = streams_.at(id)->stream;
+            const camera3_stream_t& p = streams_.at(primary)->stream;
+            m.usage = p.usage;
+            m.max_buffers = p.max_buffers;
+            ALOGI("camera %d: stream %d is a copy of stream %d (one YUV stream per HAL configuration)", id_, id,
+                  primary);
+        }
         for (const Stream& s : config.streams) {
             const StreamEntry& e = *streams_.at(s.id);
             HalStream h = {};
@@ -445,6 +730,188 @@ private:
         cache_.clear();
         for (auto& [handle, inflight] : inflight_) freeBuffer(inflight->owned);
         inflight_.clear();
+        for (auto& [frame, list] : mirrorFrames_) {
+            for (auto& m : list) {
+                if (m.acquire_fence >= 0) ::close(m.acquire_fence);
+            }
+        }
+        mirrorFrames_.clear();
+        setAnchorBuffers(false);
+    }
+
+    // The Samsung seamless zoom camera (config "fusion") configures only with a display preview
+    // stream next to the others (IMPLEMENTATION_DEFINED, GPU texture or composer usage): it sizes
+    // its dual pipeline from it ("dual reference size"). The MIVI core asks for YUV streams only
+    // (two 4032x3024 in the photo mode), and the HAL refused them (08/12/2026: getSize "Invalid
+    // outputPortId(-1)", configure_streams -22). The adapter adds such a stream, the anchor, with
+    // buffers of its own in every request; the core never sees it. 1440x1080 for 4:3 outputs,
+    // 1920x1080 otherwise. Returns true when it was added to `streams`.
+    bool addAnchor(const StreamConfiguration& config, std::vector<camera3_stream_t*>& streams) {
+        if (options_.fusionHalMax <= 0.0f) return false;
+        uint32_t width = 0, height = 0;
+        for (const Stream& s : config.streams) {
+            if (s.streamType != CAMERA3_STREAM_OUTPUT) continue;
+            const uint64_t display = GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_COMPOSER;
+            if (s.format == HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED && (static_cast<uint64_t>(s.usage) & display) != 0) {
+                return false;  // the configuration has a preview stream of its own
+            }
+            if (static_cast<uint64_t>(s.width) * s.height > static_cast<uint64_t>(width) * height) {
+                width = s.width;
+                height = s.height;
+            }
+        }
+        const bool fourThirds = width != 0 && width * 3 == height * 4;
+        const uint32_t w = fourThirds ? 1440 : 1920, h = 1080;
+        if (!anchor_ || anchor_->width != w || anchor_->height != h) {
+            anchor_ = std::make_unique<camera3_stream_t>();
+            anchor_->stream_type = CAMERA3_STREAM_OUTPUT;
+            anchor_->width = w;
+            anchor_->height = h;
+            anchor_->format = HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED;
+            anchor_->physical_camera_id = "";
+        }
+        anchor_->usage = GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_COMPOSER;
+        anchor_->data_space = HAL_DATASPACE_UNKNOWN;
+        anchor_->rotation = CAMERA3_STREAM_ROTATION_0;
+        streams.push_back(anchor_.get());
+        return true;
+    }
+
+    // After a configuration (lock_ held): the anchor's buffers for its new max_buffers, or none.
+    void setAnchorBuffers(bool anchored) {
+        for (buffer_handle_t h : anchorHandles_) freeBuffer(h);
+        for (AHardwareBuffer* b : anchorBuffers_) AHardwareBuffer_release(b);
+        anchorHandles_.clear();
+        anchorBuffers_.clear();
+        anchorBusy_.clear();
+        if (!anchored || !anchor_) return;
+        const uint32_t count = std::max<uint32_t>(anchor_->max_buffers, 4) + 2;
+        for (uint32_t i = 0; i < count; ++i) {
+            AHardwareBuffer_Desc d = {};
+            d.width = anchor_->width;
+            d.height = anchor_->height;
+            d.layers = 1;
+            d.format = anchor_->format;
+            d.usage = anchor_->usage | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+            AHardwareBuffer* b = nullptr;
+            if (AHardwareBuffer_allocate(&d, &b) != 0) break;
+            buffer_handle_t h = importBuffer(AHardwareBuffer_getNativeHandle(b));
+            if (h == nullptr) {
+                AHardwareBuffer_release(b);
+                break;
+            }
+            anchorBuffers_.push_back(b);
+            anchorHandles_.push_back(h);
+        }
+        anchorBusy_.assign(anchorHandles_.size(), 0);
+        ALOGI("camera %d: anchor preview stream %ux%u format 0x%x usage 0x%llx, %zu of %u buffers", id_,
+              anchor_->width, anchor_->height, anchor_->format, static_cast<unsigned long long>(anchor_->usage),
+              anchorHandles_.size(), count);
+    }
+
+    // True for a mirror stream (lock_ held).
+    bool isMirror(const camera3_stream_t* stream) const {
+        for (int32_t id : mirrors_) {
+            auto it = streams_.find(id);
+            if (it != streams_.end() && &it->second->stream == stream) return true;
+        }
+        return false;
+    }
+
+    // A request with a mirror buffer and no primary one (the photo requests carry one stream)
+    // gets a primary buffer from the core, given back as a companion. False when the core has
+    // none (the request fails like a refused buffer). Called without lock_.
+    bool addPrimaryFor(const std::vector<StreamBuffer>& buffers, std::vector<StreamBuffer>& companions) {
+        int32_t primary;
+        bool mirror = false, have = false;
+        {
+            std::lock_guard lock(lock_);
+            primary = primaryYuv_;
+            if (primary < 0) return true;
+            const std::vector<StreamBuffer>* lists[] = {&buffers, &companions};
+            for (const auto* list : lists) {
+                for (const auto& b : *list) {
+                    mirror |= mirrors_.count(b.streamId) != 0;
+                    have |= b.streamId == primary;
+                }
+            }
+        }
+        if (!mirror || have) return true;
+        std::vector<StreamBuffer> one(1);
+        one[0].streamId = primary;
+        one[0].bufferId = 0;
+        one[0].buffer = nullptr;
+        one[0].acquireFence = -1;
+        one[0].releaseFence = -1;
+        if (!fetchBuffers(one)) {
+            ALOGW("camera %d: no primary YUV buffer from the core for a copy", id_);
+            return false;
+        }
+        companions.push_back(one[0]);
+        return true;
+    }
+
+    // The mirror buffers of `frame` when its primary buffer `b` came back (lock_ held): each gets a
+    // copy of the frame (or b's error status) and goes into `out`; `errors` gets the ERROR_BUFFER
+    // notices of the failed ones.
+    void fillMirrors(uint32_t frame, const camera3_stream_buffer_t& b, std::vector<StreamBuffer>& out,
+                     std::vector<NotifyMsg>& errors) {
+        auto it = mirrorFrames_.find(frame);
+        if (it == mirrorFrames_.end()) return;
+        if (b.release_fence >= 0) {
+            struct pollfd p = {.fd = b.release_fence, .events = POLLIN, .revents = 0};
+            while (poll(&p, 1, kFenceTimeoutMs) < 0 && errno == EINTR) {
+            }
+        }
+        for (camera3_stream_buffer_t& m : it->second) {
+            consumeFence(m.acquire_fence);
+            m.acquire_fence = -1;
+            bool ok = b.status == CAMERA3_BUFFER_STATUS_OK &&
+                      copyFrame(*b.buffer, *m.buffer, m.stream->width, m.stream->height);
+            StreamBuffer sb;
+            if (!takeBuffer(m, sb)) continue;
+            sb.status = ok ? CAMERA3_BUFFER_STATUS_OK : CAMERA3_BUFFER_STATUS_ERROR;
+            sb.acquireFence = -1;
+            sb.releaseFence = -1;
+            if (!ok) {
+                NotifyMsg e;
+                memset(&e, 0, sizeof(e));
+                e.type = CAMERA3_MSG_ERROR;
+                e.msg.error.frameNumber = frame;
+                e.msg.error.errorStreamId = sb.streamId;
+                e.msg.error.errorCode = CAMERA3_MSG_ERROR_BUFFER;
+                errors.push_back(e);
+            }
+            out.push_back(std::move(sb));
+        }
+        mirrorFrames_.erase(it);
+    }
+
+    // A free anchor buffer for a request (lock_ held); false when there is none.
+    bool takeAnchor(camera3_stream_buffer_t& out) {
+        for (size_t i = 0; i < anchorHandles_.size(); ++i) {
+            if (anchorBusy_[i]) continue;
+            anchorBusy_[i] = 1;
+            out.stream = anchor_.get();
+            out.buffer = &anchorHandles_[i];
+            out.status = CAMERA3_BUFFER_STATUS_OK;
+            out.acquire_fence = -1;
+            out.release_fence = -1;
+            return true;
+        }
+        static std::atomic<int> logged{0};
+        if (!anchorHandles_.empty() && logged++ < 5) ALOGW("camera %d: no free anchor buffer", id_);
+        return false;
+    }
+
+    // Frees `buffer` if it is an anchor buffer (lock_ held).
+    bool releaseAnchor(const buffer_handle_t* buffer) {
+        if (anchorHandles_.empty() || buffer < anchorHandles_.data() ||
+            buffer >= anchorHandles_.data() + anchorHandles_.size()) {
+            return false;
+        }
+        anchorBusy_[buffer - anchorHandles_.data()] = 0;
+        return true;
     }
 
     // Rolls a failed configuration back: the streams the HAL knew stay (lock_ held).
@@ -577,6 +1044,12 @@ private:
     void stillChroma(const camera3_stream_buffer_t& b) {
         auto it = inflight_.find(b.buffer);
         if (it == inflight_.end() || !it->second->still || b.status != CAMERA3_BUFFER_STATUS_OK) return;
+        // Only the YUV photo frames: a RAW16 burst frame of the super night has no chroma plane.
+        switch (b.stream->format) {
+            case HAL_PIXEL_FORMAT_RAW16: case HAL_PIXEL_FORMAT_RAW10: case HAL_PIXEL_FORMAT_RAW12:
+            case HAL_PIXEL_FORMAT_RAW_OPAQUE: case HAL_PIXEL_FORMAT_BLOB: return;
+            default: break;
+        }
         if (b.release_fence >= 0) {
             struct pollfd p = {.fd = b.release_fence, .events = POLLIN, .revents = 0};
             while (poll(&p, 1, kFenceTimeoutMs) < 0 && errno == EINTR) {
@@ -587,6 +1060,31 @@ private:
         if (!ok || logged++ < 2) {
             ALOGI("camera %d: still frame %ux%u: chroma %s", id_, b.stream->width, b.stream->height,
                   ok ? "swapped to NV12" : "not swapped (unknown layout)");
+        }
+    }
+
+    // Config "rawscale": the RAW16 frames (the super night burst) rewritten in place before they
+    // go back to the core. The rodin ArcSoft super night takes MediaTek 14-bit RAW and subtracts a
+    // black level near 1024 from its own per-sensor table (getBlackLevel, keyed by the rodin camera
+    // mode); our 10-bit RAW with the black removed fell under it and the night photo came out
+    // nearly black (09/12/2026). Called with lock_ held, before takeBuffer.
+    void stillRaw(const camera3_stream_buffer_t& b) {
+        const SessionOptions::RawScale& s = options_.rawScale;
+        if (s.mul == 0 || b.status != CAMERA3_BUFFER_STATUS_OK || b.stream->format != HAL_PIXEL_FORMAT_RAW16) return;
+        if (inflight_.find(b.buffer) == inflight_.end()) return;
+        if (b.release_fence >= 0) {
+            struct pollfd p = {.fd = b.release_fence, .events = POLLIN, .revents = 0};
+            while (poll(&p, 1, kFenceTimeoutMs) < 0 && errno == EINTR) {
+            }
+        }
+        const auto start = std::chrono::steady_clock::now();
+        const bool ok = scaleRaw16(*b.buffer, b.stream->width, b.stream->height, s.mul, s.add, s.max);
+        const long ms = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - start).count());
+        static std::atomic<int> logged{0};
+        if (!ok || logged++ < 8) {
+            ALOGI("camera %d: RAW16 frame %ux%u: %s in %ld ms", id_, b.stream->width, b.stream->height,
+                  ok ? "rescaled" : "not rescaled (unknown layout)", ms);
         }
     }
 
@@ -690,9 +1188,20 @@ private:
                 merged = overlay(base, hal.settings);
             }
         }
+        std::shared_ptr<MiMetadata> zoomed;  // merged as the seamless zoom camera takes it
         if (merged) {
             const camera_metadata_t* own = hal.settings;
             hal.settings = settingsOf(merged);
+            float zoom = 0.0f;
+            zoomed = fusionSettings(hal.settings, options_, &zoom);
+            if (zoomed) {
+                hal.settings = settingsOf(zoomed);
+                gFusionZoom.store(zoom, std::memory_order_relaxed);
+                if (std::fabs(zoom - lastZoom_) > 0.005f) {
+                    ALOGI("camera %d: zoom %.2f (HAL crop up to %.1fx)", id_, zoom, options_.fusionHalMax);
+                    lastZoom_ = zoom;
+                }
+            }
             if (first) {
                 ALOGI("camera %d: first settings: %zu core entries (fps %s), %zu sent (fps %s)", id_,
                       own != nullptr ? get_camera_metadata_entry_count(own) : 0, fpsRange(own).c_str(),
@@ -719,6 +1228,48 @@ private:
                 hal.settings = settingsOf(streaming);
                 still = true;
                 ALOGI("camera %d: frame %u: still capture sent as preview", id_, request.frameNumber);
+            }
+        }
+        // Config "nightexp": a super night burst frame (a RAW16 buffer while the scene is dark) goes
+        // with manual exposure. The MediaTek HAL lengthens the burst frames itself from the super
+        // night checker; the Samsung HAL kept the preview's exposure, and the merged night RAW came
+        // out at 12-18 DN of 1023 (09/12/2026). Exposure × ISO of the last auto-exposed frame times
+        // the gain, spent on the exposure time up to the cap first, then on ISO.
+        std::shared_ptr<MiMetadata> nightSettings;
+        const SessionOptions::Night& night = options_.night;
+        if (night.expGain > 0 && night.dark && night.dark->load() && night.autoExposureNs && night.autoIso) {
+            bool raw = false;
+            {
+                std::lock_guard lock(lock_);
+                for (const auto& b : request.outputBuffers) {
+                    auto it = streams_.find(b.streamId);
+                    raw |= it != streams_.end() && it->second->stream.format == HAL_PIXEL_FORMAT_RAW16;
+                }
+            }
+            const int64_t baseNs = night.autoExposureNs->load(std::memory_order_relaxed);
+            const int32_t baseIso = night.autoIso->load(std::memory_order_relaxed);
+            const camera_metadata_t* from = hal.settings;
+            if (raw && from == nullptr) {
+                std::lock_guard lock(lock_);
+                if (state_) from = settingsOf(state_);
+            }
+            if (raw && from != nullptr && baseNs > 0 && baseIso > 0) {
+                const double want = static_cast<double>(baseNs) * baseIso * night.expGain;  // ns × ISO
+                int64_t exposureNs = std::min<int64_t>(static_cast<int64_t>(want / baseIso),
+                                                       static_cast<int64_t>(night.expMaxMs * 1e6));
+                exposureNs = std::max<int64_t>(exposureNs, baseNs);
+                int32_t iso = static_cast<int32_t>(std::lround(want / static_cast<double>(exposureNs)));
+                iso = std::clamp(iso, std::min(baseIso, night.expMaxIso), night.expMaxIso);
+                Metadata own(clone_camera_metadata(from));
+                uint8_t aeOff = ANDROID_CONTROL_AE_MODE_OFF;
+                own.update(ANDROID_CONTROL_AE_MODE, &aeOff, TYPE_BYTE, 1);
+                own.update(ANDROID_SENSOR_EXPOSURE_TIME, &exposureNs, TYPE_INT64, 1);
+                own.update(ANDROID_SENSOR_SENSITIVITY, &iso, TYPE_INT32, 1);
+                own.update(ANDROID_SENSOR_FRAME_DURATION, &exposureNs, TYPE_INT64, 1);
+                nightSettings = std::make_shared<MiMetadata>(Metadata::create(own.toAndroidMetaReleaseImpl()));
+                hal.settings = settingsOf(nightSettings);
+                ALOGI("camera %d: frame %u: night burst frame at %.1f ms ISO %d (auto %.1f ms ISO %d, x%.1f)", id_,
+                      request.frameNumber, exposureNs / 1e6, iso, baseNs / 1e6, baseIso, night.expGain);
             }
         }
         // With HAL buffer management (the framework side declares it for the core) the core also
@@ -763,9 +1314,19 @@ private:
         // buffer of each missing stream, asked from the core, and gives it back when the HAL
         // returns it; the core never sees it in a result.
         std::vector<StreamBuffer> companions = companionBuffers(buffers);
+        if (!addPrimaryFor(buffers, companions)) {
+            if (!companions.empty()) callback_->returnStreamBuffers(companions);
+            if (carried) {
+                std::lock_guard lock(lock_);
+                if (!pendingSettings_) pendingSettings_ = carried;
+            }
+            return INTERNAL_ERROR;
+        }
         const size_t asked = buffers.size();
         buffers.insert(buffers.end(), companions.begin(), companions.end());
         outputs.resize(buffers.size());
+        outputs.reserve(buffers.size() + 1);  // the anchor buffer: `registered` points into outputs
+        std::vector<camera3_stream_buffer_t> halOutputs;  // outputs without the mirror buffers
         std::vector<camera3_stream_buffer_t*> registered;
         int status = OK;
         {
@@ -791,14 +1352,31 @@ private:
                 for (auto* b : registered) unprepare(*b);
                 for (const auto& c : companions) companionFrames_.erase({request.frameNumber, c.streamId});
                 if (carried && !pendingSettings_) pendingSettings_ = carried;
+            } else {
+                camera3_stream_buffer_t anchor = {};
+                if (takeAnchor(anchor)) outputs.push_back(anchor);
+                // Mirror buffers stay here until the primary stream's frame comes back.
+                bool primaryGoes = false;
+                for (const auto& o : outputs) {
+                    const bool mirror = isMirror(o.stream);
+                    if (mirror) {
+                        mirrorFrames_[request.frameNumber].push_back(o);
+                    } else {
+                        halOutputs.push_back(o);
+                        primaryGoes |= primaryYuv_ >= 0 && o.stream == &streams_.at(primaryYuv_)->stream;
+                    }
+                }
+                if (!primaryGoes && mirrorFrames_.count(request.frameNumber) != 0) {
+                    ALOGW("camera %d: frame %u: no primary YUV buffer for its copy", id_, request.frameNumber);
+                }
             }
         }
         if (status != OK) {
             if (!companions.empty()) callback_->returnStreamBuffers(companions);
             return status;
         }
-        hal.num_output_buffers = static_cast<uint32_t>(outputs.size());
-        hal.output_buffers = outputs.data();
+        hal.num_output_buffers = static_cast<uint32_t>(halOutputs.size());
+        hal.output_buffers = halOutputs.data();
         if (!request.physicalCameraSettings.empty() &&
             device_->common.version >= CAMERA_DEVICE_API_VERSION_3_5) {
             for (const auto& p : request.physicalCameraSettings) {
@@ -816,6 +1394,13 @@ private:
                 afMode_ = e.data.u8[0];
             }
         }
+        if (options_.fusionHalMax > 0.0f) {
+            // lastZoom_ is the zoom of these settings (sticky: unchanged settings keep it).
+            const float crop = std::max(1.0f, lastZoom_ / options_.fusionHalMax);
+            std::lock_guard lock(lock_);
+            for (const auto& o : outputs)
+                if (o.buffer != nullptr && o.stream != anchor_.get()) markCrop(*o.buffer, crop);
+        }
         int err = device_->ops->process_capture_request(device_, &hal);
         if (err == 0) progress(requests_, "request", hal.num_output_buffers);
         if (err != 0) {
@@ -823,6 +1408,8 @@ private:
             {
                 std::lock_guard lock(lock_);
                 for (auto* b : registered) unprepare(*b);
+                for (const auto& b : outputs) releaseAnchor(b.buffer);
+                mirrorFrames_.erase(request.frameNumber);
                 for (const auto& c : companions) companionFrames_.erase({request.frameNumber, c.streamId});
                 if (carried && !pendingSettings_) pendingSettings_ = carried;
             }
@@ -841,6 +1428,12 @@ private:
             resend_ = steady != nullptr;
             state_ = steady ? steady : merged;
         }
+        if (nightSettings) {
+            // The HAL repeats the last settings on a request without any: the next one carries
+            // the auto-exposed state again.
+            std::lock_guard lock(lock_);
+            resend_ = true;
+        }
         return OK;
     }
 
@@ -857,19 +1450,32 @@ private:
         CaptureResult& out = results[0];
         out.frameNumber = r->frame_number;
         out.partialResult = r->partial_result;
-        out.result = resultCopy(r->result, id_, afMode_.load());
+        out.result = resultCopy(r->result, id_, afMode_.load(), options_, &activePhysical_);
         out.inputBuffer.streamId = -1;
         out.inputBuffer.acquireFence = -1;
         out.inputBuffer.releaseFence = -1;
         std::vector<int> fences;
         std::vector<StreamBuffer> giveBack;
+        bool anchorOnly = false;  // an anchor buffer came back (the core never sees it)
+        std::vector<StreamBuffer> mirrored;  // mirror buffers filled from this result's primary buffer
+        std::vector<NotifyMsg> mirrorErrors;
         {
             std::lock_guard lock(lock_);
             for (uint32_t i = 0; i < r->num_output_buffers; ++i) {
                 const camera3_stream_buffer_t& b = r->output_buffers[i];
+                if (releaseAnchor(b.buffer)) {
+                    if (b.release_fence >= 0) fences.push_back(b.release_fence);
+                    anchorOnly = true;
+                    continue;
+                }
                 StreamBuffer sb;
                 bool companion = false;
                 stillChroma(b);
+                stillRaw(b);
+                if (primaryYuv_ >= 0 && streams_.count(primaryYuv_) != 0 &&
+                    b.stream == &streams_.at(primaryYuv_)->stream) {
+                    fillMirrors(r->frame_number, b, mirrored, mirrorErrors);
+                }
                 if (!takeBuffer(b, sb, &companion)) {
                     ALOGE("camera %d: frame %u: unknown output buffer", id_, r->frame_number);
                     if (b.release_fence >= 0) fences.push_back(b.release_fence);
@@ -897,7 +1503,9 @@ private:
                 }
                 if (r->input_buffer->release_fence >= 0) fences.push_back(r->input_buffer->release_fence);
             }
+            for (auto& m : mirrored) out.outputBuffers.push_back(std::move(m));
         }
+        if (!mirrorErrors.empty()) callback_->notify(mirrorErrors);
         for (int fd : fences) consumeFence(fd);
         if (device_->common.version >= CAMERA_DEVICE_API_VERSION_3_5) {
             for (uint32_t i = 0; i < r->num_physcam_metadata; ++i) {
@@ -908,9 +1516,9 @@ private:
             }
         }
         if (!giveBack.empty()) callback_->returnStreamBuffers(giveBack);
-        // A result that only carried companion buffers is not the core's.
+        // A result that only carried companion or anchor buffers is not the core's.
         if (r->result == nullptr && out.outputBuffers.empty() && r->input_buffer == nullptr &&
-            r->num_physcam_metadata == 0 && !giveBack.empty()) {
+            r->num_physcam_metadata == 0 && (!giveBack.empty() || anchorOnly)) {
             return;
         }
         progress(results_, "result", static_cast<uint32_t>(out.outputBuffers.size()));
@@ -971,6 +1579,7 @@ private:
             out.msg.error.errorStreamId = -1;
             if (m->message.error.error_stream != nullptr) {
                 std::lock_guard lock(lock_);
+                if (anchor_ && m->message.error.error_stream == anchor_.get()) return;  // the adapter's own
                 for (const auto& [id, entry] : streams_) {
                     if (&entry->stream == m->message.error.error_stream) out.msg.error.errorStreamId = id;
                 }
@@ -1016,13 +1625,43 @@ private:
     static void onReturnBuffers(const camera3_callback_ops_t*, uint32_t,
                                 const camera3_stream_buffer_t* const*) {}
 
+    // The Samsung HAL keeps a CameraParameters extension in camera3_device_ops reserved[0]
+    // (HAL3_camera_device_set_parameters(const camera3_device*, const char*)). Its first call
+    // after open runs setParameters_vendor, which starts the HAL plugin loader thread: on the
+    // seamless zoom camera 20 that loads the triple fusion UniPlugins and hands them to the
+    // fusion wrapper, without which the first request fails.
+    void setHalParameters() {
+        if (halParams_.empty()) return;
+        using SetParameters = int (*)(const camera3_device_t*, const char*);
+        void* entry = device_->ops->reserved[0];
+        if (entry == nullptr) {
+            ALOGW("camera %d: the HAL has no set_parameters extension", id_);
+            return;
+        }
+        int err = reinterpret_cast<SetParameters>(entry)(device_, halParams_.c_str());
+        ALOGI("camera %d: set_parameters \"%s\": %d", id_, halParams_.c_str(), err);
+    }
+
     struct Entry {
         const native_handle_t* raw = nullptr;
         buffer_handle_t imported = nullptr;
     };
 
     camera3_device_t* device_;
-    const int id_;
+    const SessionOptions options_;
+    const int id_;  // framework id
+    const std::string halParams_;
+    float lastZoom_ = 0.0f;  // the last zoom logged (processOne, one request at a time)
+    // The anchor preview stream of a seamless zoom camera (addAnchor) and its buffers (lock_).
+    std::unique_ptr<camera3_stream_t> anchor_;
+    std::vector<AHardwareBuffer*> anchorBuffers_;
+    std::vector<buffer_handle_t> anchorHandles_;
+    std::vector<char> anchorBusy_;
+    // Mirror YUV streams of a seamless zoom camera (configureStreams; lock_): kept out of the HAL,
+    // filled with a copy of the primary stream's frame. mirrorFrames_: frame -> its mirror buffers.
+    int32_t primaryYuv_ = -1;
+    std::set<int32_t> mirrors_;
+    std::map<uint32_t, std::vector<camera3_stream_buffer_t>> mirrorFrames_;
     std::shared_ptr<IMicamDeviceCallback> callback_;
     Callbacks ops_ = {};
     std::mutex configureLock_;
@@ -1032,6 +1671,7 @@ private:
     uint64_t returnedCount_ = 0;  // buffers given back to the core (bufferReturned)
     std::shared_ptr<MiMetadata> pendingSettings_;  // of a metadata-only request, for the next one
     std::atomic<int> afMode_{-1};  // android.control.afMode last sent to the HAL (resultCopy)
+    std::atomic<int> activePhysical_{-1};  // the HAL's last activePhysicalId (resultCopy, logs)
     std::set<int> previewSet_;  // streams of the last request with more than one buffer
     std::set<std::pair<uint32_t, int>> companionFrames_;  // (frame, stream) of companion buffers
     bool closed_ = false;
@@ -1078,7 +1718,7 @@ uint32_t toHalOperationMode(int32_t mode) {
     return CAMERA3_STREAM_CONFIGURATION_NORMAL_MODE;
 }
 
-std::shared_ptr<IMicamDeviceSession> openSession(camera_module_t* module, int id,
+std::shared_ptr<IMicamDeviceSession> openSession(camera_module_t* module, const SessionOptions& options,
                                                  const std::shared_ptr<IMicamDeviceCallback>& callback,
                                                  int* status) {
     *status = OK;
@@ -1086,6 +1726,7 @@ std::shared_ptr<IMicamDeviceSession> openSession(camera_module_t* module, int id
         *status = ILLEGAL_ARGUMENT;
         return nullptr;
     }
+    const int id = options.halId;
     std::string name = std::to_string(id);
     hw_device_t* hw = nullptr;
     int err = module->common.methods->open(&module->common, name.c_str(), &hw);
@@ -1101,7 +1742,7 @@ std::shared_ptr<IMicamDeviceSession> openSession(camera_module_t* module, int id
         *status = ILLEGAL_ARGUMENT;
         return nullptr;
     }
-    auto session = std::make_shared<Session>(device, id, callback);
+    auto session = std::make_shared<Session>(device, options, callback);
     err = session->initialize();
     if (err != 0) {
         ALOGE("camera %d: initialize: %d", id, err);
@@ -1109,8 +1750,24 @@ std::shared_ptr<IMicamDeviceSession> openSession(camera_module_t* module, int id
         *status = toStatus(err);
         return nullptr;
     }
-    ALOGI("camera %d: session open (device API 0x%x)", id, device->common.version);
+    ALOGI("camera %d: session open as camera %d (device API 0x%x)", id, options.frameworkId, device->common.version);
     return session;
 }
 
 }  // namespace hyos::micam
+
+// For the fusion UniPlugins in the same process (modules/exynos990/camera/fusion, which look it up
+// with dlsym): the Samsung zoom ratio of the last request of camera 20, 0 before any.
+extern "C" __attribute__((visibility("default"))) float hyos_micam_fusion_zoom() {
+    return hyos::micam::gFusionZoom.load(std::memory_order_relaxed);
+}
+
+// For the MIVI service scaler (service/scaler.cpp): the zoom to crop from the centre of the buffer
+// whose DMA-BUF is `fd` (the seamless zoom camera's request past the HAL crop), 1 for any other.
+extern "C" __attribute__((visibility("default"))) float hyos_micam_fusion_crop(int fd) {
+    const uint64_t inode = hyos::micam::inodeOf(fd);
+    if (inode == 0) return 1.0f;
+    std::lock_guard lock(hyos::micam::gCropLock);
+    auto it = hyos::micam::gCropByInode.find(inode);
+    return it != hyos::micam::gCropByInode.end() ? it->second : 1.0f;
+}

@@ -25,6 +25,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 #include <utility>
 
@@ -238,6 +239,58 @@ bool swapChroma(buffer_handle_t handle, uint32_t width, uint32_t height) {
     }
     auto* tail = reinterpret_cast<uint8_t*>(words + count);
     for (size_t i = 0; i + 1 < chroma % sizeof(uint64_t); i += 2) std::swap(tail[i], tail[i + 1]);
+    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW;
+    ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+    munmap(map, static_cast<size_t>(size));
+    return true;
+}
+
+bool copyFrame(buffer_handle_t from, buffer_handle_t to, uint32_t width, uint32_t height) {
+    if (from == nullptr || to == nullptr || from->numFds < 1 || to->numFds < 1 || width == 0 || height == 0) {
+        return false;
+    }
+    const size_t bytes = static_cast<size_t>(width) * height * 3 / 2;
+    const int src = from->data[0], dst = to->data[0];
+    const off_t srcSize = lseek(src, 0, SEEK_END), dstSize = lseek(dst, 0, SEEK_END);
+    if (srcSize < 0 || dstSize < 0 || static_cast<size_t>(srcSize) < bytes || static_cast<size_t>(dstSize) < bytes) {
+        return false;
+    }
+    void* in = mmap(nullptr, static_cast<size_t>(srcSize), PROT_READ, MAP_SHARED, src, 0);
+    if (in == MAP_FAILED) return false;
+    void* out = mmap(nullptr, static_cast<size_t>(dstSize), PROT_READ | PROT_WRITE, MAP_SHARED, dst, 0);
+    if (out == MAP_FAILED) {
+        munmap(in, static_cast<size_t>(srcSize));
+        return false;
+    }
+    dma_buf_sync read{DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ}, write{DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE};
+    ioctl(src, DMA_BUF_IOCTL_SYNC, &read);
+    ioctl(dst, DMA_BUF_IOCTL_SYNC, &write);
+    memcpy(out, in, bytes);
+    read.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
+    write.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE;
+    ioctl(src, DMA_BUF_IOCTL_SYNC, &read);
+    ioctl(dst, DMA_BUF_IOCTL_SYNC, &write);
+    munmap(out, static_cast<size_t>(dstSize));
+    munmap(in, static_cast<size_t>(srcSize));
+    return true;
+}
+
+bool scaleRaw16(buffer_handle_t handle, uint32_t width, uint32_t height, int mul, int add, int max) {
+    if (handle == nullptr || handle->numFds < 1 || width == 0 || height == 0 || mul < 1) return false;
+    const int fd = handle->data[0];
+    const off_t size = lseek(fd, 0, SEEK_END);
+    const size_t count = static_cast<size_t>(width) * height;
+    if (size < 0 || static_cast<size_t>(size) < count * sizeof(uint16_t)) return false;
+    void* map = mmap(nullptr, static_cast<size_t>(size), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (map == MAP_FAILED) return false;
+    dma_buf_sync sync{DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW};
+    ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+    auto* px = static_cast<uint16_t*>(map);
+    const uint32_t m = static_cast<uint32_t>(mul), a = static_cast<uint32_t>(add), top = static_cast<uint32_t>(max);
+    for (size_t i = 0; i < count; ++i) {
+        const uint32_t v = px[i] * m + a;
+        px[i] = static_cast<uint16_t>(v < top ? v : top);
+    }
     sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW;
     ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
     munmap(map, static_cast<size_t>(size));

@@ -7,7 +7,9 @@
 // Semi-planar YUV 4:2:0 on both sides, chroma order kept (the Samsung HAL fills the preview as
 // NV21 and the app sink is NV21; the photo frames are NV12 on both sides of the photo graphs),
 // except into the recording buffers (Exynos NV12M, layoutOf), whose chroma is swapped to U-V.
-// Scaling: libyuv ScalePlane + UVScale, bilinear, in parallel horizontal bands (scaleBands), from
+// Scaling and copies run on the Exynos MSCL hardware scaler through our own V4L2 client
+// (src/hwscaler.h) when both buffers are DMA-BUFs it can describe (08/12/2026); otherwise on the CPU:
+// libyuv ScalePlane + UVScale, bilinear, in parallel horizontal bands (scaleBands), from
 // the vendor's libyuv.so, loaded on first use; NV12Scale without those, nearest neighbour without
 // libyuv. The box filter read every source line and took 20-50 ms per 4032x3024 frame, enough for
 // the Xiaomi FPSChecker to flag frame drops (06/12/2026). Same size: plane copies. By At30c, GPL-3.0-or-later.
@@ -20,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -30,12 +33,16 @@
 
 #include <log/log.h>
 
+#include "../src/hwscaler.h"
+
 namespace {
 
 struct ImageBuffer {  // mialgo2::MiImageBuffer, the fields used here
     uint32_t format, width, height, stride, scanline, planes;
     uint8_t* plane[3];
+    int fd[3];  // +48: the DMA-BUF of each plane
 };
+static_assert(__builtin_offsetof(ImageBuffer, fd) == 48, "MiImageBuffer layout");
 
 constexpr char kTag[] = "HyosMicamScaler";
 
@@ -97,9 +104,32 @@ Region regionOf(const void* address) {
 // mapped here once per buffer: the engine maps the luma only. The chroma DMA-BUF comes from
 // hyos_mapper_nv12m_chroma of the Stable-C mapper loaded in this process (graphics_aidl
 // mapper.cpp), looked up until the mapper is loaded. nullptr for any other buffer.
+using ChromaQuery = int (*)(const char*, int*, uint64_t*, uint32_t*);
+
+ChromaQuery chromaQuery() {
+    static std::atomic<ChromaQuery> query{nullptr};
+    ChromaQuery fn = query.load();
+    if (fn != nullptr) return fn;
+    void* lib = dlopen("/vendor/lib64/hw/mapper.exynos990_compat.so", RTLD_NOW | RTLD_NOLOAD);
+    if (lib == nullptr) lib = dlopen("mapper.exynos990_compat.so", RTLD_NOW | RTLD_NOLOAD);
+    if (lib != nullptr) fn = reinterpret_cast<ChromaQuery>(dlsym(lib, "hyos_mapper_nv12m_chroma"));
+    if (fn != nullptr) query.store(fn);
+    return fn;
+}
+
+// A new fd of the chroma DMA-BUF of the NV12M buffer whose luma DMA-BUF is `name` (the caller
+// closes it), or -1.
+int nv12mChromaFd(const char* name) {
+    const ChromaQuery fn = chromaQuery();
+    int fd = -1;
+    uint64_t bytes = 0;
+    uint32_t stride = 0;
+    if (fn == nullptr || name[0] == '\0' || fn(name, &fd, &bytes, &stride) == 0) return -1;
+    return fd;
+}
+
 uint8_t* nv12mChroma(const char* name, uint64_t needed) {
-    using Fn = int (*)(const char*, int*, uint64_t*, uint32_t*);
-    static std::atomic<Fn> query{nullptr};
+    using Fn = ChromaQuery;
     struct Mapping {
         std::string name;
         uint8_t* address;
@@ -109,14 +139,8 @@ uint8_t* nv12mChroma(const char* name, uint64_t needed) {
     static std::vector<Mapping> mapped;  // most recent last, at most kMappings
     constexpr size_t kMappings = 16;
     if (name[0] == '\0') return nullptr;
-    Fn fn = query.load();
-    if (fn == nullptr) {
-        void* lib = dlopen("/vendor/lib64/hw/mapper.exynos990_compat.so", RTLD_NOW | RTLD_NOLOAD);
-        if (lib == nullptr) lib = dlopen("mapper.exynos990_compat.so", RTLD_NOW | RTLD_NOLOAD);
-        if (lib != nullptr) fn = reinterpret_cast<Fn>(dlsym(lib, "hyos_mapper_nv12m_chroma"));
-        if (fn == nullptr) return nullptr;
-        query.store(fn);
-    }
+    const Fn fn = chromaQuery();
+    if (fn == nullptr) return nullptr;
     std::lock_guard guard(lock);
     for (const Mapping& m : mapped) {
         if (m.name == name) return m.address;
@@ -145,6 +169,10 @@ struct Planes {
     uint8_t* uv;
     int stride;
     bool uFirst = false;  // chroma in U-V order (NV12): written swapped from the NV21 sources
+    // For the hardware scaler (scaleHardware): the luma DMA-BUF maps from plane[0] (offset 0) to
+    // its end, and the region name, which finds the NV12M chroma DMA-BUF.
+    bool fdAtStart = false;
+    std::string region;
 };
 
 // The layout the engine announces does not always fit the buffer, which is checked against the
@@ -165,7 +193,17 @@ enum class Layout { kAnnounced, kWidthStride, kChromaAfterLuma, kNv12M };
 struct Known {
     Layout layout;
     uint8_t* chroma;  // kNv12M
+    bool fdAtStart;   // fd[0] is the DMA-BUF mapped at plane[0], from its start (same size)
+    std::string region;
 };
+
+// Bytes of a DMA-BUF (its file size), 0 if not one.
+uint64_t dmabufSize(int fd) {
+    if (fd < 0) return 0;
+    const off_t size = lseek(fd, 0, SEEK_END);
+    lseek(fd, 0, SEEK_SET);
+    return size > 0 ? static_cast<uint64_t>(size) : 0;
+}
 
 Known layoutOf(const ImageBuffer* b, int stride, const uint8_t* uv) {
     static std::mutex lock;
@@ -197,15 +235,18 @@ Known layoutOf(const ImageBuffer* b, int stride, const uint8_t* uv) {
                static_cast<uint64_t>(uv - b->plane[0]) + chroma > bytes && luma + chroma <= bytes) {
         layout = Layout::kChromaAfterLuma;
     }
+    const uint64_t fdBytes = dmabufSize(b->fd[0]);
+    const bool fdAtStart = bytes != 0 && fdBytes == bytes;
     if (known.size() > 64) known.clear();
-    known.emplace(key, Known{layout, chroma12});
-    __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u stride %d, chroma at +%td, in %" PRIu64 " mapped bytes: %s",
+    known.emplace(key, Known{layout, chroma12, fdAtStart, region.name});
+    __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u stride %d, chroma at +%td, in %" PRIu64 " mapped bytes: %s; fd %d %d %d (%" PRIu64 " bytes)%s",
                         b->width, b->height, stride, uv - b->plane[0], bytes,
                         layout == Layout::kNv12M             ? "Exynos NV12M, chroma written as U-V in its own buffer"
                         : layout == Layout::kWidthStride     ? "stride taken as the width, chroma after the luma"
                         : layout == Layout::kChromaAfterLuma ? "chroma moved right after the luma"
-                                                             : "as announced");
-    return Known{layout, chroma12};
+                                                             : "as announced",
+                        b->fd[0], b->fd[1], b->fd[2], fdBytes, fdAtStart ? ", hardware scaler usable" : "");
+    return Known{layout, chroma12, fdAtStart, region.name};
 }
 
 Planes planesOf(const ImageBuffer* b) {
@@ -218,7 +259,7 @@ Planes planesOf(const ImageBuffer* b) {
     const Known layout = layoutOf(b, stride, uv);
     switch (layout.layout) {
         case Layout::kNv12M:
-            return {b->plane[0], layout.chroma, stride, true};
+            return {b->plane[0], layout.chroma, stride, true, layout.fdAtStart, layout.region};
         case Layout::kWidthStride:
             stride = static_cast<int>(b->width);
             [[fallthrough]];
@@ -228,7 +269,7 @@ Planes planesOf(const ImageBuffer* b) {
         case Layout::kAnnounced:
             break;
     }
-    return {b->plane[0], uv, stride};
+    return {b->plane[0], uv, stride, false, layout.fdAtStart, layout.region};
 }
 
 void nearest(const Planes& s, uint32_t sw, uint32_t sh, const Planes& d, uint32_t dw, uint32_t dh) {
@@ -303,8 +344,80 @@ void swapChroma(const Planes& d, uint32_t width, uint32_t height) {
     }
 }
 
-std::atomic<int64_t> gScaleUs{0};
+// The MSCL description of a buffer (hwscaler.h): its luma DMA-BUF from offset 0, the luma rows the
+// chroma follows (single-buffer layouts) or the NV12M chroma DMA-BUF (a new fd in *chromaFd, which
+// the caller closes). False when the buffer does not fit the hardware.
+bool hardwareFrame(const ImageBuffer* b, const Planes& p, hyos::mscl::Frame& f, int* chromaFd) {
+    if (!p.fdAtStart || b->fd[0] < 0 || p.stride <= 0) return false;
+    f.stride = static_cast<uint32_t>(p.stride);
+    f.fd[0] = b->fd[0];
+    f.rect = {0, 0, b->width, b->height};
+    if (p.uFirst) {
+        *chromaFd = nv12mChromaFd(p.region.c_str());
+        if (*chromaFd < 0) return false;
+        f.format = hyos::mscl::Format::kNv12M;
+        f.rows = b->height;
+        f.fd[1] = *chromaFd;
+        return true;
+    }
+    const uint64_t offset = static_cast<uint64_t>(p.uv - p.y);
+    if (p.uv < p.y || offset % f.stride != 0) return false;
+    f.format = hyos::mscl::Format::kNv21;  // the chroma order is kept, whatever it is
+    f.rows = static_cast<uint32_t>(offset / f.stride);
+    return f.rows >= b->height;
+}
+
 constexpr int kTimingEvery = 120;  // scaled calls between two timing lines
+std::atomic<int> gHardware{0}, gHardwareFailed{0};
+std::atomic<int64_t> gHardwareUs{0};
+
+// The zoom the seamless zoom camera's request left past the HAL crop for the buffer `fd`
+// (hyos_micam_fusion_crop of libmicamera_adapter.so, in this process), 1 when there is none.
+float fusionCrop(int fd) {
+    using CropFn = float (*)(int);
+    static const CropFn fn = [] {
+        void* sym = dlsym(RTLD_DEFAULT, "hyos_micam_fusion_crop");
+        if (sym == nullptr) {
+            if (void* lib = dlopen("libmicamera_adapter.so", RTLD_NOW | RTLD_NOLOAD)) sym = dlsym(lib, "hyos_micam_fusion_crop");
+        }
+        __android_log_print(ANDROID_LOG_INFO, kTag, "fusion crop %s", sym != nullptr ? "found" : "not found");
+        return reinterpret_cast<CropFn>(sym);
+    }();
+    return fn != nullptr && fd >= 0 ? fn(fd) : 1.0f;
+}
+
+// The scale (or copy) on the MSCL of the `crop` rect of the source. False: the CPU does it.
+bool scaleHardware(ImageBuffer* dst, ImageBuffer* src, const Planes& s, const Planes& d,
+                   const hyos::mscl::Rect& crop) {
+    hyos::mscl::Frame fs, fd;
+    int chroma[2] = {-1, -1};
+    bool ok = hardwareFrame(src, s, fs, &chroma[0]) && hardwareFrame(dst, d, fd, &chroma[1]);
+    fs.rect = crop;
+    ok = ok && hyos::mscl::ratioSupported(crop.w, fd.rect.w) && hyos::mscl::ratioSupported(crop.h, fd.rect.h);
+    if (ok && s.uFirst) ok = false;  // NV12M sources are not expected (the CPU swaps their chroma)
+    const auto start = std::chrono::steady_clock::now();
+    ok = ok && hyos::mscl::scale(fs, fd);
+    for (int c : chroma)
+        if (c >= 0) close(c);
+    if (!ok) {
+        if (gHardwareFailed++ < 4)
+            __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u -> %ux%u: CPU (hardware scaler not usable)",
+                                src->width, src->height, dst->width, dst->height);
+        return false;
+    }
+    const int64_t total = gHardwareUs += std::chrono::duration_cast<std::chrono::microseconds>(
+                                                 std::chrono::steady_clock::now() - start).count();
+    const int n = ++gHardware;
+    if (n == 1) __android_log_print(ANDROID_LOG_INFO, kTag, "hardware scaler (MSCL) in use");
+    if (n % kTimingEvery == 0) {
+        gHardwareUs -= total;
+        __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u -> %ux%u: %" PRId64 " us per call on the MSCL (last %d)",
+                            src->width, src->height, dst->width, dst->height, total / kTimingEvery, kTimingEvery);
+    }
+    return true;
+}
+
+std::atomic<int64_t> gScaleUs{0};
 std::atomic<int> gScaled{0};
 
 }  // namespace
@@ -316,12 +429,34 @@ extern "C" __attribute__((visibility("default"))) int hyos_micam_resize(ImageBuf
         __android_log_print(ANDROID_LOG_ERROR, kTag, "bad buffers");
         return -1;
     }
-    const Planes s = planesOf(src), d = planesOf(dst);
-    const uint32_t sw = src->width, sh = src->height, dw = dst->width, dh = dst->height;
+    Planes s = planesOf(src);
+    const Planes d = planesOf(dst);
+    uint32_t sw = src->width, sh = src->height;
+    const uint32_t dw = dst->width, dh = dst->height;
     const int call = gCalls++;
     if (call < 2) {
         __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u (fmt %#x, stride %d) -> %ux%u (fmt %#x, stride %d)",
                             sw, sh, src->format, s.stride, dw, dh, dst->format, d.stride);
+    }
+    // A frame of the seamless zoom camera past its HAL crop: the centred 1/zoom of it (even).
+    hyos::mscl::Rect crop{0, 0, sw, sh};
+    const float zoom = s.uFirst ? 1.0f : fusionCrop(src->fd[0]);
+    if (zoom > 1.001f) {
+        crop.w = std::max<uint32_t>(4, static_cast<uint32_t>(sw / zoom) & ~1u);
+        crop.h = std::max<uint32_t>(4, static_cast<uint32_t>(sh / zoom) & ~1u);
+        crop.x = ((sw - crop.w) / 2) & ~1u;
+        crop.y = ((sh - crop.h) / 2) & ~1u;
+        static std::atomic<int> logged{0};
+        if (logged++ % 300 == 0)
+            __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u: fusion crop %.2f -> %ux%u at %u,%u", sw, sh, zoom,
+                                crop.w, crop.h, crop.x, crop.y);
+    }
+    if (scaleHardware(dst, src, s, d, crop)) return 0;
+    if (zoom > 1.001f) {  // the CPU paths below scale the whole of s: move it to the crop
+        s.y += static_cast<uint64_t>(crop.y) * s.stride + crop.x;
+        s.uv += static_cast<uint64_t>(crop.y / 2) * s.stride + crop.x;
+        sw = crop.w;
+        sh = crop.h;
     }
     if (sw == dw && sh == dh) {
         copyPlane(s.y, s.stride, d.y, d.stride, dw, dh);

@@ -67,10 +67,11 @@ class Provider;
 Provider* gProvider;  // for the C module callbacks; the provider is a process singleton
 
 struct CameraState {
-    int id = 0;
+    int id = 0;  // framework id (config "camera ... <as>")
     int role = 0;
     int resourceCost = 100;
-    std::vector<int> conflicting;
+    std::vector<int> conflicting;  // framework ids
+    SessionOptions session;  // Samsung id, set_parameters string, seamless zoom
     camera_metadata_t* characteristics = nullptr;  // owned
 };
 
@@ -91,7 +92,7 @@ public:
 
     int setTorchMode(TorchMode mode) override {
         if (module_->set_torch_mode == nullptr) return OPERATION_NOT_SUPPORTED;
-        std::string id = std::to_string(state_->id);
+        std::string id = std::to_string(state_->session.halId);
         int err = module_->set_torch_mode(id.c_str(), mode == TorchMode::ON);
         if (err != 0) ALOGW("camera %d: set_torch_mode %d: %d", state_->id, static_cast<int>(mode), err);
         return toStatus(err);
@@ -100,7 +101,7 @@ public:
     int open(const std::shared_ptr<IMicamDeviceCallback>& callback,
              std::shared_ptr<IMicamDeviceSession>& session) override {
         int status = OK;
-        session = openSession(module_, state_->id, callback, &status);
+        session = openSession(module_, state_->session, callback, &status);
         return status;
     }
 
@@ -140,7 +141,7 @@ public:
         combination.num_streams = static_cast<uint32_t>(streams.size());
         combination.streams = streams.data();
         combination.operation_mode = toHalOperationMode(config.operationMode);
-        int err = module_->is_stream_combination_supported(state_->id, &combination);
+        int err = module_->is_stream_combination_supported(state_->session.halId, &combination);
         if (err == 0) supported = true;
         return err == 0 || err == -EINVAL ? OK : toStatus(err);
     }
@@ -290,33 +291,215 @@ private:
             }
             ALOGI("Samsung vendor tags: %d in %zu sections", count, sections_.size());
         }
-        // Xiaomi sections: one per distinct prefix, numbered after the Samsung ones.
-        std::map<std::string, size_t> xiaomiIndex;
-        size_t first = sections_.size(), skipped = 0;
+        // Tags with a fixed id (MediaTek ids the rodin plugins read by number, 08/12/2026): their
+        // own sections, by name. A Samsung tag already at the id serves it when the type matches
+        // (the name becomes an alias); the numbered Xiaomi sections below skip their sections.
+        std::map<uint32_t, int> samsungTypes;
+        for (const auto& s : sections_) {
+            for (const auto& t : s.tags) samsungTypes[t.tagId] = t.tagType;
+        }
+        std::set<uint32_t> reserved(config.reserved.begin(), config.reserved.end());
+        std::map<std::string, size_t> fixedIndex;
+        size_t first = sections_.size(), skipped = 0, fixed = 0;
         for (const auto& tag : config.tags) {
+            if (tag.id == 0) continue;
+            reserved.insert(tag.id >> 16);
+            if (names.count(tag.name) != 0) {
+                ++skipped;
+                continue;
+            }
+            auto samsung = samsungTypes.find(tag.id);
+            if (samsung != samsungTypes.end()) {
+                if (samsung->second == tag.type) {
+                    aliases_[tag.name] = tag.id;
+                    ALOGI("vendor tag %s: Samsung tag 0x%x of the same type serves it", tag.name.c_str(),
+                          tag.id);
+                } else {
+                    ALOGE("vendor tag %s: id 0x%x is a Samsung tag of another type; dropped",
+                          tag.name.c_str(), tag.id);
+                }
+                continue;
+            }
+            size_t dot = tag.name.rfind('.');
+            auto [it, added] = fixedIndex.emplace(tag.name.substr(0, dot), sections_.size());
+            if (added) sections_.push_back({it->first, {}});
+            sections_[it->second].tags.push_back({tag.id, tag.name.substr(dot + 1), tag.type});
+            samsungTypes[tag.id] = tag.type;  // a second declaration of the id aliases this one
+            ++fixed;
+        }
+        // Xiaomi sections: one per distinct prefix, numbered after the Samsung ones.
+        std::map<std::string, std::pair<size_t, uint32_t>> xiaomiIndex;  // index, section number
+        uint32_t nextNumber = lastSection + 1;
+        size_t numbered = sections_.size();
+        for (const auto& tag : config.tags) {
+            if (tag.id != 0) continue;
             if (names.count(tag.name) != 0) {
                 ++skipped;
                 continue;
             }
             size_t dot = tag.name.rfind('.');
             std::string section = tag.name.substr(0, dot);
-            auto [it, added] = xiaomiIndex.emplace(section, sections_.size());
-            if (added) {
-                uint32_t number = lastSection + 1 + static_cast<uint32_t>(sections_.size() - first);
-                if (number >= kCoreSection) {
+            auto it = xiaomiIndex.find(section);
+            if (it == xiaomiIndex.end()) {
+                while (reserved.count(nextNumber) != 0) ++nextNumber;
+                if (nextNumber >= kCoreSection) {
                     ALOGE("too many vendor tag sections; %s and later dropped", section.c_str());
                     break;
                 }
+                it = xiaomiIndex.emplace(section, std::make_pair(sections_.size(), nextNumber++)).first;
                 sections_.push_back({section, {}});
             }
-            auto& target = sections_[it->second];
-            uint32_t number = lastSection + 1 + static_cast<uint32_t>(it->second - first);
-            target.tags.push_back({(number << 16) | static_cast<uint32_t>(target.tags.size()),
+            auto& target = sections_[it->second.first];
+            target.tags.push_back({(it->second.second << 16) | static_cast<uint32_t>(target.tags.size()),
                                    tag.name.substr(dot + 1), tag.type});
         }
-        ALOGI("Xiaomi vendor tags: %zu sections, %zu tags already in the Samsung table",
-              sections_.size() - first, skipped);
+        ALOGI("Xiaomi vendor tags: %zu sections (%zu fixed ids in %zu), %zu tags already in the "
+              "Samsung table, %zu sections reserved",
+              sections_.size() - first, fixed, numbered - first, skipped, reserved.size());
         setVendorSections(sections_);
+    }
+
+    // A tag name: AOSP, installed vendor tags, then the fixed-id names a Samsung tag serves.
+    bool resolveTag(const std::string& name, uint32_t* tag, int* type) const {
+        auto alias = aliases_.find(name);
+        if (alias != aliases_.end()) {
+            *tag = alias->second;
+        } else if (!tagFromName(name.c_str(), tag)) {
+            return false;
+        }
+        *type = get_camera_metadata_tag_type(*tag);
+        return *type >= 0;
+    }
+
+    // The config "result" and "derive" statements of one camera, resolved for its session.
+    void addResultValues(const Config& config, int camera, const camera_metadata_t* characteristics,
+                         SessionOptions& session) const {
+        for (const Config::Result& r : config.results) {
+            if (r.camera != -1 && r.camera != camera) continue;
+            SessionOptions::ResultValue value;
+            if (!resolveTag(r.tag, &value.tag, &value.type)) {
+                ALOGW("camera %d: result tag %s unknown; skipped", camera, r.tag.c_str());
+                continue;
+            }
+            bool ok;
+            if (r.values[0][0] == '@') {
+                uint32_t source;
+                int sourceType;
+                camera_metadata_ro_entry_t e;
+                ok = resolveTag(r.values[0].substr(1), &source, &sourceType) && sourceType == value.type &&
+                     find_camera_metadata_ro_entry(characteristics, source, &e) == 0 && e.count > 0;
+                if (ok) {
+                    const size_t bytes = e.count * camera_metadata_type_size[value.type];
+                    value.data.assign(e.data.u8, e.data.u8 + bytes);
+                    value.count = e.count;
+                }
+            } else {
+                std::vector<const char*> words;
+                for (const auto& v : r.values) words.push_back(v.c_str());
+                ok = packConfigValues(value.type, words, value.data, value.count);
+            }
+            if (!ok) {
+                ALOGW("camera %d: result %s: bad value or missing characteristic; skipped", camera,
+                      r.tag.c_str());
+                continue;
+            }
+            // A later statement for the same tag (a camera-specific one after "*") wins.
+            auto& values = session.resultValues;
+            values.erase(std::remove_if(values.begin(), values.end(),
+                                        [&](const auto& v) { return v.tag == value.tag; }),
+                         values.end());
+            values.push_back(std::move(value));
+        }
+        for (const Config::Derive& d : config.derives) {
+            if (d.camera != -1 && d.camera != camera) continue;
+            SessionOptions::ResultDerive derive;
+            int sourceType;
+            if (!resolveTag(d.tag, &derive.tag, &derive.type) ||
+                !resolveTag(d.source, &derive.source, &sourceType)) {
+                ALOGW("camera %d: derive %s from %s: unknown tag; skipped", camera, d.tag.c_str(),
+                      d.source.c_str());
+                continue;
+            }
+            derive.factor = d.factor;
+            session.resultDerives.push_back(derive);
+        }
+        if (!session.resultValues.empty() || !session.resultDerives.empty()) {
+            ALOGI("camera %d: %zu result values, %zu derived", camera, session.resultValues.size(),
+                  session.resultDerives.size());
+        }
+    }
+
+    // The config "night" statement of one camera (a camera-specific one after "*" wins). The two
+    // Xiaomi scene tags must be declared as byte blobs.
+    void addNight(const Config& config, int camera, SessionOptions& session) const {
+        const Config::Night* chosen = nullptr;
+        for (const Config::Night& n : config.nights) {
+            if (n.camera == -1 || n.camera == camera) chosen = &n;
+        }
+        if (chosen == nullptr) return;
+        SessionOptions::Night night;
+        int sceneType, expType;
+        if (!resolveTag("xiaomi.ai.misd.NonSemanticScene", &night.sceneTag, &sceneType) ||
+            !resolveTag("xiaomi.ai.misd.SuperNightCaptureExpTime", &night.expTimeTag, &expType) ||
+            sceneType != TYPE_BYTE || expType != TYPE_BYTE) {
+            ALOGW("camera %d: night: xiaomi.ai.misd scene tags not declared as byte; off", camera);
+            return;
+        }
+        // The super night checker is optional (without it the MIVI photographer gets no burst).
+        int checkerType;
+        if (!resolveTag("xiaomi.supernight.checker", &night.checkerTag, &checkerType) ||
+            checkerType != TYPE_BYTE) {
+            night.checkerTag = 0;
+            ALOGW("camera %d: night: xiaomi.supernight.checker not declared as byte; no burst", camera);
+        }
+        night.enter = chosen->enter;
+        night.captureMs = chosen->captureMs;
+        night.frames = chosen->frames;
+        std::copy(std::begin(chosen->ev), std::end(chosen->ev), night.ev);
+        night.dark = std::make_shared<std::atomic<bool>>(false);
+        night.autoExposureNs = std::make_shared<std::atomic<int64_t>>(0);
+        night.autoIso = std::make_shared<std::atomic<int32_t>>(0);
+        for (const Config::NightExposure& x : config.nightExposures) {
+            if (x.camera != -1 && x.camera != camera) continue;
+            night.expGain = x.gain;
+            night.expMaxMs = x.maxMs;
+            night.expMaxIso = x.maxIso;
+        }
+        session.night = std::move(night);
+        ALOGI("camera %d: night detection at %.0f (exposure ms x ISO / 100), capture %d ms, burst %d",
+              camera, chosen->enter, chosen->captureMs, session.night.checkerTag != 0 ? chosen->frames : 0);
+        if (session.night.expGain > 0) {
+            ALOGI("camera %d: night burst exposure x%.1f, up to %.0f ms and ISO %d", camera, session.night.expGain,
+                  session.night.expMaxMs, session.night.expMaxIso);
+        }
+    }
+
+    // A Samsung logical camera (seamless zoom 20: wide 0, tele 52, ultra wide 2) takes its frames
+    // from one physical sensor at a time. Each physical camera's own "result"/"derive" entries
+    // (resolved against its own characteristics) are kept for the frames the HAL says it took.
+    void addPhysicalResults(const Config& config, int camera, const camera_metadata_t* characteristics,
+                            SessionOptions& session) const {
+        camera_metadata_ro_entry_t e;
+        if (find_camera_metadata_ro_entry(characteristics, ANDROID_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS, &e) != 0) {
+            return;
+        }
+        const char* p = reinterpret_cast<const char*>(e.data.u8);
+        const char* end = p + e.count;
+        while (p < end) {
+            const size_t length = strnlen(p, end - p);
+            const int physical = atoi(std::string(p, length).c_str());
+            p += length + 1;
+            camera_info info = {};
+            if (physical == camera || module_->get_camera_info(physical, &info) != 0 ||
+                info.static_camera_characteristics == nullptr) {
+                continue;
+            }
+            SessionOptions own;
+            addResultValues(config, physical, info.static_camera_characteristics, own);
+            if (own.resultValues.empty() && own.resultDerives.empty()) continue;
+            session.physicalResults[physical] = {std::move(own.resultValues), std::move(own.resultDerives)};
+            ALOGI("camera %d: physical camera %d has its own result values", camera, physical);
+        }
     }
 
     void addCamera(const Config& config, const Config::Camera& camera) {
@@ -327,13 +510,50 @@ private:
             return;
         }
         auto state = std::make_unique<CameraState>();
-        state->id = camera.id;
+        state->id = camera.as;
         state->role = camera.role;
         state->resourceCost = info.resource_cost;
+        state->session.halId = camera.id;
+        state->session.frameworkId = camera.as;
+        for (const Config::Params& p : config.params) {
+            if (p.camera == camera.id) state->session.halParams = p.text;
+        }
+        for (const Config::Fusion& f : config.fusions) {
+            if (f.camera != camera.id) continue;
+            state->session.fusionHalMax = f.halMax;
+            state->session.fusionAppMax = f.appMax;
+        }
+        addResultValues(config, camera.id, info.static_camera_characteristics, state->session);
+        addPhysicalResults(config, camera.id, info.static_camera_characteristics, state->session);
+        addNight(config, camera.id, state->session);
+        for (const Config::RawScale& s : config.rawScales) {
+            if (s.camera != -1 && s.camera != camera.id) continue;
+            state->session.rawScale = {s.mul, s.add, s.max};
+        }
+        if (state->session.rawScale.mul != 0) {
+            ALOGI("camera %d: RAW16 frames rewritten as v x %d + %d (max %d)", camera.id,
+                  state->session.rawScale.mul, state->session.rawScale.add, state->session.rawScale.max);
+        }
+        // The Samsung HAL lists its own camera ids as conflicting (the front camera: 2, 20-23, 3,
+        // 4, 40, 5, 50-52, 80), but the provider ids past the cameras handed over here belong to
+        // the MIVI core's mock cameras (3 and 4), which the app opens next to the front camera to
+        // post-process a photo. cameraserver then refused mock camera 3 ("existing client(s) with
+        // higher priority") and the front photo was lost (08/12/2026). Only the ids of cameras
+        // handed over stay.
+        size_t dropped = 0;
         for (size_t i = 0; i < info.conflicting_devices_length; ++i) {
-            if (info.conflicting_devices != nullptr && info.conflicting_devices[i] != nullptr) {
-                state->conflicting.push_back(atoi(info.conflicting_devices[i]));
+            if (info.conflicting_devices == nullptr || info.conflicting_devices[i] == nullptr) continue;
+            int other = atoi(info.conflicting_devices[i]);
+            auto handed = std::find_if(config.cameras.begin(), config.cameras.end(),
+                                       [other](const Config::Camera& c) { return c.id == other; });
+            if (handed != config.cameras.end()) {
+                state->conflicting.push_back(handed->as);
+            } else {
+                ++dropped;
             }
+        }
+        if (dropped != 0) {
+            ALOGI("camera %d: %zu conflicting Samsung ids not handed over dropped", camera.id, dropped);
         }
         Metadata meta(clone_camera_metadata(info.static_camera_characteristics));
         std::vector<int32_t> added;
@@ -367,6 +587,13 @@ private:
         const int32_t role = camera.role;
         put(kRoleTag, &role, TYPE_INT32, 1);
         put(kRolesTag, &role, TYPE_INT32, 1);
+        camera_metadata_ro_entry_t active;
+        if (find_camera_metadata_ro_entry(meta.toAndroidMetaImpl(), ANDROID_SENSOR_INFO_ACTIVE_ARRAY_SIZE, &active) == 0 &&
+            active.count == 4) {
+            state->session.activeWidth = active.data.i32[2];
+            state->session.activeHeight = active.data.i32[3];
+        }
+        if (state->session.fusionHalMax > 0.0f) presentFusion(meta, *state);
         // The MIVI core manages the app's buffers itself (MiHal3BufferMgr asks cameraserver
         // through requestStreamBuffers), which cameraserver allows only for devices declaring HAL
         // buffer management; the Samsung HAL3 does not (05/12/2026: "does not support HAL buffer
@@ -382,11 +609,38 @@ private:
         if (find_camera_metadata_ro_entry(meta.toAndroidMetaImpl(),
                                           ANDROID_REQUEST_AVAILABLE_CHARACTERISTICS_KEYS, &keys) == 0) {
             std::vector<int32_t> all(keys.data.i32, keys.data.i32 + keys.count);
+            if (state->session.fusionHalMax > 0.0f) {
+                all.erase(std::remove(all.begin(), all.end(),
+                                      static_cast<int32_t>(ANDROID_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS)),
+                          all.end());
+            }
             for (int32_t tag : added) {
                 if (std::find(all.begin(), all.end(), tag) == all.end()) all.push_back(tag);
             }
             meta.update(ANDROID_REQUEST_AVAILABLE_CHARACTERISTICS_KEYS, all.data(), TYPE_INT32,
                         all.size());
+        }
+        // The config "request" tags as request and result keys: the HyperOS app enables a feature
+        // only when its key is a listed request key (n9.d.S0 over getAvailableCaptureRequestKeys;
+        // the auto super night needs xiaomi.ai.misd.SuperNightCaptureExpTime there, Ln9/e.L1).
+        if (!config.requestKeys.empty()) {
+            for (uint32_t list : {static_cast<uint32_t>(ANDROID_REQUEST_AVAILABLE_REQUEST_KEYS),
+                                  static_cast<uint32_t>(ANDROID_REQUEST_AVAILABLE_RESULT_KEYS)}) {
+                camera_metadata_ro_entry_t e;
+                std::vector<int32_t> all;
+                if (find_camera_metadata_ro_entry(meta.toAndroidMetaImpl(), list, &e) == 0) {
+                    all.assign(e.data.i32, e.data.i32 + e.count);
+                }
+                for (const std::string& name : config.requestKeys) {
+                    uint32_t tag;
+                    int type;
+                    if (!resolveTag(name, &tag, &type)) continue;
+                    if (std::find(all.begin(), all.end(), static_cast<int32_t>(tag)) == all.end()) {
+                        all.push_back(static_cast<int32_t>(tag));
+                    }
+                }
+                meta.update(list, all.data(), TYPE_INT32, all.size());
+            }
         }
         state->characteristics = meta.toAndroidMetaReleaseImpl();
         ALOGI("camera %d: role %d, cost %d, %zu Xiaomi values, %zu entries", camera.id, camera.role,
@@ -395,16 +649,49 @@ private:
         cameras_.push_back(std::move(state));
     }
 
-    bool known(int id) const {
-        for (const auto& camera : cameras_) {
-            if (camera->id == id) return true;
+    // The seamless zoom camera as one camera to the framework: the app's maximum zoom becomes the
+    // config's (the session turns it into the Samsung zoom ratio, capped crop and plugin crop),
+    // and the logical multi-camera capability and physical ids go away, so the core and the app
+    // do not ask for the Samsung physical sensors (ids they do not know) by themselves.
+    static void presentFusion(Metadata& meta, const CameraState& state) {
+        float appMax = state.session.fusionAppMax;
+        meta.update(ANDROID_SCALER_AVAILABLE_MAX_DIGITAL_ZOOM, &appMax, TYPE_FLOAT, 1);
+        camera_metadata_ro_entry_t e;
+        if (find_camera_metadata_ro_entry(meta.toAndroidMetaImpl(), ANDROID_CONTROL_ZOOM_RATIO_RANGE, &e) == 0 &&
+            e.count == 2) {
+            float range[2] = {std::max(e.data.f[0], 1.0f), appMax};
+            meta.update(ANDROID_CONTROL_ZOOM_RATIO_RANGE, range, TYPE_FLOAT, 2);
         }
-        return false;
+        bool logical = false;
+        if (find_camera_metadata_ro_entry(meta.toAndroidMetaImpl(), ANDROID_REQUEST_AVAILABLE_CAPABILITIES, &e) == 0) {
+            std::vector<uint8_t> caps;
+            for (size_t i = 0; i < e.count; ++i) {
+                if (e.data.u8[i] == ANDROID_REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA) {
+                    logical = true;
+                } else {
+                    caps.push_back(e.data.u8[i]);
+                }
+            }
+            if (logical) meta.update(ANDROID_REQUEST_AVAILABLE_CAPABILITIES, caps.data(), TYPE_BYTE, caps.size());
+        }
+        meta.remove(ANDROID_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS);
+        ALOGI("camera %d (Samsung %d): seamless zoom up to %.1fx (HAL crop %.1fx), active %dx%d%s", state.id,
+              state.session.halId, appMax, state.session.fusionHalMax, state.session.activeWidth,
+              state.session.activeHeight, logical ? ", logical multi-camera removed" : "");
     }
 
-    static void onDeviceStatus(const camera_module_callbacks_t*, int id, int status) {
+    // The framework id of Samsung camera `halId`, -1 when it is not handed over.
+    int frameworkId(int halId) const {
+        for (const auto& camera : cameras_) {
+            if (camera->session.halId == halId) return camera->id;
+        }
+        return -1;
+    }
+
+    static void onDeviceStatus(const camera_module_callbacks_t*, int halId, int status) {
         Provider* self = gProvider;
-        if (self == nullptr || !self->known(id)) return;
+        const int id = self != nullptr ? self->frameworkId(halId) : -1;
+        if (id < 0) return;
         std::shared_ptr<IMicamProviderCallback> callback;
         {
             std::lock_guard lock(self->callbackLock_);
@@ -417,8 +704,8 @@ private:
     static void onTorchStatus(const camera_module_callbacks_t*, const char* cameraId, int status) {
         Provider* self = gProvider;
         if (self == nullptr || cameraId == nullptr) return;
-        int id = atoi(cameraId);
-        if (!self->known(id)) return;
+        const int id = self->frameworkId(atoi(cameraId));
+        if (id < 0) return;
         std::shared_ptr<IMicamProviderCallback> callback;
         {
             std::lock_guard lock(self->callbackLock_);
@@ -431,6 +718,7 @@ private:
     camera_module_t* module_ = nullptr;
     camera_module_callbacks_t callbacks_ = {};
     std::vector<VendorTagSection> sections_;
+    std::map<std::string, uint32_t> aliases_;  // fixed-id tag names served by a Samsung tag
     std::vector<std::unique_ptr<CameraState>> cameras_;  // never freed (devices keep pointers)
     std::mutex devicesLock_;
     std::map<int, std::shared_ptr<Device>> devices_;

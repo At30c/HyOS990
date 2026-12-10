@@ -185,12 +185,25 @@ HYOS_FPHAL=("${HYOS_BOOTCTL[@]}")
 HYOS_CAMERA_SOURCE_PROJECTS=(
     'hardware/samsung|https://github.com/LineageOS/android_hardware_samsung.git|c2813c5373cf59a4d739df4dd6944d69c8e0de24|aidl/camera/libhardware_headers'
     'system/media|https://android.googlesource.com/platform/system/media|0287f16fc74c607c04a9570ee3ae914e1285cd2c|camera/include'
+    # Khronos OpenCL headers (Apache-2.0), tag v2026.05.29: the GPU Raw2Yuv of the MIVI hwproc
+    # plugin, which loads the Mali vendor libOpenCL.so at run time (no link input).
+    'opencl/headers|https://github.com/KhronosGroup/OpenCL-Headers.git|6fe718c31a45fe25151362a72ef041c3a1047cbd|CL'
 )
 HYOS_CAMERA_API=33
 # The same group builds the Exynos MIVI adapter (scripts/micam_adapter_build.sh,
 # modules/exynos990/micam_adapter): headers above, the port vendor/system libraries, and the MIVI
 # provider library of the rodin blobs (blobs/rodin, scripts/blobs.sh; MediaTek, used only as a link
 # input). g++ runs the host test of the adapter ABI vtable slots.
+# It also builds the EDEN NPU probe (scripts/npu_probe_build.sh, modules/exynos990/npu): NDK only,
+# the Samsung EDEN libraries are loaded at run time.
+# NPU model converter, outside the builder (owner's Python exception of 09/12/2026, AGENTS rule 5):
+# modules/exynos990/npu/convert/setup.sh installs uv (astral-sh/uv, Apache-2.0 or MIT; SHA-256 from
+# the release's .sha256) in $HYOS_TOOLS_DIR/npu-convert and lets it create a Python environment there
+# from modules/exynos990/npu/convert/requirements.lock. Not checked by any build stage.
+HYOS_NPU_UV_VERSION=0.13.13
+HYOS_NPU_UV_URL="https://github.com/astral-sh/uv/releases/download/$HYOS_NPU_UV_VERSION/uv-x86_64-unknown-linux-gnu.tar.gz"
+HYOS_NPU_UV_SHA256=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+HYOS_NPU_PYTHON=3.12
 HYOS_CAMERA=("${HYOS_BOOTCTL[@]}" g++)
 # Group ota-payload — payload.bin generator for virtual A/B OTA (update_engine): rhythmcache/payload_packer
 # (Rust, Apache-2.0), pinned commit, HyOS990 patches and Cargo.lock in patches/ota/payload_packer/;

@@ -57,7 +57,8 @@ jq=$(command -v jq || true)
 [[ -n $jq ]] || jq="$HYOS_TOOLS_DIR/hyperos/bin/jq"
 system="$port/fs/system/system"
 [[ -d $system ]] || system="$port/fs/system"
-[[ -f $adapter/vendor/lib64/libmicamera_adapter.so ]] || {
+hwproc_rel=odm/lib64/camera/plugins/capture/com.xiaomi.plugin.hwproc.so
+[[ -f $adapter/vendor/lib64/libmicamera_adapter.so && -f $adapter/$hwproc_rel ]] || {
     echo "Error: adapter result missing: $adapter (scripts/micam_adapter_build.sh)." >&2; exit 1;
 }
 [[ -f $system/etc/llndk.libraries.txt && -d $port/fs/vendor/lib64 ]] || { echo "Error: port not found: $port" >&2; exit 1; }
@@ -74,6 +75,10 @@ install -m 0644 -- "$adapter/vendor/lib64/libmicamera_adapter.so" "$adapter/vend
 install -m 0755 -- "$adapter/vendor/bin/hw/hyos_micam_service" "$adapter/vendor/bin/hw/hyos_misys_service" \
     "$output/vendor/bin/hw/"
 install -m 0644 -- "$adapter/vendor/etc/hyos_micam.conf" "$output/vendor/etc/"
+# Our CPU hwproc (multi-frame noise reduction), in place of rodin's MediaTek one: installed before
+# the graphs are rewritten, so scripts/micam_graphs.pl keeps its MFNR nodes (08/12/2026).
+mkdir -p "$output/${hwproc_rel%/*}"
+install -m 0644 -- "$adapter/$hwproc_rel" "$output/$hwproc_rel"
 
 # 2. rodin library closure of the provider and the policy.
 # In the port: not shipped, unless it is the rodin file itself (installed by an earlier run of
@@ -87,13 +92,30 @@ declare -A seen=()
 queue=(libmicamera_aidl_provider.so libmicamera_hal_policy.so)
 # The algorithm engine plugins that need only the CPU (05/12/2026), and the ZSL selectors; the
 # photo filter and the watermark (GLES, no MediaTek library in their closure: 06/12/2026, plan
-# step 5). The MediaTek, ArcSoft, APU and RAW plugins stay out; the graphs bypass their nodes
-# (section 3).
+# step 5). The RAW modes come one at a time (docs/micam-raw2yuv.md): the super night (rear)
+# first, 09/12/2026; its graph, RawSuperlightSnapshot, takes the RAW16 burst of the modes in
+# $raw_signatures, our hwproc merges it in place of rodin's ArcSoft node (whose GPU kernels do not
+# compute on the Mali-G77, so that plugin stays out: docs/micam-raw-plugins.md) and develops the
+# result. The MediaTek, APU and other RAW plugins stay out; the graphs bypass their nodes (section 3).
 plugins=(common/com.xiaomi.plugin.memcpy common/com.xiaomi.plugin.movieeffect
     common/com.xiaomi.plugin.movieeffectneon capture/com.xiaomi.plugin.swflip
     capture/com.xiaomi.plugin.swjpegencode capture/com.xiaomi.plugin.filter capture/com.xiaomi.plugin.watermarkV2
     zsl/com.xiaomi.zsl.default zsl/com.xiaomi.zsl.dsac
     zsl/com.xiaomi.zsl.hdr)
+# The stream configuration modes (Signature, or Signature:role) that keep their RAW16 stream
+# (section 4; Single:0 for the auto super night of the photo mode, 09/12/2026), and the
+# engine pipelines that take it (section 3, scripts/micam_graphs.pl --raw).
+raw_signatures=(RearSuperNight Single:0)
+# Stream configuration modes (Signature:role) given the super night feature bit (section 4).
+night_se_modes=(Single:0)
+raw_pipelines=(RawSuperlightSnapshot)
+# Our empty libmtkcam_metadata.so and libgralloc_extra.so (DT_NEEDED of the RAW plugins, nothing
+# imported): in place of rodin's MediaTek ones, so their closure (libmtkcam_*, libged...) stays out.
+mtk_stubs=(libmtkcam_metadata.so libgralloc_extra.so)
+for stub in "${mtk_stubs[@]}"; do
+    [[ -f $adapter/odm/lib64/$stub ]] || { echo "Error: $stub missing from the adapter result." >&2; exit 1; }
+    install -m 0644 -- "$adapter/odm/lib64/$stub" "$output/odm/lib64/"
+done
 for plugin in "${plugins[@]}"; do
     target=$plugin; [[ $plugin == zsl/* ]] || target=plugins/$plugin
     mkdir -p "$output/odm/lib64/camera/${target%/*}"
@@ -101,6 +123,8 @@ for plugin in "${plugins[@]}"; do
     while IFS= read -r needed; do queue+=("$needed"); done < <(
         "$readelf" -d "$rodin/odm/lib64/camera/$target.so" | sed -n 's/.*Shared library: \[\([^]]*\)\].*/\1/p')
 done
+while IFS= read -r needed; do queue+=("$needed"); done < <(
+    "$readelf" -d "$output/$hwproc_rel" | sed -n 's/.*Shared library: \[\([^]]*\)\].*/\1/p')
 # rodin's memcpy plugin becomes the scaler node: the engine puts its memcpy instance between the
 # private preview (4032x3024) and the app preview sink (1440x1080), and the plugin refused buffers
 # of different size or format (MemcpyPlugin::processRequest compares width, height and format of
@@ -132,7 +156,7 @@ while (( ${#queue[@]} )); do
     [[ -z ${seen[$name]:-} ]] || continue
     seen[$name]=1
     case $name in
-        libmicamera_adapter.so|libmialgoengine_custom.so) continue ;;
+        libmicamera_adapter.so|libmialgoengine_custom.so|libmtkcam_metadata.so|libgralloc_extra.so) continue ;;
     esac
     in_port "$name" && continue
     printf '%s\n' "${llndk[@]}" | grep -qxF -- "$name" && continue
@@ -168,8 +192,43 @@ cp -r --no-preserve=mode,ownership -- "$rodin/odm/etc/camera/xiaomi" "$output/od
 find "$rodin/odm/etc/camera" -maxdepth 1 -type f -size -1M -exec install -m 0644 -- {} "$output/odm/etc/camera/" \;
 # The engine graphs: the nodes of the plugins left out are bypassed (scripts/micam_graphs.pl); a
 # graph with a node that cannot load fails as a whole, and the engine then crashed (05/12/2026).
-mapfile -t graph_notes < <(perl "$root/scripts/micam_graphs.pl" "$output/odm/lib64/camera" \
-    "$output"/odm/etc/camera/xiaomi/*.json)
+mapfile -t graph_notes < <(perl "$root/scripts/micam_graphs.pl" --raw "$(IFS=,; echo "${raw_pipelines[*]}")" \
+    "$output/odm/lib64/camera" "$output"/odm/etc/camera/xiaomi/*.json)
+# The auto super night of the photo mode (09/12/2026): the engine picks the graph file by operation
+# mode, so the single photo mode (0x8005) keeps frontsinglesnapshot.json for its super night burst
+# too; rodin's photo graph (SatSnapshot) carries every branch and the engine prunes the links of
+# source ports that got no image. The RAW graph's chain from its source up to the first node the
+# photo graph already has (SourceBuffer:0 RAW16 -> RawSuperlight -> Raw2Yuv) is copied in, its last
+# link sent to the join node: a normal photo (YUV on port 3) prunes it, the burst (RAW16 on port 0)
+# prunes the rest. The join is the JPEG encoder: the pruner bypasses the plugins that are off for
+# the shot (filter, swflip, movie effect, watermark) along their first input link only, so a RAW
+# link into the filter was left dangling and the engine aborted (getOutputLinks, 09/12/2026). The
+# night photo has no filter or watermark yet. (target:RAW graph:join instance)
+night_grafts=(frontsinglesnapshot.json:rearsupernightsnapshot.json:swjpegInstance1)
+graft_filter='
+    def chain($links; $known; $from):
+        $links[] | select(.SrcPort.NodeInstance == $from) as $l
+        | if ($known | index([$l.DstPort.NodeInstance])) != null then [$l]
+          else [$l] + [chain($links; $known; $l.DstPort.NodeInstance)] | flatten end;
+    (.NodesList.Node | map(.NodeInstance)) as $known
+    | ([chain($src.PortLinkages.Link; $known + ["SinkBuffer"]; "SourceBuffer")] | flatten | unique) as $add
+    | ($add | map(.DstPort.NodeInstance)) as $dst
+    | if any($add[]; .DstPort.NodeInstance == "SinkBuffer") then error("graft reaches the sink") else . end
+    | if ($known | index([$join])) == null then error("no join node \($join)") else . end
+    | ($add | map(.DstPort.NodeInstance as $d | if ($known | index([$d])) != null
+                  then .DstPort = {NodeInstance: $join, PortId: 0} else . end)) as $add
+    | .NodesList.Node += [$src.NodesList.Node[] | select(.NodeInstance as $n | ($dst | index([$n])) != null
+                                                          and ($known | index([$n])) == null)]
+    | .PortLinkages.Link += $add'
+for graft in "${night_grafts[@]}"; do
+    IFS=: read -r target_name source_name join <<< "$graft"
+    target=$output/odm/etc/camera/xiaomi/$target_name source=$output/odm/etc/camera/xiaomi/$source_name
+    "$jq" --slurpfile src "$source" --arg join "$join" '$src[0] as $src | '"$graft_filter" "$target" \
+        > "$target.new"
+    mv -- "$target.new" "$target"
+    graph_notes+=("  $target_name: $("$jq" '.NodesList.Node | length' "$target") nodes, $("$jq" \
+        '.PortLinkages.Link | length' "$target") links after grafting the RAW chain of $source_name into $join")
+done
 
 # 4. Stream configuration for the Samsung HAL. rodin's files carry // and /* */ comments.
 strip_comments() {
@@ -185,15 +244,36 @@ strip_comments() {
 # the realtime video session got no input (MiaOfflineSession::initialize: invalid params,
 # 06/12/2026), so it gets stream_prop 17 (the private preview bit, isPrivPreview). 0x201e and Y8
 # (detection streams) are dropped.
-stream_filter='
-    def keep: .format as $f | any([17, 33, 34, 35, 4096, 9476][]; . == $f);
-    .ModeList.Mode |= map(.StreamConfig |= ((. // [])
-        | map(select(keep)
+# RAW16 (32) stays in the modes whose graph keeps a RAW plugin ($raw_signatures, section 2): the
+# Samsung HAL produces it and our hwproc develops it (Raw2Yuv nodes, docs/micam-raw2yuv.md). It
+# gets camera write + CPU read/write often like the other internal streams (rodin's night stream
+# had CPU read/write only, usage 3).
+# FeatureMask bit 8 (256) turns on the super night in a mode: the policy then reads
+# MIVISuperNightSupportMask (initSupernightCapabilities) and the frame results of the scene
+# detector (DeviceSessionPolicyImpl::updateSuperNightStatus: NonSemanticScene {3, 256} = SE,
+# {3, 512} = ELLC). rodin's photo mode is RearSat (501, with the bit); ours is the single rear
+# camera mode (Single, 17, without it), so the bit is added there ($night_se: Signature and role,
+# docs/micam-raw-plugins.md).
+# A mode keeps RAW16 when $raws names its Signature, or Signature:role for one of its roles.
+raw_def='def israw: (.Signature // "") as $s | ($raws | index([$s]) != null)
+    or any(.RoleIds // [] | .[]; . as $r | $raws | index(["\($s):\($r)"]) != null);'
+stream_filter="$raw_def"'
+    def keep($raw): .format as $f | any([17, 33, 34, 35, 4096, 9476][]; . == $f) or ($f == 32 and $raw);
+    .ModeList.Mode |= map(israw as $raw
+        | (((.Signature // "") as $s | .RoleIds // [] | any(. as $r | $night_se | index(["\($s):\($r)"]) != null))) as $se
+        | if $se and ((.FeatureMask // 0) % 512 < 256) then .FeatureMask = (.FeatureMask // 0) + 256 else . end
+        | .StreamConfig |= ((. // [])
+        | map(select(keep($raw))
+            | if .format == 32 then .usage = 131123 else . end
             | if (.format == 4096 or .format == 9476) and (has("stream_prop") | not) then .stream_prop = 17 else . end
             | if .format == 17 or .format == 4096 or .format == 9476 then .format = 35 else . end
             | if .usage == 0 then .usage = 131123 else . end)))'
-dropped_filter='[.ModeList.Mode[].StreamConfig[]? | select(.format as $f | any([17, 33, 34, 35, 4096, 9476][]; . == $f) | not)
+dropped_filter="$raw_def"'[.ModeList.Mode[] | israw as $raw
+    | .StreamConfig[]? | select(.format as $f | any([17, 33, 34, 35, 4096, 9476][]; . == $f) or ($f == 32 and $raw) | not)
     | .format] | group_by(.) | map("\(.[0])x\(length)") | join(" ")'
+raws=$(printf '%s\n' "${raw_signatures[@]}" | "$jq" -Rsc 'split("\n") | map(select(length > 0))')
+night_se=$(printf '%s\n' "${night_se_modes[@]}" | "$jq" -Rsc 'split("\n") | map(select(length > 0))')
+raw_roles='[]'
 stream_notes=()
 for file in "$rodin"/odm/etc/camera/xiaomi/mivivendorstreamconfig*.json; do
     name=${file##*/}
@@ -201,8 +281,13 @@ for file in "$rodin"/odm/etc/camera/xiaomi/mivivendorstreamconfig*.json; do
     "$jq" -e '.ModeList.Mode | length > 0' <<< "$clean" > /dev/null || {
         echo "Error: $name: no ModeList.Mode after removing the comments." >&2; exit 1;
     }
-    dropped=$("$jq" -r "$dropped_filter" <<< "$clean")
-    "$jq" "$stream_filter" <<< "$clean" > "$output/odm/etc/camera/xiaomi/$name"
+    dropped=$("$jq" -r --argjson raws "$raws" "$dropped_filter" <<< "$clean")
+    "$jq" --argjson raws "$raws" --argjson night_se "$night_se" "$stream_filter" <<< "$clean" \
+        > "$output/odm/etc/camera/xiaomi/$name"
+    # The camera roles of the RAW modes (the photographer formats below keep RAW16 for them).
+    raw_roles=$("$jq" -c --argjson raws "$raws" --argjson roles "$raw_roles" \
+        "$raw_def"'$roles + [.ModeList.Mode[] | select(israw)
+         | .RoleIds[]?] | unique' <<< "$clean")
     modes=$("$jq" '.ModeList.Mode | length' "$output/odm/etc/camera/xiaomi/$name")
     kept=$("$jq" '[.ModeList.Mode[].StreamConfig[]] | length' "$output/odm/etc/camera/xiaomi/$name")
     stream_notes+=("$name: $modes modes, $kept internal streams kept, dropped formats (format x count): ${dropped:-none}")
@@ -211,15 +296,21 @@ done
 # The photographer and preview input formats (mivistreamformat.json) name the same vendor streams:
 # the core looks the preview source up by format (prevType 0 was 4096), so they get the same
 # rewrite; the formats without a stream go. Internal streams with no usage get camera write + CPU
-# read/write often (0x20033, as rodin's RAW streams): the algorithm engine maps them.
-format_filter='def conv: map(if . == 8222 or . == 538982489 then empty
+# read/write often (0x20033, as rodin's RAW streams): the algorithm engine maps them. The super
+# night photographer (phgType 3, RAW16 in every role) keeps RAW16 for the roles of the RAW modes.
+raw_photographers='[3]'
+format_filter='def conv($keep32): map(if . == 8222 or . == 538982489 then empty
+        elif . == 32 and $keep32 then 32
         elif ([4096, 17, 8705, 32, 54, 9476] | index(.)) != null then 35 else . end)
         | reduce .[] as $f ([]; if index([$f]) then . else . + [$f] end);
-    walk(if type == "object" and has("format") and (.format | type) == "array"
-        then .format |= conv else . end)'
-strip_comments "$rodin/odm/etc/camera/xiaomi/mivistreamformat.json" | "$jq" "$format_filter" \
+    .RoleIdList.CameraRole |= map(.RoleId as $r
+        | if has("PhgStreamFormat") then .PhgStreamFormat |= map(. as $p | .format |= conv(
+              ($roles | index([$r])) != null and ($phg | index([$p.phgType])) != null)) else . end
+        | if has("PrevStreamFormat") then .PrevStreamFormat |= map(.format |= conv(false)) else . end)'
+strip_comments "$rodin/odm/etc/camera/xiaomi/mivistreamformat.json" | \
+    "$jq" --argjson roles "$raw_roles" --argjson phg "$raw_photographers" "$format_filter" \
     > "$output/odm/etc/camera/xiaomi/mivistreamformat.json"
-stream_notes+=("mivistreamformat.json: photographer and preview input formats rewritten the same way")
+stream_notes+=("mivistreamformat.json: photographer and preview input formats rewritten the same way; RAW16 kept for photographer types $raw_photographers in roles $raw_roles")
 
 {
     printf 'HyOS990 Xiaomi MIVI camera stack (%s), rodin %s. The rodin files are Xiaomi binaries and\n' "$device" "$rodin_version"

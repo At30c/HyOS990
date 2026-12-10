@@ -172,6 +172,27 @@ disables the Samsung software Codec2 (APE, QCELP/EVRC, WMA/WMV and Dolby AC-4/E-
 are lost) and the Google software Codec2 of the swcodec APEX takes over. Tools in the `omx`
 group of the catalog. See [docs/omx-codec2-lineage.md](docs/omx-codec2-lineage.md).
 
+### NPU probe (Samsung EDEN runtime)
+
+```bash
+bash scripts/npu_probe_build.sh          # out/npu/eden_probe
+```
+
+Builds `modules/exynos990/npu/eden_probe.c`, which runs a TFLite model on the Exynos 990 NPU (or
+GPU/CPU) through the vendor's EDEN runtime and times it. Run it on the phone with
+`modules/exynos990/npu/eden_run.sh`. Tools in the `camera` group of the catalog. See
+[docs/npu-eden.md](docs/npu-eden.md).
+
+Open models are turned into INT8 TFLite by a converter that lives outside the builder (the only
+place Python is allowed, by the owner's exception of 09/12/2026):
+
+```bash
+bash modules/exynos990/npu/convert/setup.sh     # uv + Python env in out/tools/npu-convert (~4 GB)
+out/tools/npu-convert/venv/bin/python modules/exynos990/npu/convert/convert.py \
+    --onnx MODEL.onnx --out out/npu/converted/MODEL --calib CALIBRATION_IMAGES \
+    --mean 0.485 0.456 0.406 --std 0.229 0.224 0.225
+```
+
 ### Exynos adapter for the Xiaomi camera framework (MIVI)
 
 ```bash

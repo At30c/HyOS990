@@ -36,6 +36,7 @@ out_dir=$(readlink -m -- "${out_dir:-$HYOS_OUT_DIR/micam-adapter/$device}")
 module="$root/modules/exynos990/micam_adapter"
 media="$HYOS_TOOLS_DIR/camera-hyos/src/system/media/camera/include"
 camhw="$HYOS_TOOLS_DIR/camera-hyos/src/hardware/samsung/aidl/camera/libhardware_headers/include"
+opencl="$HYOS_TOOLS_DIR/camera-hyos/src/opencl/headers"
 base="$HYOS_TOOLS_DIR/audio-lineage/base-lineage-20.0"
 # The rodin files (blobs/rodin recipe, copied into out/blobs/rodin by scripts/blobs.sh fetch rodin).
 rodin=$(bash "$root/scripts/blobs.sh" path rodin 2>/dev/null) || {
@@ -55,7 +56,7 @@ step() {
 
 # 1. Inputs: the pinned camera3 and camera metadata headers (fetched by scripts/camera_build.sh), the
 # libhardware, liblog and binder NDK headers of the audio base, the port and the rodin blobs.
-[[ -f $media/system/camera_metadata.h && -f $camhw/hardware/camera_common.h ]] || {
+[[ -f $media/system/camera_metadata.h && -f $camhw/hardware/camera_common.h && -f $opencl/CL/cl.h ]] || {
     echo 'Error: camera headers missing; run scripts/camera_build.sh first.' >&2; exit 1;
 }
 for header in "$base/system/logging/liblog/include/log/log.h" \
@@ -87,6 +88,22 @@ step misys-test g++ -std=c++20 -Wall -Wextra -Werror -o "$out_dir/misys_files_te
 rm -rf -- "${out_dir:?}/misys-scratch"
 step misys-test-run "$out_dir/misys_files_test" "$out_dir/misys-scratch"
 rm -rf -- "${out_dir:?}/misys-scratch"
+# The hwproc multi-frame merge on synthetic bursts (alignment, noise gain, no ghost).
+step mfnr-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/mfnr_test" \
+    "$module/tests/mfnr_test.cpp" "$module/plugins/hwproc/mfnr.cpp"
+step mfnr-test-run "$out_dir/mfnr_test"
+# The RAW16 burst merge of the super night node on a synthetic dark Bayer burst (same checks, plus
+# the colour filter phase).
+step rawmerge-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/rawmerge_test" \
+    "$module/tests/rawmerge_test.cpp" "$module/plugins/hwproc/rawmerge.cpp"
+step rawmerge-test-run "$out_dir/rawmerge_test"
+# The RAW to YUV development (CPU reference) on a synthetic scene sent backwards through a camera.
+step raw2yuv-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/raw2yuv_test" \
+    "$module/tests/raw2yuv_test.cpp" "$module/plugins/hwproc/raw2yuv_cpu.cpp"
+step raw2yuv-test-run "$out_dir/raw2yuv_test"
+# Host tool: a developed frame against the Samsung ISP's YUV of the same moment (docs/micam-raw2yuv.md).
+step raw2yuv-compare g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$out_dir/raw2yuv_compare" \
+    "$module/tests/raw2yuv_compare.cpp"
 
 # 3. Link inputs.
 link="$out_dir/link-input"
@@ -94,7 +111,7 @@ rm -rf -- "$link"; mkdir -p "$link"
 inputs=("$vendorlib/libc++.so" "$vendorlib/libhardware.so" "$vendorlib/libcutils.so" "$system/lib64/libcamera_metadata.so"
     "$system/lib64/liblog.so" "$system/lib64/libnativewindow.so"
     "$system/lib64/libbinder_ndk.so" "$rodin/vendor/lib64/libmicamera_aidl_provider.so"
-    "$rodin/vendor/lib64/libcom.xiaomi.metadatautils.so")
+    "$rodin/vendor/lib64/libcom.xiaomi.metadatautils.so" "$rodin/vendor/lib64/libcom.xiaomi.pluginutils.so")
 for input in "${inputs[@]}"; do
     [[ -f $input ]] || { echo "Error: link input missing: $input" >&2; exit 1; }
     cp -p -- "$input" "$link/"
@@ -108,7 +125,13 @@ sha256sum "${inputs[@]}" "$rodin/vendor/lib64/libui.so" > "$out_dir/logs/link-in
 # The LineageOS camera3 headers first: they replace the AOSP hardware/camera_common.h.
 includes="$camhw;$media;$base/hardware/libhardware/include;$base/system/core/libsystem/include"
 includes+=";$base/system/logging/liblog/include;$base/system/core/libcutils/include"
-includes+=";$base/frameworks/native/libs/binder/ndk/include_platform"
+includes+=";$base/frameworks/native/libs/binder/ndk/include_platform;$opencl"
+# A CMake cache made from another checkout path (the move from Ubuntu to WSL, 08/12/2026) refuses
+# to configure: the object directory starts again.
+if [[ -f $objects/CMakeCache.txt ]] && \
+   ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$root/configs/micam-adapter" "$objects/CMakeCache.txt"; then
+    rm -rf -- "${objects:?}"; mkdir -p "$objects"
+fi
 step configure cmake -S "$root/configs/micam-adapter" -B "$objects" -G Ninja \
     -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
@@ -118,12 +141,24 @@ step build cmake --build "$objects" -j "$jobs"
 library="$objects/libmicamera_adapter.so"
 service="$objects/hyos_micam_service"
 probe="$objects/hyos_micam_probe"
+mscl_test="$objects/hyos_mscl_test"
 custom="$objects/libmialgoengine_custom.so"
 misys="$objects/hyos_misys_service"
+hwproc="$objects/com.xiaomi.plugin.hwproc.so"
+raw2yuv="$objects/hyos_raw2yuv"
+neuron="$objects/libneuron_runtime.8.so"
+stubs=("$objects/libmtkcam_metadata.so" "$objects/libgralloc_extra.so")
+# The MediaTek stubs carry their SONAME and no symbol (stubs/empty.cpp).
+for stub in "${stubs[@]}"; do
+    "$tc/bin/llvm-readelf" -d "$stub" | grep -qF "Library soname: [${stub##*/}]" || {
+        echo "Error: wrong SONAME in $stub." >&2; exit 1;
+    }
+    [[ -z $("$tc/bin/llvm-nm" -D --defined-only "$stub") ]] || { echo "Error: $stub defines symbols." >&2; exit 1; }
+done
 
 # 5. Static audit: architecture, no NDK runtime or search path, the exact exports the framework
 # looks up, and every platform symbol exported by the port (or the rodin provider library).
-for binary in "$library" "$service" "$probe" "$misys"; do
+for binary in "$library" "$service" "$probe" "$mscl_test" "$misys" "$custom" "$hwproc" "$raw2yuv" "$neuron"; do
     header=$("$tc/bin/llvm-readelf" -h "$binary")
     [[ $header == *ELF64* && $header == *AArch64* ]] || { echo "Error: $binary is not ARM64." >&2; exit 1; }
     dynamic=$("$tc/bin/llvm-readelf" -d "$binary")
@@ -142,8 +177,10 @@ core_import=$("$tc/bin/llvm-nm" -D --undefined-only "$rodin/vendor/lib64/libmica
 for symbol in GetInstance "$core_import"; do
     grep -qxF -- "$symbol" <<< "$exports" || { echo "Error: $symbol not exported." >&2; exit 1; }
 done
-# Anything else exported would be a hidden-visibility mistake.
-extra=$(grep -vxE "GetInstance|$core_import" <<< "$exports" || true)
+# Anything else exported would be a hidden-visibility mistake, except hyos_micam_fusion_zoom
+# (the requested Samsung zoom, read by our fusion plugins in the same process) and
+# hyos_micam_fusion_crop (the zoom past the HAL crop per buffer, read by the service scaler).
+extra=$(grep -vxE "GetInstance|hyos_micam_fusion_zoom|hyos_micam_fusion_crop|$core_import" <<< "$exports" || true)
 [[ -z $extra ]] || { echo "Error: unexpected exports:" >&2; echo "$extra" >&2; exit 1; }
 # The service loads rodin's libui first (NEEDED order), so every libui.so in the process is it.
 "$tc/bin/llvm-readelf" -d "$service" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | head -n 1 | grep -qx libui.so || {
@@ -157,13 +194,22 @@ extra=$(grep -vxE "GetInstance|$core_import" <<< "$exports" || true)
 [[ $("$tc/bin/llvm-nm" -D --defined-only "$custom" | awk '{print $3}') == GetInstance ]] || {
     echo "Error: libmialgoengine_custom.so must export GetInstance only." >&2; exit 1;
 }
+# The hwproc plugin exports miviconnect only (the engine's plugin entry point).
+[[ $("$tc/bin/llvm-nm" -D --defined-only "$hwproc" | awk '{print $3}') == miviconnect ]] || {
+    echo "Error: com.xiaomi.plugin.hwproc.so must export miviconnect only." >&2; exit 1;
+}
+# The Neuron stand-in exports the NeuronRuntime_* entry points only, all 28 that ArcSoft looks up.
+neuron_exports=$("$tc/bin/llvm-nm" -D --defined-only "$neuron" | awk '{print $3}')
+[[ $(grep -c '^NeuronRuntime_' <<< "$neuron_exports") == 28 && -z $(grep -v '^NeuronRuntime_' <<< "$neuron_exports") ]] || {
+    echo "Error: libneuron_runtime.8.so must export the 28 NeuronRuntime_* entry points only." >&2; exit 1;
+}
 # libc/libm/libdl: the API stubs of the NDK sysroot (the runtime APEX of the port stays packed);
 # the probe also takes the adapter exports.
 bionic="$tc/sysroot/usr/lib/aarch64-linux-android/$HYOS_CAMERA_API"
 "$tc/bin/llvm-readelf" --dyn-syms --wide "$link"/*.so "$library" "$bionic"/lib{c,m,dl}.so | \
     awk '$7 != "UND" && ($5 == "GLOBAL" || $5 == "WEAK") { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-available.txt"
-"$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$custom" "$misys" | \
+"$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$mscl_test" "$custom" "$misys" "$hwproc" "$raw2yuv" "$neuron" | \
     awk '$7 == "UND" && ($5 == "GLOBAL" || $5 == "WEAK") && $8 != "" { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-required.txt"
 LC_ALL=C comm -23 "$out_dir/logs/symbols-required.txt" "$out_dir/logs/symbols-available.txt" \
@@ -177,13 +223,22 @@ fi
 published=$(mktemp -d "$out_dir/result.XXXXXX")
 mkdir -p "$published/vendor/lib64" "$published/vendor/bin/hw" "$published/vendor/etc"
 cp -- "$library" "$custom" "$published/vendor/lib64/"
+# The engine loads its plugins from /odm/lib64/camera/plugins (scripts/micam_stack.sh installs it).
+mkdir -p "$published/odm/lib64/camera/plugins/capture"
+cp -- "$hwproc" "$published/odm/lib64/camera/plugins/capture/"
+# The empty MediaTek SONAMEs of rodin's RAW plugins (on /odm/lib64, next to rodin's ArcSoft
+# libraries).
+cp -- "${stubs[@]}" "$published/odm/lib64/"
 cp -- "$service" "$misys" "$published/vendor/bin/hw/"
-# The session probe is a test tool: outside vendor/, never installed by the port.
+# The session probe, the MSCL test, the Raw2Yuv test and the Neuron stand-in (copied into the
+# kit's /odm/lib64 for the ArcSoft super night test) are test tools: outside vendor/, never
+# installed by the port.
 mkdir -p "$published/test"
-cp -- "$probe" "$published/test/"
+cp -- "$probe" "$mscl_test" "$raw2yuv" "$neuron" "$published/test/"
 cp -- "$module/hyos_micam.conf" "$published/vendor/etc/"
 {
-    printf 'libmicamera_adapter.so, libmialgoengine_custom.so, hyos_micam_service, hyos_misys_service: HyOS990 Exynos MIVI adapter\n'
+    printf 'libmicamera_adapter.so, libmialgoengine_custom.so, com.xiaomi.plugin.hwproc.so, hyos_micam_service,\n'
+    printf 'hyos_misys_service: HyOS990 Exynos MIVI adapter\n'
     printf '(modules/exynos990/micam_adapter, At30c), GPL-3.0-or-later, written from the binary analysis\n'
     printf 'of the Xiaomi MIVI framework of the rodin HyperOS %s (docs/micam-adapter.md).\n' "$rodin_version"
     printf 'Headers: AOSP system/media camera metadata, liblog and binder NDK (Apache-2.0):\n'
@@ -197,7 +252,7 @@ cp -- "$HYOS_AUDIO_NDK_DIR/NOTICE" "$HYOS_AUDIO_NDK_DIR/NOTICE.toolchain" "$publ
     find "$module" -type f -not -path '*/tools/*' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
 } > "$published/BUILD-INPUTS.sha256"
 cp -- "$out_dir/logs/link-inputs.sha256" "$published/LINK-INPUTS.sha256"
-(cd "$published" && find vendor -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
+(cd "$published" && find vendor odm -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
 previous=$(readlink -- "$out_dir/current" 2>/dev/null || true)
 ln -sfn -- "${published##*/}" "$out_dir/current"
 [[ -z $previous || $previous == "${published##*/}" ]] || rm -rf -- "${out_dir:?}/$previous"

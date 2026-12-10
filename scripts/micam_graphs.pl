@@ -6,18 +6,28 @@
 # that stay and that SourceBuffer port 0 reaches win, so the photo graphs keep swjpegencode
 # when hwjpeg is missing. Where the rodin graph read SourceBuffer port 3 (the multi-frame
 # input, with no RAW anchor on port 0 here), the SourceBuffer port-0 links move to port 3.
-# Built-in nodes (empty NodeName and
+# Of com.xiaomi.plugin.hwproc (ours, plugins/hwproc: CPU multi-frame noise reduction) only the
+# Mfnr* nodes stay, fed by the multi-frame port alone; its other rodin nodes (RAW conversions, BSS,
+# scaling) are bypassed as missing. Built-in nodes (empty NodeName and
 # com.xiaomi.plugin.virtual) stay. The engine fails a whole graph (MiaOfflineSession::buildGraph)
 # when one node cannot load its plugin, and then crashes in Pipeline::postProcTask (05/12/2026).
-# Usage: perl scripts/micam_graphs.pl PLUGIN_DIR FILE...   (files are rewritten in place,
-# comments dropped; prints one line per changed graph). By At30c, GPL-3.0-or-later.
+# Usage: perl scripts/micam_graphs.pl [--raw PIPELINE,...] PLUGIN_DIR FILE...   (files are
+# rewritten in place, comments dropped; prints one line per changed graph). --raw names the
+# pipelines whose source is RAW16 (see the RAW pipelines below). By At30c, GPL-3.0-or-later.
 use strict;
 use warnings;
 use JSON::PP;
 use File::Find;
 
+my %raw_pipelines;
+if (@ARGV && $ARGV[0] eq '--raw') {
+    shift;
+    %raw_pipelines = map { $_ => 1 } grep { length } split /,/, shift // '';
+}
 my ($plugins, @files) = @ARGV;
-die "Usage: $0 PLUGIN_DIR FILE...\n" unless defined $plugins && -d $plugins && @files;
+die "Usage: $0 [--raw PIPELINE[,PIPELINE...]] PLUGIN_DIR FILE...\n" unless defined $plugins && -d $plugins && @files;
+# rodin's ArcSoft RAW plugins: kept in the --raw pipelines only.
+my $raw_plugin = qr/^com\.xiaomi\.plugin\.(?:rawsuperlight\w*|arcrawhdr|rawhdranchor|arcsoftsr|sranchor)$/;
 my %have = ('' => 1, 'com.xiaomi.plugin.virtual' => 1);
 find(sub { $have{$1} = 1 if /^(com\.xiaomi\.plugin\..+)\.so$/ }, $plugins);
 
@@ -33,7 +43,41 @@ for my $file (@files) {
     my $nodes = $graph->{NodesList}{Node} // [];
     my $links = $graph->{PortLinkages}{Link} // [];
     my @orig = @$links;
-    my @gone = grep { !$have{$_->{NodeName} // ''} } @$nodes;
+    # Our hwproc runs the MFNR nodes only (the reference choice of BSS is part of its merge), and
+    # only those that read the multi-frame port 3: rodin's MFNR takes the RAW anchor (Raw2Yuv) on
+    # port 0 and the YUV burst on port 3, and with no RAW stream here a node with two fed input
+    # ports waits for both, so a kept node keeps its port-3 input alone. The MFNR nodes without a
+    # port-3 input (dual bokeh, the second SuperHD stage) are bypassed as before (08/12/2026).
+    my %multi = map { $_->{DstPort}{NodeInstance} => 1 } grep { ($_->{DstPort}{PortId} // 0) == 3 } @$links;
+    my %kept_mfnr = map { $_->{NodeInstance} => 1 }
+        grep { $have{'com.xiaomi.plugin.hwproc'} && ($_->{NodeName} // '') eq 'com.xiaomi.plugin.hwproc'
+               && $_->{NodeInstance} =~ /^Mfnr/ && $multi{$_->{NodeInstance}} } @$nodes;
+    # The RAW pipelines (--raw, one mode at a time, scripts/micam_stack.sh) get RAW16 on
+    # SourceBuffer port 0: they keep rodin's ArcSoft RAW plugin nodes, and our hwproc develops the
+    # RAW in the Raw2Yuv* nodes (docs/micam-raw2yuv.md, 09/12/2026). Their other hwproc nodes
+    # (Raw2Raw*: the MediaTek RAW-domain steps; Yuv2Yuv*) are bypassed, the RAW passing through.
+    # Every other graph bypasses the RAW plugin nodes even when the plugin is installed: the super
+    # night plugin also sits in SatSnapshot, whose source is YUV here.
+    my $raw_graph = $raw_pipelines{$graph->{PipelineName}} ? 1 : 0;
+    # The super night node of a RAW pipeline runs our hwproc RAW burst merge (plugins/hwproc/
+    # rawmerge.cpp): rodin's ArcSoft one does not compute on the Mali-G77 (docs/micam-raw-plugins.md,
+    # 09/12/2026). The instance name stays, so the engine pruner's RawSuperlightInstance rules hold.
+    my $renamed = 0;
+    if ($raw_graph && $have{'com.xiaomi.plugin.hwproc'}) {
+        for my $node (@$nodes) {
+            next unless ($node->{NodeName} // '') =~ /^com\.xiaomi\.plugin\.rawsuperlight/;
+            $node->{NodeName} = 'com.xiaomi.plugin.hwproc';
+            ++$renamed;
+        }
+    }
+    my %kept_raw2yuv = map { $_->{NodeInstance} => 1 }
+        grep { $raw_graph && $have{'com.xiaomi.plugin.hwproc'} && ($_->{NodeName} // '') eq 'com.xiaomi.plugin.hwproc'
+               && $_->{NodeInstance} =~ /^(?:Raw2Yuv|RawSuperlight)/ } @$nodes;
+    my @gone = grep { !$have{$_->{NodeName} // ''}
+                      || (!$raw_graph && ($_->{NodeName} // '') =~ $raw_plugin)
+                      || (($_->{NodeName} // '') eq 'com.xiaomi.plugin.hwproc'
+                          && !$kept_mfnr{$_->{NodeInstance}} && !$kept_raw2yuv{$_->{NodeInstance}}) } @$nodes;
+    $links = [grep { !$kept_mfnr{$_->{DstPort}{NodeInstance}} || ($_->{DstPort}{PortId} // 0) == 3 } @$links];
     # rodin's realtime video graphs (rearsimplevideo...) put only pass-through nodes between the
     # source and the sinks: com.xiaomi.plugin.virtual and the movie effects, which the engine
     # prunes per frame by NodeMask. It then left the three sinks on the source port with a single
@@ -43,7 +87,7 @@ for my $file (@files) {
     # bypass; a graph with nothing to bypass is checked here.
     my $passthrough = qr/^com\.xiaomi\.plugin\.(?:virtual|movieeffect\w*)$/;
     my $only_pass = sub { @_ && !grep { ($_->{NodeName} // '') !~ $passthrough } @_ };
-    next unless @gone || $only_pass->(@$nodes);
+    next unless @gone || $renamed || $only_pass->(@$nodes);
     my %gone = map { $_->{NodeInstance} => 1 } @gone;
     # The Ultra HDR gain map branch (rodin: RAW HDR -> GainMap -> SkinInstance port 1 -> flip,
     # effect -> watermark port 4 -> GainMapPostProc -> jpegrAggr) needs the RAW HDR output. With
@@ -78,9 +122,17 @@ for my $file (@files) {
     # apart); with one input port, or no input on p, any reached input reaches the output.
     my (%in, %fed, %hit);
     push @{$in{$_->{DstPort}{NodeInstance}}{$_->{DstPort}{PortId} // 0}}, $_->{SrcPort} for @$links;
+    # A kept MFNR node reads port 3 only, so its output is reached from port 3: without that no
+    # path from port 0 went past it, the hwjpeg bypass lost its swjpegencode preference and the
+    # SatSnapshot watermark output went straight to the JPEG sink (08/12/2026: raw YUV saved as
+    # the photo).
+    my $src3 = %kept_mfnr ? 1 : 0;
     my $src_reached = sub {
         my ($src) = @_;
-        return !($src->{PortId} // 0) if $src->{NodeInstance} =~ /^SourceBuffer/;
+        if ($src->{NodeInstance} =~ /^SourceBuffer/) {
+            my $port = $src->{PortId} // 0;
+            return $port == 0 || ($src3 && $port == 3);
+        }
         return $fed{$src->{NodeInstance}}{$src->{PortId} // 0};
     };
     for (my $more = 1; $more;) {
@@ -291,12 +343,36 @@ for my $file (@files) {
     # source is YUV from the Samsung HAL, in NV21 byte order (the preview colors are right when it
     # is copied as NV21, 05/12/2026). The RAW port formats left on the remaining links become
     # YUV420_NV21, so the engine does not build RAW images for the YUV-only nodes (swflip...).
+    # A RAW graph keeps them: its source is RAW16. There a link into a RAW16 port takes RAW16 at
+    # its source too: rodin marks the super night output P010 while every consumer of it reads
+    # RAW16 (RawEllc, Raw2RawRawHdr in SatSnapshot), and after the bypass that P010 port fed our
+    # Raw2Yuv node directly.
     my $raw = 0;
-    for my $link (@$links) {
+    if ($raw_graph) {
+        for my $link (@$links) {
+            next unless ($link->{DstPort}{PortFormat} // '') eq 'RAW16'
+                && defined $link->{SrcPort}{PortFormat} && $link->{SrcPort}{PortFormat} ne 'RAW16';
+            $link->{SrcPort} = { %{$link->{SrcPort}}, PortFormat => 'RAW16' };
+            ++$raw;
+        }
+    }
+    for my $link ($raw_graph ? () : @$links) {
         for my $port ($link->{SrcPort}, $link->{DstPort}) {
             next unless defined $port->{PortFormat} && $port->{PortFormat} =~ /^RAW/;
             $port->{PortFormat} = 'YUV420_NV21';
             ++$raw;
+        }
+    }
+    # The multi-frame branch of rodin's graphs is 10-bit (P010 from the MediaTek ISP); the Samsung
+    # HAL sends 8-bit NV21, which our MFNR reads and writes: in a graph with a kept MFNR node the
+    # P010 port formats become YUV420_NV21 too.
+    if (grep { $kept_mfnr{$_->{NodeInstance}} && !$drop{$_->{NodeInstance}} } @$nodes) {
+        for my $link (@$links) {
+            for my $port ($link->{SrcPort}, $link->{DstPort}) {
+                next unless ($port->{PortFormat} // '') eq 'P010';
+                $port->{PortFormat} = 'YUV420_NV21';
+                ++$raw;
+            }
         }
     }
     $graph->{NodesList}{Node} = [grep { !$drop{$_->{NodeInstance}} } @$nodes];
@@ -304,6 +380,9 @@ for my $file (@files) {
     open my $out, '>', $file or die "$file: $!\n";
     print $out $json->encode($graph);
     close $out;
-    printf "%s: %d of %d nodes bypassed (%d pass-through collapsed), %d links, %d RAW ports as NV21\n",
-        $graph->{PipelineName}, scalar @gone, scalar @$nodes, $collapsed, scalar @$links, $raw;
+    printf "%s: %d of %d nodes bypassed (%d pass-through collapsed), %d links, %d RAW/P010 ports as NV21%s\n",
+        $graph->{PipelineName}, scalar @gone, scalar @$nodes, $collapsed, scalar @$links, $raw,
+        $raw_graph ? sprintf(' (RAW source: ports into RAW16 aligned instead), %d hwproc RAW node(s) kept, %d super'
+                             . ' night node(s) on our RAW merge',
+                             scalar(grep { $kept_raw2yuv{$_->{NodeInstance}} } @{$graph->{NodesList}{Node}}), $renamed) : '';
 }
