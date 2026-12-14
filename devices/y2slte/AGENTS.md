@@ -571,3 +571,12 @@ newest last.
   no SIGSYS) and the service runs from `/vendor` in `hyos_wfd`, no bind mount.
 - 14/12/2026, owner test with those images: the cast plays its sound on the Windows receiver (video and audio from
   the image, no test setup).
+
+## 14/12/2026 — Rebuilt ShitBootloader loader on the device
+
+- The `boot` partition now holds the 06/12 `loader.img` with only `/init` replaced by the
+  ShitBootloader 0.3.0 rebuilt from the session log (`5288259a…`; files and the previous boot
+  `e4248510…` in `out/diagnostics/sbl-rebuilt-test-20261214/`, the previous boot also in prism
+  `/hyos990-boot/boot_sbltest_prev.img`). Two boots through kexec of slot `_b`, kernel trial started
+  and passed; HyperOS 0.2.9 boots. The slot images still carry the old SBL. Details in the
+  ShitBootloader AGENTS.md.
