@@ -4,8 +4,10 @@
 (`ubuntu-24.04`) installs the `system`, `tests`, `hyperos`, `avb`, `extract` and `package` groups of
 `scripts/dependencies.sh`, in that order, as `./build.sh deps` would (apt first, then the pinned
 downloads and the android-tools and erofs-utils builds into `out/tools`), and runs the suites that
-need nothing built or downloaded from firmware. The order matters: `install` checks the tools of
-the groups a group builds on (`package` needs `yq` from `hyperos` and `avbroot` from `avb`). The repository's `out/` is used, as on the owner's machine: some
+need nothing built or downloaded from firmware. `install` ends with a check that also covers
+tools of other groups, and two groups depend on each other (`avb` checks `simg2img`, which
+`package` installs through apt; `package` checks `avbroot` from `avb`), so the job installs every
+group first and then runs `check` for each, which must pass (run 49196640532 stopped there). The repository's `out/` is used, as on the owner's machine: some
 suites read `out/tools` and create their temporary directories in `out/`. `out/tools` is cached by
 the hash of `scripts/dependencies.sh` and `scripts/android_tools.sh`.
 

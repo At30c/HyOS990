@@ -31,12 +31,17 @@ jobs:
           path: out/tools
           key: tools-${{ runner.os }}-${{ hashFiles('scripts/dependencies.sh', 'scripts/android_tools.sh') }}
 
-      # Order matters: install checks the tools of the groups it builds on (package needs yq of
-      # hyperos and avbroot of avb).
+      # install ends with a check that also covers tools of other groups (avb checks simg2img,
+      # which package installs; package checks avbroot of avb), so every group is installed
+      # first and checked afterwards.
       - name: Dependencies (system, tests, hyperos, avb, extract and package groups)
         run: |
-          for group in system tests hyperos avb extract package; do
-            bash scripts/dependencies.sh install "$group"
+          groups=(system tests hyperos avb extract package)
+          for group in "${groups[@]}"; do
+            bash scripts/dependencies.sh install "$group" || echo "::notice::install $group: final check left for later"
+          done
+          for group in "${groups[@]}"; do
+            bash scripts/dependencies.sh check "$group"
           done
 
       - name: Suites
