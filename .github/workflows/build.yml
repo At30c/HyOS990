@@ -1,0 +1,153 @@
+# HyOS990: full ROM build on a GitHub runner (manual start), for a test build: the recovery ZIP and the
+# full A/B OTA ZIP come back as a short-lived artifact; nothing is published. The release build (OTA
+# published to At30c/HyOS990-OTA) has its own workflow. By At30c, GPL-3.0-or-later.
+#
+# Inputs from outside the repository, all fetched by the job:
+# - the HyperOS donor (nezha CN), the LineageOS 24.0 vendor, the nezha global ROM (eSIM LPA) and the
+#   rodin ROM (camera blobs), from their official sources (scripts/downloader.sh, lineage_vendor.sh,
+#   blobs.sh --local); each extra ROM is deleted as soon as its files are taken;
+# - the ShitBootloader (public At30c/ShitBootloader), checked out next to this repository where
+#   scripts/kernel_slot.sh looks for it (HYOS_SBL_DIR default ../ShitBootloader);
+# - the private release keys (scripts/release_keys.sh), from the HYOS_RELEASE_KEYS secret (base64 of
+#   a tar.gz of ~/.hyos990-keys). Without it the build falls back to the public test keys, which the
+#   devices with release builds refuse for OTA, so the job stops instead.
+# Disk: about 100 GB at the peak (docs/ci.md), so the job frees the preinstalled toolchains and puts
+# out/ on the larger of / and /mnt.
+name: Build
+run-name: build ${{ inputs.device }} (SBL ${{ inputs.sbl_ref }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: Device (devices/<device>)
+        required: true
+        default: y2slte
+      sbl_ref:
+        description: ShitBootloader branch, tag or commit
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ inputs.device }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      DEVICE: ${{ inputs.device }}
+      DEBIAN_FRONTEND: noninteractive
+    defaults:
+      run:
+        working-directory: HyOS990
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: HyOS990
+
+      - uses: actions/checkout@v4
+        with:
+          repository: At30c/ShitBootloader
+          ref: ${{ inputs.sbl_ref }}
+          path: ShitBootloader
+
+      - name: Check the device
+        run: |
+          [[ $DEVICE =~ ^[a-z0-9]+$ && -f devices/$DEVICE/device.conf ]] || { echo "::error::unknown device: $DEVICE"; exit 1; }
+          echo "ShitBootloader $(git -C ../ShitBootloader log -1 --format='%h %s')"
+
+      - name: Free disk space
+        working-directory: .
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost \
+              /usr/local/share/powershell /usr/share/swift /usr/local/.ghcup /opt/microsoft /opt/google
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h / /mnt
+
+      # out/ goes to the filesystem with more free space, as a symlink, so the scripts keep their paths.
+      - name: Place out/
+        run: |
+          root=$(df --output=avail -B1 / | tail -1); mnt=$(df --output=avail -B1 /mnt | tail -1)
+          if (( mnt > root )); then
+              sudo mkdir -p /mnt/hyos-out; sudo chown "$(id -u):$(id -g)" /mnt/hyos-out; ln -s /mnt/hyos-out out
+          else
+              mkdir -p out
+          fi
+          echo "out/ on $(df --output=target out/ | tail -1): $(df -h --output=avail out/ | tail -1) free"
+
+      - name: Release keys
+        env:
+          KEYS: ${{ secrets.HYOS_RELEASE_KEYS }}
+        run: |
+          [[ -n $KEYS ]] || { echo "::error::HYOS_RELEASE_KEYS secret missing"; exit 1; }
+          install -d -m 700 ~/.hyos990-keys
+          printf '%s' "$KEYS" | base64 -d | tar -xz -C ~/.hyos990-keys
+          chmod 600 ~/.hyos990-keys/*
+          bash scripts/release_keys.sh status
+
+      - name: Dependencies
+        run: ./build.sh "$DEVICE" --to deps
+
+      - name: Download and extract the donor and the vendor
+        run: |
+          ./build.sh "$DEVICE" --from download --to extract
+          rm -rf out/downloads/hyperos/nezha
+          df -h out/ | tail -1
+
+      # nezha is the donor: its blobs come from the donor extraction when the versions match, and
+      # --prune would delete that extraction, so only rodin is pruned.
+      - name: Camera blobs
+        run: |
+          bash scripts/blobs.sh fetch nezha --local
+          rm -rf out/downloads/hyperos/nezha
+          bash scripts/blobs.sh fetch rodin --local --prune
+          df -h out/ | tail -1
+
+      - name: Global eSIM LPA
+        run: |
+          bash scripts/downloader.sh hyperos download --device nezha_global --region MIXM --method Fastboot --latest
+          bash scripts/lpa_global.sh prepare
+          rm -rf out/downloads/hyperos/nezha_global out/extract/hyperos/nezha_global
+          df -h out/ | tail -1
+
+      - name: Build (kernel to package)
+        run: |
+          ./build.sh "$DEVICE" --from kernel --to package --format zip
+          df -h out/ | tail -1
+
+      - name: Full A/B OTA
+        run: bash scripts/ota_payload.sh "$DEVICE"
+
+      - name: Collect
+        id: collect
+        run: |
+          pkg=out/package/$DEVICE-lineage
+          mkdir -p out/artifact
+          find "$pkg" -maxdepth 1 -type f \( -name "HyOS990_${DEVICE}_*.zip" -o -name '*_ota.zip' -o -name 'ota_info*.txt' \) \
+              -newer devices/$DEVICE/device.conf -exec cp -t out/artifact {} +
+          cp -t out/artifact "$pkg"/kernel-slot/loader.img "$pkg"/kernel-slot/boot_slot.img
+          (cd out/artifact && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          version=$(sed -n 's/^VERSION=//p' configs/version.conf)
+          echo "name=HyOS990-$DEVICE-$version-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.collect.outputs.name }}
+          path: HyOS990/out/artifact/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ inputs.device }}
+          path: HyOS990/out/logs/
+          retention-days: 7
+          if-no-files-found: ignore

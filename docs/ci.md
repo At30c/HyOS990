@@ -34,7 +34,34 @@ puts `out/tools/android-tools/bin` on `PATH` before looking for `lpmake` (the ca
 there; it only passed where that directory was already on `PATH`). Simulated on a clean worktree
 of the commit with the six groups: all 16 suites pass.
 
-Full builds and OTA releases are not in CI yet (`docs/ota-updater.md` keeps the release flow).
+## Full build (`.github/workflows/build.yml`, 14/12/2026)
+
+A test build of one device, started by hand (`gh workflow run build.yml -f device=y2slte
+-f sbl_ref=main`). One `ubuntu-24.04` job (6 h limit) runs, in order:
+
+1. checks out this repository and the public At30c/ShitBootloader next to it (where
+   `scripts/kernel_slot.sh` looks for it), at `sbl_ref`;
+2. frees the preinstalled toolchains and puts `out/` on the larger of `/` and `/mnt` (a clean build
+   peaks near 100 GB: donor 10 GB downloaded and 21 GB extracted, port 13 GB, kernel objects up to
+   20 GB, images and packages 14 GB, tools 14 GB);
+3. restores the release keys from the `HYOS_RELEASE_KEYS` secret (base64 of a tar.gz of
+   `~/.hyos990-keys`, set with `gh secret set`, never printed) and stops when it is missing, so a
+   build never falls back to the public test keys;
+4. `./build.sh <device> --to deps`, then `--from download --to extract`, deleting the donor package
+   once extracted;
+5. the camera blobs (`blobs.sh fetch nezha --local`, from the donor extraction, without `--prune`,
+   which would delete it; `blobs.sh fetch rodin --local --prune`) and the global eSIM LPA (the
+   nezha global package, `lpa_global.sh prepare`, then the package is deleted);
+6. `./build.sh <device> --from kernel --to package --format zip` (the loader and the slot images
+   are built from the checked-out ShitBootloader) and `scripts/ota_payload.sh <device>` (full A/B
+   OTA, no incremental: the OTA base images live only on the owner's machine);
+7. uploads the recovery ZIP, the full OTA ZIP, `loader.img`, `boot_slot.img` and `SHA256SUMS` as the
+   artifact `HyOS990-<device>-<version>-<commit>` (7 days); on failure, `out/logs/`.
+
+The donor is the newest HyperOS of `configs/hyperos.conf` (`VERSION=latest`), so a runner build can
+use a newer donor than the last local one. Releases (publishing to At30c/HyOS990-OTA) need their own
+workflow and a token with write access to that repository; not written yet (`docs/ota-updater.md`
+keeps the local release flow).
 
 Flaky once: on f5027e6 (run 49282338667, first attempt) `test_build` stopped right after its
 standalone extract stage (`build.sh extract --keep-intermediate --reextract`, then the dry run whose

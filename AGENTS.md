@@ -7799,7 +7799,7 @@ User request: continue the OTA project (ShitStockMod model).
   mode. That 0.3.0 source had never been committed (the GitHub repository stopped at 0.1) and was lost
   with the old Ubuntu PC, so no HyOS990 build could make those images.
 - At the user's request it was rebuilt from the Claude Code session log of that work and pushed to
-  At30c/ShitBootloader (`48aa444`). Exact: `slots.c`, `slots.h`, `display.h`, `build.sh` and most of
+  At30c/ShitBootloader (`2fc6f28`, was `48aa444` before the history rewrite). Exact: `slots.c`, `slots.h`, `display.h`, `build.sh` and most of
   `sbl.c`; rewritten: the log/vibrator/firmware helpers of `sbl.c`, most of `display.c`,
   `dependencies.sh` and the documents (its `RECOVERY.md`). Recovery files, the recovered 0.3.0 binary
   and the simulator output are in `out/analysis/sbl-recovery-20261213/`.
@@ -7807,3 +7807,18 @@ User request: continue the OTA project (ShitStockMod model).
   a loader image from `HyOS990_kernel_y2slte_20261202.zip` and the 06/12 loader `Image`, with the
   loader ramdisk equal to the 06/12 `loader.img` apart from `/init`. Not run through `kernel_slot.sh`
   or tested on the device yet.
+
+## 14/12/2026 — Full build on GitHub Actions (test builds)
+
+- Request: build HyOS990 with the rebuilt ShitBootloader on GitHub Actions; the user asked for one
+  workflow per destination (test artifact, and later the OTA release).
+- `.github/workflows/build.yml` (manual, inputs `device` and `sbl_ref`): one runner job, steps and
+  disk layout in `docs/ci.md` (Full build). Release keys from the new `HYOS_RELEASE_KEYS` secret
+  (base64 tar.gz of `~/.hyos990-keys`, set with `gh secret set`, approved by the user on 13/12); the
+  job stops without it. Output: recovery ZIP, full A/B OTA ZIP, `loader.img`, `boot_slot.img`,
+  `SHA256SUMS` as a 7-day artifact.
+- At30c/ShitBootloader made public (user choice) so the runner can check it out; its history was
+  rewritten first to drop a personal author e-mail from the three 23/11 commits (same tree; the 0.3.0
+  rebuild commit is now `2fc6f28`, the record commits `c6bcab2` and `0d5109b`).
+- Pending: the first run's result; the release workflow (needs a token with write access to
+  At30c/HyOS990-OTA, which the runner's own token does not have).
