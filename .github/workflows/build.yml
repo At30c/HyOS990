@@ -28,8 +28,10 @@ on:
         required: true
         default: main
 
+# contents: write only to read the draft release that keeps the pinned LineageOS vendor (drafts are
+# visible to accounts with push access); nothing is pushed or published.
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-${{ inputs.device }}
@@ -103,6 +105,22 @@ jobs:
           bash scripts/blobs.sh fetch nezha --local
           ls -la out/downloads/hyperos/nezha/
           df -h out/ | tail -1
+
+      # The pinned LineageOS nightly left the mirror: its copy is an asset of a draft release of this
+      # repository (scripts/dependencies.sh HYOS_LINEAGE_VENDOR_*); lineage_vendor.sh uses the local
+      # copy first and checks its SHA-256.
+      - name: LineageOS vendor (pinned copy)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(sed -n 's/^HYOS_LINEAGE_VENDOR_VERSION=//p' scripts/dependencies.sh).zip
+          sum=$(sed -n 's/^HYOS_LINEAGE_VENDOR_SHA256=//p' scripts/dependencies.sh)
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              -q ".[] | select(.draft) | .assets[] | select(.name == \"$name\") | .id" | head -1)
+          [[ -n $id ]] || { echo "::error::$name not found in the draft releases"; exit 1; }
+          mkdir -p out/downloads/lineage/y2s
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "out/downloads/lineage/y2s/$name"
+          echo "$sum  out/downloads/lineage/y2s/$name" | sha256sum -c
 
       - name: Extract the donor and the vendor
         run: |

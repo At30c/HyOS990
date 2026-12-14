@@ -6,9 +6,16 @@ the first boot fails, it is fixed from the logs, as with virtual A/B.
 
 ## Facts (checked on 24–25/11/2026)
 
-Since 14/12/2026 the pinned nightly is `lineage-24.0-20261212-nightly-y2s-signed.zip` (SHA-256
-`bcd1dc0d…fef`): the 21/11 one below left the LineageOS mirror, which keeps about three weekly
-builds per device, so a clean machine or the Actions runner could not fetch it any more.
+The 21/11 nightly below left the LineageOS mirror, which keeps about three weekly builds per device.
+Since 14/12/2026 a copy is kept as an asset of the draft release `inputs-lineage-y2s-20261121` of
+At30c/HyOS990 (never published: it holds proprietary Samsung files), which the Actions build
+downloads. Newer nightlies are not a drop-in replacement: 28/11 still has the same stack (5 files
+differ: recovery, `vendor_file_contexts`, `libmedia_omx.so` and `libexynosdisplay.so` with an HWC
+change LineageOS reverted for the 990 on 30/11), but from the 28-29/11 device commits on the
+nightlies use gralloc4 (allocator and mapper 4.0, no `gralloc.universal990`) and Exynos Codec2
+instead of OMX: `vendor/AIDL graphics`, `vendor/Legacy gralloc on LineageOS`, the LineageOS OMX
+libraries and the camera mapper compat would need porting (the 12/12 nightly failed the Actions
+build at `vendor/AIDL graphics`).
 
 Official `lineage-24.0-20261121-nightly-y2s-signed.zip` (SHA-256 `78ec9eb7…5d8`,
 `out/downloads/lineage/y2s/`, vendor extracted to `out/extract/lineage/y2s/lineage-24.0-20261121/`):

@@ -278,10 +278,13 @@ declare -A HYOS_SOURCE=([lpunpack]=android-tools [lpmake]=android-tools [mkfs.er
 # official lineage-24.0 y2s boot.img (4.19.325-cip126-st10-g97369af7bbd6).
 # Official LineageOS 24.0 y2s nightly whose vendor is the LineageOS vendor base
 # (scripts/lineage_vendor.sh). Nightlies leave the mirror after a few weeks: the local copy in
-# out/downloads/lineage/y2s/ is the reference; the URL only serves while it is listed.
-HYOS_LINEAGE_VENDOR_VERSION=lineage-24.0-20261212-nightly-y2s-signed
-HYOS_LINEAGE_VENDOR_URL=https://mirrorbits.lineageos.org/full/y2s/20261212/lineage-24.0-20261212-nightly-y2s-signed.zip
-HYOS_LINEAGE_VENDOR_SHA256=bcd1dc0d495b9b41ae8228dcc4db23022a6817aec5dc03356e68107137e98fef
+# out/downloads/lineage/y2s/ is the reference; the URL only serves while it is listed. A copy is kept as an
+# asset of the draft release "inputs-lineage-y2s-20261121" of At30c/HyOS990 (never published: proprietary
+# Samsung files), which .github/workflows/build.yml downloads. Newer nightlies (since 28-29/11/2026) moved to
+# gralloc4 and Codec2, which the graphics, OMX and camera modules do not support yet.
+HYOS_LINEAGE_VENDOR_VERSION=lineage-24.0-20261121-nightly-y2s-signed
+HYOS_LINEAGE_VENDOR_URL=https://mirrorbits.lineageos.org/full/y2s/20261121/lineage-24.0-20261121-nightly-y2s-signed.zip
+HYOS_LINEAGE_VENDOR_SHA256=78ec9eb7066612d0933ab8fa9d2cb5524b7214e5921c25203588c64db22365d8
 HYOS_LINEAGE_KERNEL_URL=https://github.com/LineageOS/android_kernel_samsung_universal9830.git
 HYOS_LINEAGE_KERNEL_COMMIT=97369af7bbd66581d3e993fea083f3eed02d3c20
 HYOS_EXTREMEKRNL_URL=https://github.com/At30c/SSM_990v2BYEXTREME.git

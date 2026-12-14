@@ -7848,3 +7848,12 @@ User request: continue the OTA project (ShitStockMod model).
   refuses LPA files that differ from the pin. The downloader reports a missing catalog MD5 as
   "MD5 missing or invalid in the catalog" instead of failing in `jq`. `tests/test_lpa_global.sh` and
   `tests/test_downloader.sh` pass; the pinned URL answers on two Xiaomi hosts.
+- Fourth run (49320504178): the kernel built and the port started, then `vendor/AIDL graphics` failed:
+  the 12/12 nightly has no `gralloc.universal990`. Comparing the vendors: LineageOS moved the 990 to
+  gralloc4 (allocator and mapper 4.0) and Exynos Codec2 instead of OMX with the 28-29/11 device commits;
+  the 28/11 nightly still has the old stack (5 files differ from 21/11). User decision: keep the tested
+  21/11 vendor. The pin is back on `lineage-24.0-20261121-nightly-y2s-signed`; its ZIP (SHA-256
+  checked) is an asset of the draft release `inputs-lineage-y2s-20261121` of At30c/HyOS990 (never
+  published: proprietary Samsung files), downloaded by `build.yml` with the runner token (job
+  `contents: write`, needed to see drafts). Porting to gralloc4/Codec2 is pending for newer vendors
+  (docs/lineage-base.md). The 28/11 and 12/12 nightlies downloaded for the comparison were deleted.

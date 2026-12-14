@@ -51,7 +51,9 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
    HyperOS of the last release: the catalog lists only the newest one and drops older versions), so
    `blobs.sh fetch nezha --local` downloads that package and takes the nezha camera blobs, and
    `./build.sh <device> --from extract --to extract` extracts it (the download stage is skipped) and
-   fetches the pinned LineageOS vendor; the donor package is deleted once extracted; HyperOS packages download with aria2c over every Xiaomi host that answers
+   the pinned LineageOS vendor, whose ZIP comes from the draft release `inputs-lineage-y2s-20261121`
+   of this repository (the nightly left the LineageOS mirror; drafts are only visible with push
+   access, hence `contents: write`; nothing is pushed); the donor package is deleted once extracted; HyperOS packages download with aria2c over every Xiaomi host that answers
    (`scripts/downloader.sh`, the same logic as `scripts/blobs.sh`);
 5. the rodin camera blobs (`blobs.sh fetch rodin --local --prune`) and the global eSIM LPA
    (`lpa_global.sh fetch`: the global package pinned in `configs/lpa-global.conf`, the one of the
