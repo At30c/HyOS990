@@ -77,7 +77,7 @@ install_graphics() (
     while read -r path context; do
         [[ -n $path ]] || continue
         tmp=$(mktemp "$out_dir/context.XXXXXX")
-        awk -v k="$path" '$1 != k' "$fc" > "$tmp"
+        K="$path" awk '$1 != ENVIRON["K"]' "$fc" > "$tmp"
         printf '%s %s\n' "$path" "$context" >> "$tmp"
         cat "$tmp" > "$fc"; rm -- "$tmp"
     done < "$root/platforms/exynos990/port/vendor/AIDL graphics/file_contexts.txt"
@@ -139,7 +139,7 @@ install_lineage() {
             [[ -n ${installed[$name]:-} ]] || continue
         fi
         tmp=$(mktemp "$out_dir/context.XXXXXX")
-        awk -v k="$path" '$1 != k' "$fc" > "$tmp"
+        K="$path" awk '$1 != ENVIRON["K"]' "$fc" > "$tmp"
         printf '%s %s\n' "$path" "$context" >> "$tmp"
         cat "$tmp" > "$fc"; rm -- "$tmp"
     done < "$root/platforms/exynos990/port/vendor/AIDL graphics/file_contexts.txt"

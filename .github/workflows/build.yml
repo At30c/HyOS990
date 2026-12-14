@@ -137,10 +137,11 @@ jobs:
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "out/downloads/lineage/y2s/$name"
           echo "$sum  out/downloads/lineage/y2s/$name" | sha256sum -c
 
+      # The donor package stays: the package stage takes the HyperOS first-stage ramdisk from it
+      # (scripts/hyperos_ramdisk.sh), and the runner keeps about 95 GB free after the extraction.
       - name: Extract the donor and the vendor
         run: |
           ./build.sh "$DEVICE" --from extract --to extract
-          rm -rf out/downloads/hyperos/nezha
           df -h out/ | tail -1
 
       - name: rodin camera blobs

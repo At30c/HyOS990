@@ -7877,3 +7877,19 @@ User request: continue the OTA project (ShitStockMod model).
   empty, so every Actions build compiled the kernel from scratch. `build.yml` now restores the newest
   `ccache-<device>-*` GitHub cache before the dependencies and saves a new one after the build step
   (also on failure), printing `ccache -s`. Effective from the run after 49355287871.
+- User question on 14/12 about the `awk: warning: escape sequence \.` line of the build: it was the known
+  `scripts/port.sh` defect. `awk -v` turns `\.` into `.`, so for escaped file_contexts paths
+  (`new\.conf`) `fs_set` appended a second entry instead of replacing the old one, `fs_del` and
+  `register` did not find existing entries, and the written regex matched any character;
+  `scripts/graphics_build.sh` had the same pattern when replacing vendor_file_contexts entries. Every
+  such `awk -v` with a path or a line now passes the value through `ENVIRON`, which awk does not
+  unescape (7 places in port.sh, 2 in graphics_build.sh; service names and props have no backslashes
+  but set_prop was changed the same way). `tests/test_port.sh` passes now (it failed on this before)
+  and is back in `tests.yml` (17 suites); `tests/test_build.sh` passes, no awk warning. The next
+  images may have slightly different file_contexts (no duplicates, old entries really replaced).
+- Seventh run (49355287871, rerun after a 503 of the Android Clang download): the apps stage passed (ROM
+  updater, MIVI camera) and the loader kernel built; the package stage stopped at "HyperOS package of
+  nezha OS4.0.5.0.XPACNXM not found": `scripts/hyperos_ramdisk.sh` takes the first-stage ramdisk from
+  the donor package, which `build.yml` deleted after the extraction. The package now stays (runner disk
+  145 GB, about 95 GB free after the extraction). Committed together with the awk fix above, as the user
+  asked (commit after a failed build, then a new run).

@@ -364,7 +364,7 @@ inherit_ctx() { # inherit_ctx PARTITION RELATIVE_PATH
     while :; do
         probe=$(dirname -- "$probe")
         [[ $probe == . ]] && probe=''
-        ctx=$(awk -v p="$(ctx_escape "$prefix${probe:+/$probe}")" '$1 == p { print $2; exit }' "$fc" 2>/dev/null || true)
+        ctx=$(P="$(ctx_escape "$prefix${probe:+/$probe}")" awk '$1 == ENVIRON["P"] { print $2; exit }' "$fc" 2>/dev/null || true)
         [[ -z $ctx ]] || { printf '%s' "$ctx"; return; }
         [[ -n $probe ]] || break
     done
@@ -373,13 +373,13 @@ inherit_ctx() { # inherit_ctx PARTITION RELATIVE_PATH
 fs_set() { # fs_set FILE KEY LINE: replaces the line whose 1st column is KEY, or appends it
     local file=$1 key=$2 line=$3 tmp
     tmp=$(mktemp)
-    awk -v k="$key" -v l="$line" 'BEGIN { done = 0 } $1 == k { if (!done) print l; done = 1; next } { print } END { if (!done) print l }' "$file" > "$tmp"
+    K="$key" L="$line" awk 'BEGIN { done = 0; k = ENVIRON["K"]; l = ENVIRON["L"] } $1 == k { if (!done) print l; done = 1; next } { print } END { if (!done) print l }' "$file" > "$tmp"
     cat "$tmp" > "$file"; rm -f -- "$tmp"
 }
 fs_del() { # fs_del FILE KEY: removes the entry and those inside it (directory)
     local file=$1 key=$2 tmp
     tmp=$(mktemp)
-    awk -v k="$key" '$1 != k && index($1, k "/") != 1' "$file" > "$tmp"
+    K="$key" awk 'BEGIN { k = ENVIRON["K"] } $1 != k && index($1, k "/") != 1' "$file" > "$tmp"
     cat "$tmp" > "$file"; rm -f -- "$tmp"
 }
 register() { # register PARTITION RELATIVE_PATH: fs_config and file_context of a new file
@@ -389,13 +389,13 @@ register() { # register PARTITION RELATIVE_PATH: fs_config and file_context of a
     if [[ -d $path && ! -L $path ]]; then mode=755
     elif [[ $rel == bin/* || $rel == */bin/* || $rel == xbin/* || $rel == */xbin/* ]]; then mode=755; gid=2000
     else mode=644; fi
-    if [[ -f $fsc ]] && ! awk -v k="$key" '$1 == k { f = 1; exit } END { exit !f }' "$fsc"; then
+    if [[ -f $fsc ]] && ! K="$key" awk 'BEGIN { k = ENVIRON["K"] } $1 == k { f = 1; exit } END { exit !f }' "$fsc"; then
         printf '%s %s %s %s capabilities=0x0\n' "$key" "$uid" "$gid" "$mode" >> "$fsc"
     fi
     if [[ -f $fc ]]; then
         local ckey
         ckey=$(ctx_escape "$(ctx_prefix "$part")/$rel")
-        awk -v k="$ckey" '$1 == k { f = 1; exit } END { exit !f }' "$fc" || \
+        K="$ckey" awk 'BEGIN { k = ENVIRON["K"] } $1 == k { f = 1; exit } END { exit !f }' "$fc" || \
             printf '%s %s\n' "$ckey" "$(inherit_ctx "$part" "$rel")" >> "$fc"
     fi
 }
@@ -411,10 +411,10 @@ set_prop() { # set_prop FILE LINE
     tmp=$(mktemp)
     if [[ $line == -* ]]; then
         key=${line#-}
-        awk -v k="$key" 'index($0, k "=") != 1' "$file" > "$tmp"
+        K="$key" awk 'BEGIN { k = ENVIRON["K"] } index($0, k "=") != 1' "$file" > "$tmp"
     else
         key=${line%%=*}
-        awk -v k="$key" -v l="$line" 'BEGIN { d = 0 } index($0, k "=") == 1 { if (!d) print l; d = 1; next } { print } END { if (!d) print l }' "$file" > "$tmp"
+        K="$key" L="$line" awk 'BEGIN { d = 0; k = ENVIRON["K"]; l = ENVIRON["L"] } index($0, k "=") == 1 { if (!d) print l; d = 1; next } { print } END { if (!d) print l }' "$file" > "$tmp"
     fi
     cat "$tmp" > "$file"; rm -f -- "$tmp"
 }

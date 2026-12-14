@@ -11,9 +11,9 @@ group first and then runs `check` for each, which must pass (run 49196640532 sto
 suites read `out/tools` and create their temporary directories in `out/`. `out/tools` is cached by
 the hash of `scripts/dependencies.sh` and `scripts/android_tools.sh`.
 
-Suites run (16): `audio_dependencies`, `blobs`, `build`, `cache_logs`, `device_check`,
+Suites run (17): `audio_dependencies`, `blobs`, `build`, `cache_logs`, `device_check`,
 `display_brightness`, `display_config_groups`, `downloader`, `extractor`, `logging_cache`,
-`lpa_global`, `package`, `patch_vbmeta`, `recovery_failures`, `recovery_images`, `stamp_rom`.
+`lpa_global`, `package`, `patch_vbmeta`, `port`, `recovery_failures`, `recovery_images`, `stamp_rom`.
 
 Left out, with the reason (13/12/2026):
 
@@ -23,7 +23,6 @@ Left out, with the reason (13/12/2026):
 | `graphics_install` | needs the port and the graphics built |
 | `ota_publish` | needs the payload tools in `out/tools` (passes with the local `out/`) |
 | `provision_finddevice` | needs apktool (`apk` group) and the real Provision APK |
-| `port` | fails on the owner's machine too: `fs_set` in `scripts/port.sh` passes the line through `awk -v`, which drops the backslashes of escaped file_contexts paths (`new\.conf`) |
 | `dependencies` | fails on the owner's machine too: the `extract` group now builds android-tools, which stops under the test's mocked `PATH` before the final check the test expects |
 
 First runs: 49194403652 failed in the dependency step (`install` takes one group); 49194492232 ran
