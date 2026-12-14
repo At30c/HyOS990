@@ -7648,7 +7648,8 @@ User request: continue the OTA project (ShitStockMod model).
 
 - Reason: the owner asked whether the S20+ could move to a newer kernel by taking drivers from
   kernels of related chips, starting with the modem and TEEGRIS.
-- `docs/kernel-modern-study.md`: TEEGRIS is feasible (the 9820 runs the same tzdev 3.0.0 on 7.2
+- The study (moved on 14/12/2026 to the private repository At30c/HyAndSSM-Kernel, the shared
+  Exynos 990 kernel of HyOS990 and ShitStockModOrSomething): TEEGRIS is feasible (the 9820 runs the same tzdev 3.0.0 on 7.2
   with Android 16; TEEGRIS's version refusal is non-fatal in Samsung's own code); the modem is
   feasible (Google's gs201 cpif on 7.3 has the same S5100 PCIe control; 19 of the 24 ioctls of the
   990 driver are identical, the RIL-specific ones must be kept). Next blocks: GPU, display, MFC,
@@ -7664,3 +7665,13 @@ User request: continue the OTA project (ShitStockMod model).
   was "kept (no changes)" with the old WFD service inside; removing `.stamps/vendor` forced it.
 - `build.sh` prints "Build finished." and then stays alive waiting for its log pipes (seen twice
   under WSL); the process had to be stopped by hand.
+
+## 14/12/2026 — Newer-kernel work moved to its own repository
+
+- Reason: the owner decided the newer Exynos 990 kernel (6.18, `android17-6.18`, shared by HyOS990
+  and ShitStockModOrSomething) lives in its own private repository, At30c/HyAndSSM-Kernel, so the
+  projects do not mix.
+- `docs/kernel-modern-study.md` moved there (identical copy checked before removal here), with the
+  GPU, display, MFC sections, the decisions and the One UI vendor idea added after f5027e6.
+- Sources read for the study stay under `out/analysis/kernel-study-20261214/` on the owner's
+  machine.
