@@ -382,3 +382,30 @@ newest last.
     The owner judged it good.
   - The 200 ms frames show handheld blur.
   - Kit: adapter `14a41279`, conf `hyos_micam_n42.conf`, hwproc `c9fab467`.
+- 13/12/2026, HyperOS "Cast" (Miracast, issue #1) with our own Wi-Fi Display session service, test kit
+  (`/data/local/tmp/hyos-wfd/wfdkit.sh`, not in an image): RTSP M1–M7 with the Windows "Wireless Display"
+  receiver, video track and capture surface, frames as RGBA DMA-BUFs. With the MFC encoder and MPEG-TS/RTP the
+  PC showed the phone's screen with the right colors (portrait screen pillarboxed in the 1920x1080 stream, as on
+  any phone). Then 1080p60 constrained high at 12 Mbit/s with the PAT/PMT/PCR keep-alive: ~4 min without an IDR
+  request from the PC (before: one every ~10 s). Two stops seen: Spotify opening (it asks for the default media
+  route, which disconnects the Wi-Fi display; app behavior) and one Wi-Fi Direct link drop at 21:47 after a
+  313 KB IDR burst (cause open). The kit mounted debugfs once to read the MFC log (gone at reboot). Audio
+  (the `wfd` HAL module) waits for an image. Details in `docs/wifi-display.md`.
+- 14/12/2026, Wi-Fi Display from an image, then audio: vendor and system_ext built from the tree (private release
+  keys; the vendor also carries the camera changes that had only been tested through the kit) were written to
+  `vendor_b`/`system_ext_b` from OrangeFox with `dd` (its fastbootd sees metadata slot 0 only; procedure in
+  `docs/wifi-display.md`), each partition read back and checked; backups of the 0.2.9 images in
+  `out/backup/wfd-test-20261213/`. Booted: the session service runs from init in `hyos_wfd`, the `wfd` audio module
+  loads in the audio policy, wfdservice64 starts with the completed seccomp (no SIGSYS) once
+  `vendor.wfdservice64` is set (the vendor rc setprop is denied to vendor_init; moved to system_ext, not yet in an
+  image). Audio: the sound stayed on the phone until the service announced the audio track and sent `AudioEvent
+  AudioProxyOpened`; with that the media output moves to the WFD proxy and, with the service in `hyos_wfd`, the owner
+  heard the sound on the Windows receiver. That service binary only runs bind-mounted over the vendor one (gone at
+  reboot): the image still has the version without the audio events. `super` has ~4 MB free and 1.6 GB of leftover
+  `*-cow` partitions.
+- 14/12/2026, final WFD test images: vendor (WFD service with the audio events, b05266af) and system_ext (rc
+  that sets `vendor.wfdservice64=enable` after boot) written to `vendor_b`/`system_ext_b` from OrangeFox the same
+  way, both partitions read back and checked. After reboot: wfdservice64 starts by itself (no vendor_init denial,
+  no SIGSYS) and the service runs from `/vendor` in `hyos_wfd`, no bind mount.
+- 14/12/2026, owner test with those images: the cast plays its sound on the Windows receiver (video and audio from
+  the image, no test setup).

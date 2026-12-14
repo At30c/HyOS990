@@ -1,0 +1,1 @@
+system_ext/etc/init/hyos990-wfdservice64.rc 0 0 644 capabilities=0x0

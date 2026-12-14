@@ -1,0 +1,5 @@
+# HyOS990: starts HyperOS's wfdservice64 (system_ext/etc/init/wfdservice.rc only starts it on this
+# property; on Qualcomm devices the vendor sets it). Set from system_ext because a vendor rc runs
+# setprop as vendor_init, which may not set vendor_wfd_service_prop (denied on 14/12/2026).
+on property:sys.boot_completed=1
+    setprop vendor.wfdservice64 enable

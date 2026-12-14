@@ -7592,3 +7592,75 @@ User request: continue the OTA project (ShitStockMod model).
   bit too: check `git diff --summary` for mode changes before a commit.
 - Checks: workflow YAML read with `yq`; the 15 suites pass on WSL with an empty `out/`
   (`test_build` after the copy fix). The workflow has not run on GitHub yet (needs a push).
+
+## 13/12/2026 — Wi-Fi Display source of our own (HyperOS "Cast", issue #1)
+
+- Reason: HyperOS casts through Qualcomm's `wfdservice64`, which needs the vendor AIDL service
+  `vendor.qti.hardware.wifidisplaysession_aidl` V1 (RTSP, encoder, RTP); it does not exist on
+  Exynos and casting failed. The owner chose to write our own.
+- `modules/exynos990/wfd/`: the four AIDL instances (declarations reconstructed from the nezha NDK
+  library), the RTSP source, our own V4L2 client of the MFC H.264 encoder (RGBX input imported as
+  DMA-BUF, ION bitstream buffers), MPEG-TS over RTP with a PAT/PMT/PCR keep-alive, the PCM
+  receiver and LPCM packing; `audio_hal/`: the `wfd` legacy audio HAL module
+  (`audio.wfd.default.so`, `AUDIO_DEVICE_OUT_PROXY`) and its audio policy module. LPCM layout from
+  the AOSP wifi-display source (Apache-2.0), credited in the code.
+- Build: `scripts/wfd_build.sh` (catalog group 19 `wfd`, `configs/wfd/CMakeLists.txt`); the
+  service and the audio module are checked as ARM64, the module for `HMI`, the service's
+  DT_NEEDED/symbols against the port.
+- Port modules: `platforms/exynos990/port/vendor/Wi-Fi Display source` (builds and installs,
+  `hyos_wfd` SELinux domain and service contexts, audio policy include beside r_submix,
+  `vendor.wfdservice64=enable` after boot) and `platforms/exynos990/port/system_ext/Wi-Fi Display
+  seccomp` (completes `wfdservice64.policy` with 44 arm64 calls; without them minijail killed it
+  with SIGSYS on `newfstatat`).
+- Checks: both `apply.sh` on copies of the real y2slte port files (applied, second run refused);
+  the combined plat + system_ext + product + vendor policy compiles with secilc (`-N`, as the
+  originals); `wfd_build.sh y2slte` passes. Not in an image yet; no full build.
+- On the device (test kit, see `devices/y2slte/AGENTS.md`): video to the Windows receiver works
+  at 1080p60 constrained high, 12 Mbit/s. Audio (the HAL module) is built but only testable from
+  an image. Details in `docs/wifi-display.md`.
+
+## 14/12/2026 — Wi-Fi Display audio events; WFD modules fixed in the real port; WSL build gaps
+
+- Audio of the cast: the session service announces the audio track when LPCM was agreed, starts it
+  and sends `MMEvent [AUDIO_STREAM, ENABLED]` and `AudioEvent [AudioProxyOpened]` (the event that
+  makes libwfdservice connect the proxy device), and `AudioProxyClosed` at teardown
+  (`modules/exynos990/wfd/Tracks.cpp`, `Session.cpp`, `State.h`). Tested on the device: sound on the
+  Windows receiver. Details in `docs/wifi-display.md`.
+- `platforms/exynos990/port/vendor/Wi-Fi Display source/compile.sh` no longer passes an output
+  inside the port (wfd_build.sh refuses it: exit 2); `apply.sh` installs the audio policy fragment
+  itself (it runs in the patches stage, before compile.sh).
+- `vendor.wfdservice64=enable` moved from the vendor rc to
+  `system_ext/Wi-Fi Display seccomp/files/etc/init/hyos990-wfdservice64.rc`: a vendor rc runs
+  setprop as vendor_init, which HyperOS's policy denies for `vendor_wfd_service_prop`.
+- WSL build gaps met on the first port build there (not fixed in the setup yet): `javac`
+  (`ota-updater` group, `openjdk-21-jdk-headless`) and `uuidgen` (`uuid-runtime`) were missing;
+  no installable group brings `uuidgen` although `images` requires it, and `images.sh check-deps`
+  passed without it. Old CMake caches from the Ubuntu PC (`/home/ats0c/...`) in
+  `out/{graphics,bootctl,fingerprint-hal,vibrator}/y2slte-lineage/arm64-api33` made CMake refuse to
+  build; those four object directories were removed (others with old caches left: y2s, tools, tmp).
+- The images stage calls `scripts/kernel_slot.sh`, which needs the missing ShitBootloader 0.3.0
+  source; this test ran `scripts/images.sh build` directly (vendor and system_ext were the only ones
+  written).
+- Checks: port base→apps and images built; the two images' contents and the system_ext platform
+  signature (private key) checked; tested on the device as recorded in `devices/y2slte/AGENTS.md`.
+
+## 14/12/2026 — Newer kernel study: TEEGRIS and modem (read-only)
+
+- Reason: the owner asked whether the S20+ could move to a newer kernel by taking drivers from
+  kernels of related chips, starting with the modem and TEEGRIS.
+- `docs/kernel-modern-study.md`: TEEGRIS is feasible (the 9820 runs the same tzdev 3.0.0 on 7.2
+  with Android 16; TEEGRIS's version refusal is non-fatal in Samsung's own code); the modem is
+  feasible (Google's gs201 cpif on 7.3 has the same S5100 PCIe control; 19 of the 24 ioctls of the
+  990 driver are identical, the RIL-specific ones must be kept). Next blocks: GPU, display, MFC,
+  audio, camera.
+- Sources read into `out/analysis/kernel-study-20261214/` (sparse/tree-only clones). Nothing built
+  or flashed.
+
+## 14/12/2026 — Builder defects found while building the WFD test images (not fixed)
+
+- `scripts/images.sh` incremental check: an image is kept when the modules touching the partition
+  did not change, but a module whose `compile.sh` builds from sources outside its directory
+  (here `modules/exynos990/wfd`) produces new files without changing that hash. The vendor image
+  was "kept (no changes)" with the old WFD service inside; removing `.stamps/vendor` forced it.
+- `build.sh` prints "Build finished." and then stays alive waiting for its log pipes (seen twice
+  under WSL); the process had to be stopped by hand.

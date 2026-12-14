@@ -205,6 +205,22 @@ HYOS_NPU_UV_URL="https://github.com/astral-sh/uv/releases/download/$HYOS_NPU_UV_
 HYOS_NPU_UV_SHA256=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
 HYOS_NPU_PYTHON=3.12
 HYOS_CAMERA=("${HYOS_BOOTCTL[@]}" g++)
+# Group 19 — HyOS990 Wi-Fi Display source session (scripts/wfd_build.sh, modules/exynos990/wfd):
+# the vendor.qti.hardware.wifidisplaysession_aidl V1 service that the HyperOS wfdservice64 (Miracast
+# / "Cast") needs, written for the Exynos 990 (RTSP source, MFC H.264 through V4L2, MPEG-TS over
+# RTP). The interface is our own reconstruction (modules/exynos990/wfd/aidl); NativeHandle comes from
+# LineageOS hardware/interfaces common/aidl V2 at the boot control commit (headers only, the vendor
+# android.hardware.common-V2-ndk.so is linked).
+HYOS_WFD_SOURCE_PROJECTS=(
+    'hardware/interfaces|https://github.com/LineageOS/android_hardware_interfaces.git|a0221f11248a924532444fc7de85d41998b9fe1e|common/aidl'
+    'system/libbase|https://android.googlesource.com/platform/system/libbase|8f0ba417480079999ba552f1087ae592091b9d02|include'
+)
+HYOS_WFD_AIDL_VERSION=1
+# Interface hash the Qualcomm V1 NDK library of HyperOS (nezha) reports.
+HYOS_WFD_AIDL_HASH=606e31c6ca1c8d4df8956058bf1423f19d3fe3f5
+HYOS_WFD_COMMON_AIDL_VERSION=2
+HYOS_WFD_API=33
+HYOS_WFD=("${HYOS_BOOTCTL[@]}")
 # Group ota-payload — payload.bin generator for virtual A/B OTA (update_engine): rhythmcache/payload_packer
 # (Rust, Apache-2.0), pinned commit, HyOS990 patches and Cargo.lock in patches/ota/payload_packer/;
 # built by scripts/payload_packer.sh with cargo --locked into out/tools/ota/ (CARGO_HOME inside).
@@ -354,6 +370,7 @@ hyos_dependencies_for() {
         vibrator) HYOS_REQUIRED=("${HYOS_VIBRATOR[@]}") ;;
         fingerprint-hal) HYOS_REQUIRED=("${HYOS_FPHAL[@]}") ;;
         camera) HYOS_REQUIRED=("${HYOS_CAMERA[@]}") ;;
+        wfd) HYOS_REQUIRED=("${HYOS_WFD[@]}") ;;
         extract) HYOS_REQUIRED=("${HYOS_EXTRACT[@]}" unzip md5sum mkdir mv rm flock avbroot) ;;
         extract-hyperos) HYOS_REQUIRED=("${HYOS_EXTRACT[@]}" mkdir mv rm flock avbroot) ;;
         extract-lineage) HYOS_REQUIRED=("${HYOS_EXTRACT[@]}" unzip brotli perl curl sha256sum mkdir mv rm flock avbroot) ;;
@@ -437,7 +454,7 @@ hyos_check_dependencies() {
     local group=$1 details temporary
     # Before building/assembling, validate the whole catalog once.
     case "$group/${2:-}" in
-        kernel/build|audio-build/build|graphics/build|bootctl/build|vibrator/build|fingerprint-hal/build|camera/build)
+        kernel/build|audio-build/build|graphics/build|bootctl/build|vibrator/build|fingerprint-hal/build|camera/build|wfd/build)
             set -- repository build
             group=repository ;;
     esac
@@ -803,6 +820,7 @@ hyos_group_tools() {
         vibrator) printf '%s\n' "${HYOS_VIBRATOR[@]}" ;;
         fingerprint-hal) printf '%s\n' "${HYOS_FPHAL[@]}" ;;
         camera) printf '%s\n' "${HYOS_CAMERA[@]}" ;;
+        wfd) printf '%s\n' "${HYOS_WFD[@]}" ;;
         fingerprint-test) printf '%s\n' "${HYOS_APK[@]}" adb mktemp javac android-d8 ;;
         adb-wifi) printf '%s\n' adb awk sed mkdir ;;
         device-check) printf '%s\n' adb awk sed grep mkdir date diff ;;
@@ -813,7 +831,7 @@ hyos_group_tools() {
         wsl) printf '%s\n' tar gzip curl sha256sum go awk sed mktemp ;;
         blobs) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl aria2c yq cut sed find mktemp flock ;;
         blobs-remote) printf '%s\n' gh jq sha256sum mktemp flock ;;
-        all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera; do hyos_group_tools "$group"; done ;;
+        all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera wfd; do hyos_group_tools "$group"; done ;;
     esac
 }
 
@@ -959,7 +977,7 @@ hyos_build_android_tools() {
 hyos_dependencies_main() {
     local action=${1:---help} group=${2:-all} os arch tool check_group
     [[ $# -le 2 ]] || { hyos_fail 'Too many arguments.'; return 1; }
-    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
+    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
     check_group=$group
     [[ $group != all ]] || check_group=repository
     case $action in
@@ -967,13 +985,13 @@ hyos_dependencies_main() {
             hyos_check_dependencies repository build
             return ;;
         --help|-h)
-            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl]\n'
+            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl]\n'
             printf 'install uses apt (with sudo) first; yq, updater, apktool, apksigner, zipalign and avbroot come from pinned downloads into out/tools/;\n'
             printf 'lpunpack and lpmake are built from the pinned android-tools. HYOS_OUT_DIR or HYOS_TOOLS_DIR change the destination.\n'
             return 0 ;;
         list)
             local name
-            local -a listed_groups=(system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera)
+            local -a listed_groups=(system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera wfd)
             [[ $group == all ]] || listed_groups=("$group")
             for name in "${listed_groups[@]}"; do
                 case $name in
@@ -991,6 +1009,7 @@ hyos_dependencies_main() {
                     vibrator) printf 'Group 16 — HyOS990 vibrator HAL:\n' ;;
                     fingerprint-hal) printf 'Group 17 — HyOS990 fingerprint HAL:\n' ;;
                     camera) printf 'Group 18 — HyOS990 camera module wrapper:\n' ;;
+                    wfd) printf 'Group 19 — HyOS990 Wi-Fi Display source session:\n' ;;
                 esac
                 while read -r tool; do
                     printf '  - %s (%s)\n' "$tool" "$(hyos_tool_origin "$tool")"
@@ -1036,7 +1055,7 @@ hyos_dependencies_main() {
     [[ " ${HYOS_PLAN_SOURCE[*]} " != *' android-tools '* ]] || hyos_build_android_tools
     [[ " ${HYOS_PLAN_SOURCE[*]} " != *' erofs-utils '* ]] || "$HYOS_ROOT/scripts/erofs_utils.sh"
     hyos_check_dependencies "$check_group" install || return 1
-    if [[ $group == audio || $group == graphics || $group == bootctl || $group == vibrator || $group == fingerprint-hal || $group == camera || $group == all ]]; then
+    if [[ $group == audio || $group == graphics || $group == bootctl || $group == vibrator || $group == fingerprint-hal || $group == camera || $group == wfd || $group == all ]]; then
         if [[ -n ${HYOS_RUN_LOG:-} ]]; then
             printf 'Preparing and checking audio sources...\n'
             if ! bash "$HYOS_ROOT/scripts/audio_sources.sh" prepare >> "$HYOS_RUN_LOG" 2>&1 ||

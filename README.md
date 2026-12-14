@@ -95,6 +95,21 @@ missing or its inputs change. It keeps the camera HIDL allocator and disables th
 Composer. Dependencies in the graphics group of the catalog; no Python or sudo in the build. See
 [docs/aidl-graphics.md](docs/aidl-graphics.md) for checks and limits.
 
+### Wi-Fi Display source (Miracast)
+
+```bash
+bash scripts/wfd_build.sh y2slte
+```
+
+Builds the HyOS990 Wi-Fi Display session service (`modules/exynos990/wfd`, the
+`vendor.qti.hardware.wifidisplaysession_aidl` service HyperOS's wfdservice64 needs for "Cast") and
+the `wfd` audio HAL module with the NDK of the audio group, against the port, into
+out/wfd/<target>/current. Accepts --jobs, --output and --port-dir. The `vendor/Wi-Fi Display source`
+module builds and installs it; `system_ext/Wi-Fi Display seccomp` completes wfdservice64's seccomp
+policy. Test properties: `persist.vendor.hyos.wfd.bitrate` (bit/s, default 12000000),
+`persist.vendor.hyos.wfd.max_fps` (30 or 60) and `persist.vendor.hyos.wfd.high_profile` (0/1). See
+[docs/wifi-display.md](docs/wifi-display.md).
+
 ### LineageOS lights HAL
 
 ```bash

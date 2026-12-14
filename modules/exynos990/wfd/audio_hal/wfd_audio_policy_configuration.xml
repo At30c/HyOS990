@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- HyOS990: Wi-Fi Display audio. The WFD proxy output that HyperOS's wfdservice64 connects while
+     a cast plays, served by the audio.wfd.default.so module (modules/exynos990/wfd/audio_hal).
+     By At30c, GPL-3.0-or-later. -->
+<module name="wfd" halVersion="2.0">
+    <mixPorts>
+        <mixPort name="wfd output" role="source">
+            <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                     samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+        </mixPort>
+    </mixPorts>
+    <devicePorts>
+        <devicePort tagName="WFD Proxy Out" type="AUDIO_DEVICE_OUT_PROXY" role="sink">
+            <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                     samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+        </devicePort>
+    </devicePorts>
+    <routes>
+        <route type="mix" sink="WFD Proxy Out" sources="wfd output"/>
+    </routes>
+</module>

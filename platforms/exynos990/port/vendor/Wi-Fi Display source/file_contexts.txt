@@ -1,0 +1,1 @@
+/vendor/bin/hw/vendor\.qti\.hardware\.wifidisplaysession-service\.hyos990 u:object_r:hyos_wfd_exec:s0

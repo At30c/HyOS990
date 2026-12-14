@@ -1,0 +1,10 @@
+# HyOS990: Wi-Fi Display source session for the HyperOS wfdservice64 (Miracast). By At30c,
+# GPL-3.0-or-later. mediadrm: the MFC encoder node (/dev/video7, mediacodec:mediadrm 0660).
+service vendor.wifidisplaysession-hyos990 /vendor/bin/hw/vendor.qti.hardware.wifidisplaysession-service.hyos990
+    interface aidl vendor.qti.hardware.wifidisplaysession_aidl.IWifiDisplaySession/default
+    interface aidl vendor.qti.hardware.wifidisplaysession_aidl.IWifiDisplaySessionVideoTrack/default
+    interface aidl vendor.qti.hardware.wifidisplaysession_aidl.IWifiDisplaySessionAudioTrack/default
+    interface aidl vendor.qti.hardware.wifidisplaysession_aidl.IWifiDisplaySessionImageTrack/default
+    class hal
+    user system
+    group system inet media mediadrm graphics camera
