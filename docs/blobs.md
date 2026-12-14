@@ -6,11 +6,19 @@ Turbo 4 China, see [micam-adapter.md](micam-adapter.md)). Xiaomi binaries are ne
 repository keeps only a **recipe** per source device, and `scripts/blobs.sh` turns the recipe into
 the files under `out/blobs/<device>/`.
 
+The **nezha** recipe (10/12/2026) covers files of the donor's own ROM that the port does not
+otherwise carry: the rear portrait plugins of its Qualcomm MIVI build, their libraries, parameters
+and a dual calibration ([micam-portrait.md](micam-portrait.md)). Its fetch uses the full local donor
+extraction when it is present.
+
 ```
 blobs/
   rodin/
     device-blob.conf        # where the files come from
     proprietary-files.txt   # which files, with the SHA-256 of each
+  nezha/
+    device-blob.conf
+    proprietary-files.txt
 ```
 
 ## `device-blob.conf`

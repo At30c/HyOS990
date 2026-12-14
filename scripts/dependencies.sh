@@ -188,6 +188,10 @@ HYOS_CAMERA_SOURCE_PROJECTS=(
     # Khronos OpenCL headers (Apache-2.0), tag v2026.05.29: the GPU Raw2Yuv of the MIVI hwproc
     # plugin, which loads the Mali vendor libOpenCL.so at run time (no link input).
     'opencl/headers|https://github.com/KhronosGroup/OpenCL-Headers.git|6fe718c31a45fe25151362a72ef041c3a1047cbd|CL'
+    # nlohmann/json (Niels Lohmann, MIT), tag v3.11.2: the portrait capdepth plugin hands nezha's
+    # libmiphone_capture_depth.so its parameters as this JSON type (the library's aisp_json is a
+    # renamed nlohmann basic_json 3.11.0-3.11.2 with the default template arguments; same layout).
+    'third_party/nlohmann_json|https://github.com/nlohmann/json.git|bc889afb4c5bf1c0d8ee29ef35eaaf4c8bef8a5d|single_include'
 )
 HYOS_CAMERA_API=33
 # The same group builds the Exynos MIVI adapter (scripts/micam_adapter_build.sh,

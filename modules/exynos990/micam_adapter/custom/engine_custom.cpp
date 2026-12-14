@@ -137,11 +137,21 @@ private:
             if (seen_.insert(pipeline).second) ALOGI("pruner: pipeline %s", pipeline.c_str());
         }
         if (pipeline != "FrontSingleSnapshot") return;
-        MiEntry entry = meta.find("xiaomi.supernight.raw.enabled");
-        const bool night = entry.count > 0 && entry.data != nullptr &&
-                           *static_cast<const uint8_t*>(entry.data) != 0;
+        // The RAW HDR photographer's burst (xiaomi.hdr.raw.enabled, 10/12/2026) takes the same RAW
+        // branch: our merge and the Raw2Yuv local tone map make the HDR photo. So does the super
+        // resolution photographer's (xiaomi.superResolution.enabled, a zoomed photo, 10/12/2026):
+        // the RawSuperlight node then runs our RAW super resolution (plugins/hwproc/rawsr.h).
+        auto flag = [&](const char* name) {
+            MiEntry entry = meta.find(name);
+            return entry.count > 0 && entry.data != nullptr && *static_cast<const uint8_t*>(entry.data) != 0;
+        };
+        const bool superNight = flag("xiaomi.supernight.raw.enabled");
+        const bool hdr = flag("xiaomi.hdr.raw.enabled");
+        const bool sr = flag("xiaomi.superResolution.enabled");
+        const bool night = superNight || hdr || sr;
         if (night != lastNight_) {
-            ALOGI("%s: super night RAW branch %s", pipeline.c_str(), night ? "on" : "off");
+            ALOGI("%s: RAW branch %s%s", pipeline.c_str(), night ? "on" : "off",
+                  superNight ? " (super night)" : (hdr ? " (RAW HDR)" : (sr ? " (super resolution)" : "")));
             lastNight_ = night;
         }
         if (night) {

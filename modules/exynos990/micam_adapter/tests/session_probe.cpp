@@ -66,6 +66,7 @@ struct Options {
     float crop = 0.0f;  // 0: the crop region follows --zoom
     std::vector<float> sweep;  // --sweep zoom points (every request carries its own zoom)
     int yuv = 0;  // extra CPU YUV streams (--yuv)
+    int physical = -1;  // --physical: physical camera id of the extra streams (a logical camera's slave)
     bool raw = false;  // --raw 1: the extra streams are RAW16 (RAW_SENSOR) instead of YUV
     int rawCount = 1;  // --rawcount: consecutive RAW frames analysed and written
     int iso = 0;              // --iso with --exposure: manual exposure (AE off)
@@ -570,6 +571,7 @@ int run(const Options& options) {
         y.format = o.raw ? HAL_PIXEL_FORMAT_RAW16 : HAL_PIXEL_FORMAT_YCbCr_420_888;
         y.usage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
         y.dataSpace = o.raw ? HAL_DATASPACE_ARBITRARY : HAL_DATASPACE_V0_JFIF;
+        y.physicalCameraId = o.physical;
         config.streams.push_back(y);
     }
     config.operationMode = 0;
@@ -735,6 +737,8 @@ int main(int argc, char** argv) {
             o.dump = argv[i + 1];
         } else if (option == "--yuv") {
             o.yuv = atoi(argv[i + 1]);
+        } else if (option == "--physical") {
+            o.physical = atoi(argv[i + 1]);
         } else if (option == "--raw") {
             o.raw = atoi(argv[i + 1]) != 0;
         } else if (option == "--rawcount") {

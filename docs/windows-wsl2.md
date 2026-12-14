@@ -133,6 +133,14 @@ That takes hours and about 60 GB of downloads. To keep it, there are two options
   ```
   `/install` copies it to `%LOCALAPPDATA%\HyOS990` and adds a Task Scheduler task that mounts the
   disk at every log-on (a `wsl --mount` does not survive a reboot); `/uninstall` removes the task.
+  A `wsl --mount` does not survive a WSL restart either (a `usbipd attach` can restart WSL), so
+  the distribution (WSL image 2) has `hyos990-out-mount.service`: at every WSL start it runs that
+  task with `schtasks.exe /run` (an existing task with highest privileges runs without a UAC
+  prompt) and waits up to 90 s for `/mnt/wsl/hyos-out`; without the task it does nothing. On an
+  older distribution install it as root from the repository: `install -D -m 0755
+  configs/wsl/rootfs/usr/lib/hyos990/mount-out.sh /usr/lib/hyos990/mount-out.sh`, the same with
+  `-m 0644` for `usr/lib/systemd/system/hyos990-out-mount.service`, then `systemctl enable
+  hyos990-out-mount.service`.
   Then link it inside WSL: `ln -s /mnt/wsl/hyos-out ~/Git/HyOS990/out` (or set `HYOS_OUT_DIR`). The
   files keep uid 1000, which is `hyos`. While mounted, Windows itself cannot use that disk.
 - **Copy into WSL.** Copy only what is worth the time: `out/tools/`, `out/downloads/` (10 to 13 GB

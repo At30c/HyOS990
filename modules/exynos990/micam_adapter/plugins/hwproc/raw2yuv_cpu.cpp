@@ -63,7 +63,8 @@ public:
         const int w = raw.width, h = raw.height;
         if (raw.data == nullptr || w < 4 || h < 4 || (w & 1) || (h & 1) || out.width != w || out.height != h ||
             out.y == nullptr || out.uv == nullptr ||
-            (!p.lsc.empty() && p.lsc.size() != static_cast<size_t>(p.lscWidth) * p.lscHeight * 4)) {
+            (!p.lsc.empty() && p.lsc.size() != static_cast<size_t>(p.lscWidth) * p.lscHeight * 4) ||
+            (!p.gain.empty() && p.gain.size() != static_cast<size_t>(p.gainWidth) * p.gainHeight)) {
             return false;
         }
         const std::vector<float> tone = p.tone.size() >= 2 ? p.tone : srgbCurve(4096);
@@ -85,6 +86,7 @@ public:
         parallel(h / 2, [&](int b0, int b1) {
             for (int by = b0; by < b1; ++by) {
                 for (int bx = 0; bx < w / 2; ++bx) {
+                    const float g = gainAt(p, w, h, bx * 2 + 0.5f, by * 2 + 0.5f);
                     float cb = 0, cr = 0;
                     for (int k = 0; k < 4; ++k) {
                         const int x = bx * 2 + (k & 1), y = by * 2 + (k >> 1);
@@ -93,7 +95,7 @@ public:
                         float o[3];
                         for (int i = 0; i < 3; ++i) {
                             const float v = p.ccm[i * 3] * rgb[0] + p.ccm[i * 3 + 1] * rgb[1] + p.ccm[i * 3 + 2] * rgb[2];
-                            o[i] = toneOf(tone, v);
+                            o[i] = toneOf(tone, v * g);
                         }
                         out.y[static_cast<size_t>(y) * out.yStride + x] =
                                 byteOf(255.0f * (0.299f * o[0] + 0.587f * o[1] + 0.114f * o[2]));

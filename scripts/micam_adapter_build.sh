@@ -37,6 +37,7 @@ module="$root/modules/exynos990/micam_adapter"
 media="$HYOS_TOOLS_DIR/camera-hyos/src/system/media/camera/include"
 camhw="$HYOS_TOOLS_DIR/camera-hyos/src/hardware/samsung/aidl/camera/libhardware_headers/include"
 opencl="$HYOS_TOOLS_DIR/camera-hyos/src/opencl/headers"
+nlohmann="$HYOS_TOOLS_DIR/camera-hyos/src/third_party/nlohmann_json/single_include"
 base="$HYOS_TOOLS_DIR/audio-lineage/base-lineage-20.0"
 # The rodin files (blobs/rodin recipe, copied into out/blobs/rodin by scripts/blobs.sh fetch rodin).
 rodin=$(bash "$root/scripts/blobs.sh" path rodin 2>/dev/null) || {
@@ -56,7 +57,8 @@ step() {
 
 # 1. Inputs: the pinned camera3 and camera metadata headers (fetched by scripts/camera_build.sh), the
 # libhardware, liblog and binder NDK headers of the audio base, the port and the rodin blobs.
-[[ -f $media/system/camera_metadata.h && -f $camhw/hardware/camera_common.h && -f $opencl/CL/cl.h ]] || {
+[[ -f $media/system/camera_metadata.h && -f $camhw/hardware/camera_common.h && -f $opencl/CL/cl.h &&
+   -f $nlohmann/nlohmann/json.hpp ]] || {
     echo 'Error: camera headers missing; run scripts/camera_build.sh first.' >&2; exit 1;
 }
 for header in "$base/system/logging/liblog/include/log/log.h" \
@@ -97,9 +99,17 @@ step mfnr-test-run "$out_dir/mfnr_test"
 step rawmerge-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/rawmerge_test" \
     "$module/tests/rawmerge_test.cpp" "$module/plugins/hwproc/rawmerge.cpp"
 step rawmerge-test-run "$out_dir/rawmerge_test"
+# The RAW16 super resolution of a zoomed photo on a synthetic shifted Bayer burst: detail against a
+# single frame, the shifts, a tripod burst, noise, a moving object, an exposure outlier, neutrality.
+step rawsr-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/rawsr_test" \
+    "$module/tests/rawsr_test.cpp" "$module/plugins/hwproc/rawsr.cpp"
+step rawsr-test-run "$out_dir/rawsr_test"
+step bokeh-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/bokeh_test" \
+    "$module/tests/bokeh_test.cpp" "$module/plugins/bokeh/bokeh.cpp"
+step bokeh-test-run "$out_dir/bokeh_test"
 # The RAW to YUV development (CPU reference) on a synthetic scene sent backwards through a camera.
 step raw2yuv-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/raw2yuv_test" \
-    "$module/tests/raw2yuv_test.cpp" "$module/plugins/hwproc/raw2yuv_cpu.cpp"
+    "$module/tests/raw2yuv_test.cpp" "$module/plugins/hwproc/raw2yuv_cpu.cpp" "$module/plugins/hwproc/localtone.cpp"
 step raw2yuv-test-run "$out_dir/raw2yuv_test"
 # Host tool: a developed frame against the Samsung ISP's YUV of the same moment (docs/micam-raw2yuv.md).
 step raw2yuv-compare g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$out_dir/raw2yuv_compare" \
@@ -125,7 +135,7 @@ sha256sum "${inputs[@]}" "$rodin/vendor/lib64/libui.so" > "$out_dir/logs/link-in
 # The LineageOS camera3 headers first: they replace the AOSP hardware/camera_common.h.
 includes="$camhw;$media;$base/hardware/libhardware/include;$base/system/core/libsystem/include"
 includes+=";$base/system/logging/liblog/include;$base/system/core/libcutils/include"
-includes+=";$base/frameworks/native/libs/binder/ndk/include_platform;$opencl"
+includes+=";$base/frameworks/native/libs/binder/ndk/include_platform;$opencl;$nlohmann"
 # A CMake cache made from another checkout path (the move from Ubuntu to WSL, 08/12/2026) refuses
 # to configure: the object directory starts again.
 if [[ -f $objects/CMakeCache.txt ]] && \
@@ -145,8 +155,11 @@ mscl_test="$objects/hyos_mscl_test"
 custom="$objects/libmialgoengine_custom.so"
 misys="$objects/hyos_misys_service"
 hwproc="$objects/com.xiaomi.plugin.hwproc.so"
+capbokeh="$objects/com.xiaomi.plugin.capbokeh.so"
+capdepth="$objects/com.xiaomi.plugin.capdepth.so"
 raw2yuv="$objects/hyos_raw2yuv"
 neuron="$objects/libneuron_runtime.8.so"
+nezha_adapter="$objects/libhyos_nezha.so"
 stubs=("$objects/libmtkcam_metadata.so" "$objects/libgralloc_extra.so")
 # The MediaTek stubs carry their SONAME and no symbol (stubs/empty.cpp).
 for stub in "${stubs[@]}"; do
@@ -158,7 +171,8 @@ done
 
 # 5. Static audit: architecture, no NDK runtime or search path, the exact exports the framework
 # looks up, and every platform symbol exported by the port (or the rodin provider library).
-for binary in "$library" "$service" "$probe" "$mscl_test" "$misys" "$custom" "$hwproc" "$raw2yuv" "$neuron"; do
+for binary in "$library" "$service" "$probe" "$mscl_test" "$misys" "$custom" "$hwproc" "$raw2yuv" "$neuron" \
+              "$nezha_adapter" "$capbokeh" "$capdepth"; do
     header=$("$tc/bin/llvm-readelf" -h "$binary")
     [[ $header == *ELF64* && $header == *AArch64* ]] || { echo "Error: $binary is not ARM64." >&2; exit 1; }
     dynamic=$("$tc/bin/llvm-readelf" -d "$binary")
@@ -194,10 +208,20 @@ extra=$(grep -vxE "GetInstance|hyos_micam_fusion_zoom|hyos_micam_fusion_crop|$co
 [[ $("$tc/bin/llvm-nm" -D --defined-only "$custom" | awk '{print $3}') == GetInstance ]] || {
     echo "Error: libmialgoengine_custom.so must export GetInstance only." >&2; exit 1;
 }
-# The hwproc plugin exports miviconnect only (the engine's plugin entry point).
-[[ $("$tc/bin/llvm-nm" -D --defined-only "$hwproc" | awk '{print $3}') == miviconnect ]] || {
-    echo "Error: com.xiaomi.plugin.hwproc.so must export miviconnect only." >&2; exit 1;
+# The nezha-layout adapter exports GetInstance only, under its own SONAME (the main adapter keeps
+# libmicamera_adapter.so in the process).
+[[ $("$tc/bin/llvm-nm" -D --defined-only "$nezha_adapter" | awk '{print $3}') == GetInstance ]] || {
+    echo "Error: libhyos_nezha.so must export GetInstance only." >&2; exit 1;
 }
+"$tc/bin/llvm-readelf" -d "$nezha_adapter" | grep -q 'Library soname: \[libhyos_nezha.so\]' || {
+    echo 'Error: wrong SONAME of libhyos_nezha.so.' >&2; exit 1;
+}
+# The engine plugins export miviconnect only (the engine's plugin entry point).
+for plugin in "$hwproc" "$capbokeh" "$capdepth"; do
+    [[ $("$tc/bin/llvm-nm" -D --defined-only "$plugin" | awk '{print $3}') == miviconnect ]] || {
+        echo "Error: ${plugin##*/} must export miviconnect only." >&2; exit 1;
+    }
+done
 # The Neuron stand-in exports the NeuronRuntime_* entry points only, all 28 that ArcSoft looks up.
 neuron_exports=$("$tc/bin/llvm-nm" -D --defined-only "$neuron" | awk '{print $3}')
 [[ $(grep -c '^NeuronRuntime_' <<< "$neuron_exports") == 28 && -z $(grep -v '^NeuronRuntime_' <<< "$neuron_exports") ]] || {
@@ -209,7 +233,8 @@ bionic="$tc/sysroot/usr/lib/aarch64-linux-android/$HYOS_CAMERA_API"
 "$tc/bin/llvm-readelf" --dyn-syms --wide "$link"/*.so "$library" "$bionic"/lib{c,m,dl}.so | \
     awk '$7 != "UND" && ($5 == "GLOBAL" || $5 == "WEAK") { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-available.txt"
-"$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$mscl_test" "$custom" "$misys" "$hwproc" "$raw2yuv" "$neuron" | \
+"$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$mscl_test" "$custom" "$misys" "$hwproc" "$raw2yuv" "$neuron" \
+    "$nezha_adapter" "$capbokeh" "$capdepth" | \
     awk '$7 == "UND" && ($5 == "GLOBAL" || $5 == "WEAK") && $8 != "" { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-required.txt"
 LC_ALL=C comm -23 "$out_dir/logs/symbols-required.txt" "$out_dir/logs/symbols-available.txt" \
@@ -225,10 +250,13 @@ mkdir -p "$published/vendor/lib64" "$published/vendor/bin/hw" "$published/vendor
 cp -- "$library" "$custom" "$published/vendor/lib64/"
 # The engine loads its plugins from /odm/lib64/camera/plugins (scripts/micam_stack.sh installs it).
 mkdir -p "$published/odm/lib64/camera/plugins/capture"
-cp -- "$hwproc" "$published/odm/lib64/camera/plugins/capture/"
+# The rear portrait nodes with rodin's ABI, in place of nezha's (scripts/micam_stack.sh).
+cp -- "$hwproc" "$capbokeh" "$capdepth" "$published/odm/lib64/camera/plugins/capture/"
 # The empty MediaTek SONAMEs of rodin's RAW plugins (on /odm/lib64, next to rodin's ArcSoft
 # libraries).
 cp -- "${stubs[@]}" "$published/odm/lib64/"
+# The nezha-layout adapter (scripts/micam_stack.sh points the nezha plugins at it).
+cp -- "$nezha_adapter" "$published/odm/lib64/"
 cp -- "$service" "$misys" "$published/vendor/bin/hw/"
 # The session probe, the MSCL test, the Raw2Yuv test and the Neuron stand-in (copied into the
 # kit's /odm/lib64 for the ArcSoft super night test) are test tools: outside vendor/, never
@@ -237,8 +265,9 @@ mkdir -p "$published/test"
 cp -- "$probe" "$mscl_test" "$raw2yuv" "$neuron" "$published/test/"
 cp -- "$module/hyos_micam.conf" "$published/vendor/etc/"
 {
-    printf 'libmicamera_adapter.so, libmialgoengine_custom.so, com.xiaomi.plugin.hwproc.so, hyos_micam_service,\n'
-    printf 'hyos_misys_service: HyOS990 Exynos MIVI adapter\n'
+    printf 'libmicamera_adapter.so, libmialgoengine_custom.so, com.xiaomi.plugin.hwproc.so,\n'
+    printf 'com.xiaomi.plugin.capbokeh.so, com.xiaomi.plugin.capdepth.so, hyos_micam_service,\n'
+    printf 'hyos_misys_service, libhyos_nezha.so: HyOS990 Exynos MIVI adapter\n'
     printf '(modules/exynos990/micam_adapter, At30c), GPL-3.0-or-later, written from the binary analysis\n'
     printf 'of the Xiaomi MIVI framework of the rodin HyperOS %s (docs/micam-adapter.md).\n' "$rodin_version"
     printf 'Headers: AOSP system/media camera metadata, liblog and binder NDK (Apache-2.0):\n'

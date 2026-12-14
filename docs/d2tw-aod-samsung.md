@@ -78,3 +78,53 @@ build, kernel with `0025`):
 - `HyosTouchPower`: the write to `/sys/class/sec/tsp/enabled` (ExtremeKRNL node, absent on the
   LineageOS kernel, EACCES on every wakefulness change) is removed; the LineageOS power HAL already
   writes `/sys/class/sec/tsp/input/enabled`.
+
+## Intermittent loss again, with `0025` (13/12/2026, y2slte, 0.2.9)
+
+Report: double tap to wake "dies after a while unused, comes and goes; a reboot does not bring it
+back". The reader press with the screen off fails at the same times.
+
+Driver state during the failures was clean: `lp:(30)`, `aot:1`, sensitivity written on every entry
+(`0025` active), no reset, communication error or mode change failure. The taps reach the chip
+(`get_lp_dump` lists press/release pairs with coordinates), but the firmware recognizes no gesture
+and raises no interrupt. None of these brought it back: `aot_enable,1` in low power, a low power
+exit and re-entry, the sensitivity in normal mode, `aot_enable` 0/1, `fod_enable,0`, replaying the
+fingerprint HAL commands (`fod_enable,1,1,0`, `set_fod_rect`, `set_temperature,1`) or a chip
+power cycle (`module_off_master`/`module_on_master`; one gesture right after, then failures again).
+The bridge's sec_cmd queue was not jammed.
+
+A passive monitor (`dmesg -w`, filtered logcat, IRQ count every minute, `get_lp_dump` on every low
+power exit; read-only) ran for ~15 h of normal use. Findings:
+- LP dump coordinate entries (10 bytes, five little-endian words): `data0` low nibble 8 = press,
+  0 = release, 1 = recognized gesture, 2 = low power entry (with UTC), 3 = exit; x = `data1 >> 4`,
+  y = `data2 >> 4`.
+- Every press whose `data4` low byte was `04` was ignored; every recognized gesture came from
+  presses with `00`. From 06:52 to 13:46 (about 55 sessions, discharging, chip charger mode 0)
+  almost all presses were `00` and every tapped session woke. The failing sessions (04:59-05:43,
+  19:17, 19:30) had only `04` presses, and the chip was in charger mode (`TSP CHARGER MODE:1`,
+  status `1d 6e`) with the USB cable to the PC.
+- Not absolute: some gestures were recognized in charger mode (minutes after a plug-in, and once at
+  19:38), and scattered `04` presses happen on battery too.
+- Sessions without taps (13:46-18:47, on the charger) show `irq=0` and are not failures.
+
+Working hypothesis (not confirmed): the Y79A firmware flags touches as invalid (`04`, probably
+noise) under charger noise and does not count them for the double tap. The driver never tells the
+chip about a wired charger (`charger=0x0`; it has no VBUS notifier, only `set_wirelesscharger_mode`);
+the firmware detects it itself. This contradicts the 03/12 entry above, which ruled out the cable
+with too few samples.
+
+Controlled test the same evening (19:49, cable to the PC, chip still in charger mode since 19:13):
+double tap woke the screen, presses `00`. So charger mode alone does not cause the `04` flag; the
+charger hypothesis is weakened. What makes the firmware flag a press `04` is still unknown
+(candidates: moisture on the finger or screen, as the firmware's wet detection; noise only in some
+conditions). The monitor keeps running; next failures should be noted with their conditions.
+
+Firmware look (static, same evening): the chip runs `firmware/tsp_sec/y79a_y2.bin` of the
+LineageOS kernel tree (header version `2377 0128`, the same as the chip). It is a container
+(`TFIS`) with three `TFCS` blocks: Cortex-M Thumb code loaded at `0x2000` (178 KB, vector table at
+its start), a 17.5 KB `TFPS` parameter table at `0x31000` (no code) and a 720-byte block at
+`0x3fc00`. It disassembles with the LineageOS Clang's `llvm-objdump` (raw block wrapped with
+`llvm-objcopy -I binary`). 416 of its 3348 calls go to `0x80xxxx`, a mask ROM inside the chip that
+the file does not contain; the LP dump writer and the gesture code were not found in the flash
+code (no 10-byte ring indexing, no `0xF4`/`0x3A6` constants), so they are probably in that ROM and
+the meaning of `04` cannot be read statically from this file.

@@ -201,6 +201,86 @@ int main() {
         check(same && uv1[0] != uv1[1], "NV12 / NV21 order");
     }
 
+    // 7. Local tone map: a grey window (0.7) beside a dark room (0.006, 7 stops lower), both with a
+    // +-30% texture. The room must come up, the window stay, the room's texture survive, the
+    // edge leave no wide halo, and a scene of low range get no gain at all.
+    {
+        const int W = 1280, H = 960;
+        auto hdrScene = [&](int x, int y) {
+            const float texture = 1.0f + 0.3f * std::sin(x * 0.21f) * std::sin(y * 0.17f);
+            return (x < W / 2 ? 0.7f : 0.006f) * texture;
+        };
+        std::vector<uint16_t> raw16(static_cast<size_t>(W) * H);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                raw16[static_cast<size_t>(y) * W + x] = static_cast<uint16_t>(std::lround(hdrScene(x, y) * 1023));
+        const RawImage in{raw16.data(), W, H, W};
+        auto develop = [&](const Params& q, std::vector<uint8_t>* y, std::vector<uint8_t>* uv) {
+            y->assign(static_cast<size_t>(W) * H, 0);
+            uv->assign(static_cast<size_t>(W) * H / 2, 0);
+            YuvImage out{y->data(), uv->data(), W, H, W, W, true};
+            return createCpu(4)->develop(in, q, out);
+        };
+        // Mean and spread of the luma over the columns [x0, x1) of the middle rows.
+        auto stats = [&](const std::vector<uint8_t>& y, int x0, int x1, double* mean, double* sd) {
+            double s = 0, s2 = 0;
+            long n = 0;
+            for (int r = H / 4; r < 3 * H / 4; ++r)
+                for (int x = x0; x < x1; ++x) {
+                    const double v = y[static_cast<size_t>(r) * W + x];
+                    s += v;
+                    s2 += v * v;
+                    ++n;
+                }
+            *mean = s / n;
+            *sd = std::sqrt(std::max(0.0, s2 / n - *mean * *mean));
+        };
+        Params plain;
+        Params mapped;
+        LocalToneStats ls;
+        const bool made = localToneMap(in, &mapped, LocalTone(), &ls);
+        printf("local tone: range %.1f stops, max gain %.1f, mean %.4f -> %.4f\n", ls.rangeStops, ls.maxGain,
+               ls.meanBefore, ls.meanAfter);
+        check(made && ls.rangeStops > 6, "local tone map made, scene range measured");
+        std::vector<uint8_t> y0, uv0, y1, uv1;
+        check(develop(plain, &y0, &uv0) && develop(mapped, &y1, &uv1), "develop with and without the map");
+        double roomMean0, roomSd0, roomMean1, roomSd1, winMean0, winSd0, winMean1, winSd1;
+        stats(y0, W * 3 / 4, W - 16, &roomMean0, &roomSd0);
+        stats(y1, W * 3 / 4, W - 16, &roomMean1, &roomSd1);
+        stats(y0, 16, W / 4, &winMean0, &winSd0);
+        stats(y1, 16, W / 4, &winMean1, &winSd1);
+        printf("room luma %.1f -> %.1f (texture sd %.1f -> %.1f), window %.1f -> %.1f\n", roomMean0, roomMean1,
+               roomSd0, roomSd1, winMean0, winMean1);
+        check(roomMean1 > roomMean0 + 40, "the dark room is lifted");
+        check(std::fabs(winMean1 - winMean0) <= 3, "the bright window keeps its level");
+        check(roomSd1 > 1.5 * roomSd0, "the room's texture survives the lift");
+        // Halo: 96 px (3 cells) from the edge, both sides close to their far values.
+        double nearWin, nearWinSd, nearRoom, nearRoomSd;
+        stats(y1, W / 2 - 112, W / 2 - 96, &nearWin, &nearWinSd);
+        stats(y1, W / 2 + 96, W / 2 + 112, &nearRoom, &nearRoomSd);
+        printf("next to the edge: window %.1f (far %.1f), room %.1f (far %.1f)\n", nearWin, winMean1, nearRoom,
+               roomMean1);
+        check(std::fabs(nearWin - winMean1) <= 6 && std::fabs(nearRoom - roomMean1) <= 0.15 * roomMean1,
+              "no wide halo at the edge");
+        double tint = 0;
+        for (int r = H / 4; r < 3 * H / 4; r += 2)
+            for (int x = W * 3 / 4; x < W - 16; x += 2) {
+                const uint8_t* uv = &uv1[static_cast<size_t>(r / 2) * W + x];
+                tint = std::fmax(tint, std::fmax(std::fabs(uv[0] - 128.0), std::fabs(uv[1] - 128.0)));
+            }
+        check(tint <= 2, "the lifted room stays grey");
+        // Low range: the window texture alone.
+        std::vector<uint16_t> flat16(static_cast<size_t>(W) * H);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                flat16[static_cast<size_t>(y) * W + x] = static_cast<uint16_t>(std::lround(hdrScene(x % (W / 2), y) * 1023));
+        Params low;
+        LocalToneStats lowStats;
+        localToneMap(RawImage{flat16.data(), W, H, W}, &low, LocalTone(), &lowStats);
+        printf("low range scene: range %.1f stops, max gain %.2f\n", lowStats.rangeStops, lowStats.maxGain);
+        check(lowStats.maxGain < 1.01, "a scene of low range gets no gain");
+    }
+
     printf(failures == 0 ? "raw2yuv test passed\n" : "raw2yuv test FAILED (%d)\n", failures);
     return failures == 0 ? 0 : 1;
 }

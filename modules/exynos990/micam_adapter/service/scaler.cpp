@@ -208,13 +208,19 @@ uint64_t dmabufSize(int fd) {
 Known layoutOf(const ImageBuffer* b, int stride, const uint8_t* uv) {
     static std::mutex lock;
     static std::unordered_map<std::string, Known> known;
-    const Region region = regionOf(b->plane[0]);
+    // /proc/self/maps is not read atomically: while other threads map and unmap buffers a region can
+    // be skipped (0 bytes). The announced layout then wrote past the end of the app's 1440x1080
+    // buffer (stride 1472, SIGSEGV in UVScale, 12/12/2026), so read it again, and failing that take
+    // the DMA-BUF's own size (plane[0] is at its start for these buffers) and keep nothing.
+    Region region = regionOf(b->plane[0]);
+    if (region.bytes == 0) region = regionOf(b->plane[0]);
+    const bool mapped = region.bytes != 0;
     // Keyed by mapping: the region name (the DMA-BUF) and the address, which the engine reuses for
     // other buffers when it maps them again.
     const std::string key =
             std::string(region.name) + "@" + std::to_string(reinterpret_cast<uintptr_t>(b->plane[0]));
     std::lock_guard guard(lock);
-    auto it = known.find(key);
+    auto it = mapped ? known.find(key) : known.end();
     if (it != known.end()) {
         if (it->second.layout != Layout::kNv12M) return it->second;
         // The chroma mapping may have been dropped since (nv12mChroma keeps a few).
@@ -222,7 +228,8 @@ Known layoutOf(const ImageBuffer* b, int stride, const uint8_t* uv) {
         if (it->second.chroma != nullptr) return it->second;
         known.erase(it);
     }
-    const uint64_t bytes = region.bytes;
+    const uint64_t fdBytes = dmabufSize(b->fd[0]);
+    const uint64_t bytes = mapped ? region.bytes : fdBytes;
     const uint64_t luma = static_cast<uint64_t>(stride) * b->height, chroma = luma / 2;
     Layout layout = Layout::kAnnounced;
     uint8_t* const chroma12 =
@@ -235,12 +242,13 @@ Known layoutOf(const ImageBuffer* b, int stride, const uint8_t* uv) {
                static_cast<uint64_t>(uv - b->plane[0]) + chroma > bytes && luma + chroma <= bytes) {
         layout = Layout::kChromaAfterLuma;
     }
-    const uint64_t fdBytes = dmabufSize(b->fd[0]);
-    const bool fdAtStart = bytes != 0 && fdBytes == bytes;
-    if (known.size() > 64) known.clear();
-    known.emplace(key, Known{layout, chroma12, fdAtStart, region.name});
-    __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u stride %d, chroma at +%td, in %" PRIu64 " mapped bytes: %s; fd %d %d %d (%" PRIu64 " bytes)%s",
-                        b->width, b->height, stride, uv - b->plane[0], bytes,
+    const bool fdAtStart = mapped && fdBytes == bytes;
+    if (mapped) {
+        if (known.size() > 64) known.clear();
+        known.emplace(key, Known{layout, chroma12, fdAtStart, region.name});
+    }
+    __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u stride %d, chroma at +%td, in %" PRIu64 " %s bytes: %s; fd %d %d %d (%" PRIu64 " bytes)%s",
+                        b->width, b->height, stride, uv - b->plane[0], bytes, mapped ? "mapped" : "DMA-BUF (not in maps)",
                         layout == Layout::kNv12M             ? "Exynos NV12M, chroma written as U-V in its own buffer"
                         : layout == Layout::kWidthStride     ? "stride taken as the width, chroma after the luma"
                         : layout == Layout::kChromaAfterLuma ? "chroma moved right after the luma"

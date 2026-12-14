@@ -78,19 +78,33 @@ inline float toneOf(__global const float* tone, int n, float v) {
 
 inline uchar byteOf(float v) { return (uchar)clamp((int)(v + 0.5f), 0, 255); }
 
+// The local tone gain at (x, y): gw x gh points over the whole frame (raw2yuv.h, gainAt).
+inline float gainAt(__global const float* gm, int gw, int gh, int width, int height, float x, float y) {
+    if (gw < 2 || gh < 2) return 1.0f;
+    const float gx = clamp(x * (gw - 1) / (width - 1), 0.0f, (float)(gw - 1));
+    const float gy = clamp(y * (gh - 1) / (height - 1), 0.0f, (float)(gh - 1));
+    const int ix = min((int)gx, gw - 2), iy = min((int)gy, gh - 2);
+    const float fx = gx - ix, fy = gy - iy;
+    const float top = gm[iy * gw + ix] * (1 - fx) + gm[iy * gw + ix + 1] * fx;
+    const float bottom = gm[(iy + 1) * gw + ix] * (1 - fx) + gm[(iy + 1) * gw + ix + 1] * fx;
+    return top * (1 - fy) + bottom * fy;
+}
+
 __kernel void develop(__global const float* bal, int width, int height, int cfa,
                       __global const float* params, __global const float* tone, int toneN,
-                      __global uchar* yOut, __global uchar* uvOut, int vu) {
+                      __global uchar* yOut, __global uchar* uvOut, int vu,
+                      __global const float* gm, int gw, int gh) {
     const int bx = get_global_id(0), by = get_global_id(1);
     if (bx >= width / 2 || by >= height / 2) return;
     __global const float* m = params + 12;
+    const float lg = gainAt(gm, gw, gh, width, height, bx * 2 + 0.5f, by * 2 + 0.5f);
     float cb = 0, cr = 0;
     for (int k = 0; k < 4; ++k) {
         const int x = bx * 2 + (k & 1), y = by * 2 + (k >> 1);
         const float3 rgb = demosaic(bal, width, height, cfa, x, y);
-        const float r = toneOf(tone, toneN, m[0] * rgb.x + m[1] * rgb.y + m[2] * rgb.z);
-        const float g = toneOf(tone, toneN, m[3] * rgb.x + m[4] * rgb.y + m[5] * rgb.z);
-        const float b = toneOf(tone, toneN, m[6] * rgb.x + m[7] * rgb.y + m[8] * rgb.z);
+        const float r = toneOf(tone, toneN, (m[0] * rgb.x + m[1] * rgb.y + m[2] * rgb.z) * lg);
+        const float g = toneOf(tone, toneN, (m[3] * rgb.x + m[4] * rgb.y + m[5] * rgb.z) * lg);
+        const float b = toneOf(tone, toneN, (m[6] * rgb.x + m[7] * rgb.y + m[8] * rgb.z) * lg);
         yOut[y * width + x] = byteOf(255.0f * (0.299f * r + 0.587f * g + 0.114f * b));
         cb += -0.168736f * r - 0.331264f * g + 0.5f * b;
         cr += 0.5f * r - 0.418688f * g - 0.081312f * b;
@@ -177,7 +191,8 @@ public:
         const int w = raw.width, h = raw.height;
         if (raw.data == nullptr || w < 4 || h < 4 || (w & 1) || (h & 1) || out.width != w || out.height != h ||
             out.y == nullptr || out.uv == nullptr ||
-            (!p.lsc.empty() && p.lsc.size() != static_cast<size_t>(p.lscWidth) * p.lscHeight * 4)) {
+            (!p.lsc.empty() && p.lsc.size() != static_cast<size_t>(p.lscWidth) * p.lscHeight * 4) ||
+            (!p.gain.empty() && p.gain.size() != static_cast<size_t>(p.gainWidth) * p.gainHeight)) {
             return false;
         }
         if (!buffers(raw.stride, w, h)) return false;
@@ -194,20 +209,24 @@ public:
         cl_mem params_mem = upload(params, sizeof(params));
         cl_mem lsc_mem = shading ? upload(p.lsc.data(), p.lsc.size() * sizeof(float)) : upload(&none, sizeof(none));
         cl_mem tone_mem = upload(tone.data(), tone.size() * sizeof(float));
-        bool ok = params_mem != nullptr && lsc_mem != nullptr && tone_mem != nullptr &&
+        const bool local = p.gainWidth >= 2 && p.gainHeight >= 2 && !p.gain.empty();
+        cl_mem gain_mem = local ? upload(p.gain.data(), p.gain.size() * sizeof(float)) : upload(&none, sizeof(none));
+        bool ok = params_mem != nullptr && lsc_mem != nullptr && tone_mem != nullptr && gain_mem != nullptr &&
                   api_.clEnqueueWriteBuffer(queue_, raw_, CL_FALSE, 0, sizeof(uint16_t) * raw.stride * h, raw.data, 0,
                                             nullptr, nullptr) == CL_SUCCESS;
         if (ok) {
             const cl_int stride = raw.stride, width = w, height = h, cfa = p.cfa;
             const cl_int lw = shading ? p.lscWidth : 0, lh = shading ? p.lscHeight : 0;
             const cl_int toneN = static_cast<cl_int>(tone.size()), vu = out.vu ? 1 : 0;
+            const cl_int gw = local ? p.gainWidth : 0, gh = local ? p.gainHeight : 0;
             ok = arg(balance_, 0, raw_) && arg(balance_, 1, stride) && arg(balance_, 2, width) &&
                  arg(balance_, 3, height) && arg(balance_, 4, cfa) && arg(balance_, 5, params_mem) &&
                  arg(balance_, 6, lsc_mem) && arg(balance_, 7, lw) && arg(balance_, 8, lh) &&
                  arg(balance_, 9, balanced_) &&
                  arg(develop_, 0, balanced_) && arg(develop_, 1, width) && arg(develop_, 2, height) &&
                  arg(develop_, 3, cfa) && arg(develop_, 4, params_mem) && arg(develop_, 5, tone_mem) &&
-                 arg(develop_, 6, toneN) && arg(develop_, 7, y_) && arg(develop_, 8, uv_) && arg(develop_, 9, vu);
+                 arg(develop_, 6, toneN) && arg(develop_, 7, y_) && arg(develop_, 8, uv_) && arg(develop_, 9, vu) &&
+                 arg(develop_, 10, gain_mem) && arg(develop_, 11, gw) && arg(develop_, 12, gh);
             const size_t pixels[2] = {static_cast<size_t>(w), static_cast<size_t>(h)};
             const size_t blocks[2] = {static_cast<size_t>(w / 2), static_cast<size_t>(h / 2)};
             ok = ok &&
@@ -221,7 +240,7 @@ public:
             ok = read(y_, out.y, out.yStride, w, h) && read(uv_, out.uv, out.uvStride, w, h / 2);
         }
         api_.clFinish(queue_);
-        for (cl_mem m : {params_mem, lsc_mem, tone_mem}) {
+        for (cl_mem m : {params_mem, lsc_mem, tone_mem, gain_mem}) {
             if (m != nullptr) api_.clReleaseMemObject(m);
         }
         return ok;

@@ -73,6 +73,13 @@ struct CameraState {
     std::vector<int> conflicting;  // framework ids
     SessionOptions session;  // Samsung id, set_parameters string, seamless zoom
     camera_metadata_t* characteristics = nullptr;  // owned
+    // A logical camera of two Samsung cameras (config "logical"): the slave's session, the
+    // slave's physical id, and the characteristics of each physical id (not owned: another
+    // camera's or the module's, both kept for the process lifetime).
+    bool logical = false;
+    SessionOptions slave;
+    int slavePhysicalId = -1;
+    std::map<int, const camera_metadata_t*> physicalCharacteristics;
 };
 
 class Device final : public IMicamDevice {
@@ -101,7 +108,12 @@ public:
     int open(const std::shared_ptr<IMicamDeviceCallback>& callback,
              std::shared_ptr<IMicamDeviceSession>& session) override {
         int status = OK;
-        session = openSession(module_, state_->session, callback, &status);
+        if (state_->logical) {
+            session = openDualSession(module_, state_->session, state_->slave, state_->slavePhysicalId, callback,
+                                      &status);
+        } else {
+            session = openSession(module_, state_->session, callback, &status);
+        }
         return status;
     }
 
@@ -114,6 +126,15 @@ public:
     int getPhysicalCameraCharacteristics(int id,
                                          std::shared_ptr<MiMetadata>& characteristics) override {
         characteristics.reset();
+        if (state_->logical) {
+            auto it = state_->physicalCharacteristics.find(id);
+            if (it == state_->physicalCharacteristics.end()) {
+                ALOGW("camera %d: no physical camera %d", state_->id, id);
+                return ILLEGAL_ARGUMENT;
+            }
+            characteristics = wrap(it->second);
+            return characteristics ? OK : INTERNAL_ERROR;
+        }
         if (module_->common.module_api_version < CAMERA_MODULE_API_VERSION_2_5 ||
             module_->get_physical_camera_info == nullptr) {
             return OPERATION_NOT_SUPPORTED;
@@ -130,6 +151,12 @@ public:
 
     int isStreamCombinationSupported(const StreamConfiguration& config, bool& supported) override {
         supported = false;
+        if (state_->logical) {
+            // Two Samsung sessions; the master and the slave check their own streams at
+            // configuration. Refusing here would hide the portrait mode.
+            supported = true;
+            return OK;
+        }
         if (module_->common.module_api_version < CAMERA_MODULE_API_VERSION_2_5 ||
             module_->is_stream_combination_supported == nullptr) {
             return OPERATION_NOT_SUPPORTED;
@@ -179,7 +206,16 @@ public:
         ALOGI("Samsung module: API 0x%x, %d public cameras", module_->common.module_api_version,
               count);
         for (const auto& camera : config.cameras) addCamera(config, camera);
+        for (const auto& logical : config.logicals) addLogical(config, logical);
         ALOGI("%zu cameras handed to the framework", cameras_.size());
+        // The MIVI core opens ids 0 to the camera count minus one (getDeviceInterface by index,
+        // not the ids of getCameraIdList): a camera with a larger id is lost (11/12/2026).
+        for (const auto& camera : cameras_) {
+            if (camera->id >= static_cast<int>(cameras_.size())) {
+                ALOGE("camera %d: framework ids must run 0..%zu or the MIVI core drops it",
+                      camera->id, cameras_.size() - 1);
+            }
+        }
     }
 
     int setCallback(const std::shared_ptr<IMicamProviderCallback>& callback) override {
@@ -474,6 +510,42 @@ private:
         }
     }
 
+    // The config "hdr" statement of one camera (a camera-specific one after "*" wins). The four
+    // Xiaomi HDR tags must be declared (status, detected and raw as byte, the checker as a byte blob).
+    void addHdr(const Config& config, int camera, const camera_metadata_t* characteristics,
+                SessionOptions& session) const {
+        const Config::Hdr* chosen = nullptr;
+        for (const Config::Hdr& h : config.hdrs) {
+            if (h.camera == -1 || h.camera == camera) chosen = &h;
+        }
+        if (chosen == nullptr) return;
+        SessionOptions::Hdr hdr;
+        int statusType, detectedType, checkerType, rawType;
+        if (!resolveTag("xiaomi.hdr.hdrChecker.status", &hdr.statusTag, &statusType) ||
+            !resolveTag("xiaomi.hdr.hdrDetected", &hdr.detectedTag, &detectedType) ||
+            !resolveTag("xiaomi.hdr.hdrChecker", &hdr.checkerTag, &checkerType) ||
+            !resolveTag("xiaomi.hdr.raw.enabled", &hdr.rawTag, &rawType) ||
+            (statusType != TYPE_BYTE && statusType != TYPE_INT32) || detectedType != TYPE_BYTE ||
+            checkerType != TYPE_BYTE || rawType != TYPE_BYTE) {
+            ALOGW("camera %d: hdr: xiaomi.hdr tags not declared (status byte or int32, the rest byte); off", camera);
+            return;
+        }
+        hdr.statusInt32 = statusType == TYPE_INT32;
+        hdr.frames = chosen->frames;
+        std::copy(std::begin(chosen->ev), std::end(chosen->ev), hdr.ev);
+        camera_metadata_ro_entry_t e;
+        if (characteristics != nullptr &&
+            find_camera_metadata_ro_entry(characteristics, ANDROID_CONTROL_AE_COMPENSATION_STEP, &e) == 0 &&
+            e.count > 0 && e.data.r[0].denominator != 0) {
+            hdr.compensationStep = static_cast<double>(e.data.r[0].numerator) / e.data.r[0].denominator;
+        }
+        hdr.mode = std::make_shared<std::atomic<int>>(0);
+        session.hdr = std::move(hdr);
+        ALOGI("camera %d: hdr burst %d frames, ev %d %d %d %d %d %d, compensation step %.3f EV", camera,
+              chosen->frames, chosen->ev[0], chosen->ev[1], chosen->ev[2], chosen->ev[3], chosen->ev[4],
+              chosen->ev[5], session.hdr.compensationStep);
+    }
+
     // A Samsung logical camera (seamless zoom 20: wide 0, tele 52, ultra wide 2) takes its frames
     // from one physical sensor at a time. Each physical camera's own "result"/"derive" entries
     // (resolved against its own characteristics) are kept for the frames the HAL says it took.
@@ -502,12 +574,12 @@ private:
         }
     }
 
-    void addCamera(const Config& config, const Config::Camera& camera) {
+    CameraState* addCamera(const Config& config, const Config::Camera& camera) {
         camera_info info = {};
         int err = module_->get_camera_info(camera.id, &info);
         if (err != 0 || info.static_camera_characteristics == nullptr) {
             ALOGE("camera %d: get_camera_info: %d; skipped", camera.id, err);
-            return;
+            return nullptr;
         }
         auto state = std::make_unique<CameraState>();
         state->id = camera.as;
@@ -526,6 +598,7 @@ private:
         addResultValues(config, camera.id, info.static_camera_characteristics, state->session);
         addPhysicalResults(config, camera.id, info.static_camera_characteristics, state->session);
         addNight(config, camera.id, state->session);
+        addHdr(config, camera.id, info.static_camera_characteristics, state->session);
         for (const Config::RawScale& s : config.rawScales) {
             if (s.camera != -1 && s.camera != camera.id) continue;
             state->session.rawScale = {s.mul, s.add, s.max};
@@ -647,6 +720,130 @@ private:
               state->resourceCost, added.size(),
               get_camera_metadata_entry_count(state->characteristics));
         cameras_.push_back(std::move(state));
+        return cameras_.back().get();
+    }
+
+    // The physical id of Samsung camera `halId` inside a logical camera: its framework id when it
+    // is handed over (cameraserver then uses that camera's characteristics); else the framework id
+    // of a handed-over Samsung logical camera that has it among its physical cameras (the wide
+    // camera 0 inside the seamless zoom camera 20, handed over as 0: same sensor, and the MIVI core
+    // only knows the framework ids, so the bokeh policy's getSensorActiveSize(master) needs one,
+    // 11/12/2026); 100 + the Samsung id otherwise.
+    int physicalId(const Config& config, int halId) const {
+        for (const auto& c : config.cameras) {
+            if (c.id == halId) return c.as;
+        }
+        for (const auto& c : config.cameras) {
+            camera_info info = {};
+            if (module_->get_camera_info(c.id, &info) != 0 || info.static_camera_characteristics == nullptr) {
+                continue;
+            }
+            camera_metadata_ro_entry_t e;
+            if (find_camera_metadata_ro_entry(info.static_camera_characteristics,
+                                              ANDROID_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS, &e) != 0) {
+                continue;
+            }
+            const std::string wanted = std::to_string(halId);
+            for (size_t i = 0; i < e.count;) {
+                const char* id = reinterpret_cast<const char*>(e.data.u8 + i);
+                const size_t len = strnlen(id, e.count - i);
+                if (wanted == std::string(id, len)) return c.as;
+                i += len + 1;
+            }
+        }
+        return 100 + halId;
+    }
+
+    // Config "logical": the master's camera (its config statements, role and characteristics)
+    // turned into a logical multi-camera whose physical cameras are the master and the slave.
+    void addLogical(const Config& config, const Config::Logical& l) {
+        for (const auto& c : cameras_) {
+            if (c->id == l.as) {
+                ALOGE("logical camera %d: the id is taken; skipped", l.as);
+                return;
+            }
+        }
+        camera_info slaveInfo = {};
+        int err = module_->get_camera_info(l.slave, &slaveInfo);
+        if (err != 0 || slaveInfo.static_camera_characteristics == nullptr) {
+            ALOGE("logical camera %d: slave %d: get_camera_info: %d; skipped", l.as, l.slave, err);
+            return;
+        }
+        CameraState* state = addCamera(config, {l.master, l.role, l.as});
+        if (state == nullptr) return;
+        const int masterPhysical = physicalId(config, l.master), slavePhysical = physicalId(config, l.slave);
+        state->logical = true;
+        // activePhysicalId of the master's results: the master's physical id.
+        state->session.frameworkId = masterPhysical;
+        state->slave.halId = l.slave;
+        state->slave.frameworkId = slavePhysical;
+        state->slavePhysicalId = slavePhysical;
+        for (auto [physical, halId] : {std::pair{masterPhysical, l.master}, std::pair{slavePhysical, l.slave}}) {
+            const camera_metadata_t* meta = nullptr;
+            for (const auto& c : cameras_) {
+                if (!c->logical && c->session.halId == halId) meta = c->characteristics;
+            }
+            if (meta == nullptr) {
+                camera_info info = {};
+                if (module_->get_camera_info(halId, &info) == 0) meta = info.static_camera_characteristics;
+            }
+            if (meta != nullptr) state->physicalCharacteristics[physical] = meta;
+        }
+        // Both sensors are in use: the cameras sharing them conflict with the logical one.
+        state->resourceCost = 100;
+        for (const auto& c : cameras_) {
+            if (c.get() == state || c->logical) continue;
+            const bool shares = c->session.halId == l.slave || c->session.halId == l.master ||
+                                std::find(state->conflicting.begin(), state->conflicting.end(), c->id) !=
+                                        state->conflicting.end();
+            if (!shares) continue;
+            if (std::find(state->conflicting.begin(), state->conflicting.end(), c->id) == state->conflicting.end()) {
+                state->conflicting.push_back(c->id);
+            }
+            if (std::find(c->conflicting.begin(), c->conflicting.end(), l.as) == c->conflicting.end()) {
+                c->conflicting.push_back(l.as);
+            }
+        }
+        // Logical multi-camera capability, physical ids and sync type.
+        Metadata meta(state->characteristics);
+        state->characteristics = nullptr;
+        camera_metadata_ro_entry_t e;
+        std::vector<uint8_t> caps;
+        if (find_camera_metadata_ro_entry(meta.toAndroidMetaImpl(), ANDROID_REQUEST_AVAILABLE_CAPABILITIES, &e) == 0) {
+            caps.assign(e.data.u8, e.data.u8 + e.count);
+        }
+        if (std::find(caps.begin(), caps.end(), ANDROID_REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA) ==
+            caps.end()) {
+            caps.push_back(ANDROID_REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA);
+        }
+        meta.update(ANDROID_REQUEST_AVAILABLE_CAPABILITIES, caps.data(), TYPE_BYTE, caps.size());
+        std::string ids = std::to_string(masterPhysical);
+        ids.push_back('\0');
+        ids += std::to_string(slavePhysical);
+        ids.push_back('\0');
+        meta.update(ANDROID_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS, ids.data(), TYPE_BYTE, ids.size());
+        uint8_t sync = ANDROID_LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE_APPROXIMATE;
+        meta.update(ANDROID_LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE, &sync, TYPE_BYTE, 1);
+        auto addKeys = [&](uint32_t list, std::initializer_list<uint32_t> tags) {
+            std::vector<int32_t> all;
+            if (find_camera_metadata_ro_entry(meta.toAndroidMetaImpl(), list, &e) == 0) {
+                all.assign(e.data.i32, e.data.i32 + e.count);
+            }
+            for (uint32_t tag : tags) {
+                if (std::find(all.begin(), all.end(), static_cast<int32_t>(tag)) == all.end()) {
+                    all.push_back(static_cast<int32_t>(tag));
+                }
+            }
+            meta.update(list, all.data(), TYPE_INT32, all.size());
+        };
+        addKeys(ANDROID_REQUEST_AVAILABLE_CHARACTERISTICS_KEYS,
+                {ANDROID_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS, ANDROID_LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE});
+        addKeys(ANDROID_REQUEST_AVAILABLE_RESULT_KEYS, {ANDROID_LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID});
+        state->characteristics = meta.toAndroidMetaReleaseImpl();
+        ALOGI("logical camera %d: role %d, master Samsung %d (physical %d), slave Samsung %d (physical %d), "
+              "%zu physical characteristics, conflicts with %zu cameras",
+              l.as, l.role, l.master, masterPhysical, l.slave, slavePhysical, state->physicalCharacteristics.size(),
+              state->conflicting.size());
     }
 
     // The seamless zoom camera as one camera to the framework: the app's maximum zoom becomes the

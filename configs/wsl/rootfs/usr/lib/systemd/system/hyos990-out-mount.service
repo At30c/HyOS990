@@ -1,0 +1,12 @@
+# HyOS990: mount the kept ext4 out/ disk at every WSL start (usr/lib/hyos990/mount-out.sh).
+[Unit]
+Description=HyOS990: ask Windows to mount the out/ disk at /mnt/wsl/hyos-out
+After=local-fs.target
+
+[Service]
+# simple, not oneshot: the wait for the mount (up to 90 s) must not hold back the WSL start.
+Type=simple
+ExecStart=/usr/lib/hyos990/mount-out.sh
+
+[Install]
+WantedBy=multi-user.target

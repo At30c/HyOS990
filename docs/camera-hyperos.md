@@ -366,6 +366,31 @@ the probe: zoom 15 → plugin 1.88x and zoom 30 → plugin 3.75x over the ISP 8x
 30 fps without errors, 11-16 ms per 1080p frame (the plain C version took 15-25 ms; the cost is
 mostly reading the uncached DMA-BUF). `get 87` still reports the ISP ratio.
 
+**Camera 20 in the HyperOS camera app (11-12/12/2026, kit only).** Camera 20 is framework camera
+0 in `hyos_micam.conf` (`camera 20 0 0`, `params 20 shootingmode=0`, `fusion 20 8 30`); the
+adapter turns the app zoom into the Samsung ratio and caps the crop region at 8x, and marks each
+buffer of the request with the zoom left past 8x (by DMA-BUF inode), which the MIVI service scaler
+crops from the centre (`hyos_micam_fusion_crop`). The app test of 12/12 found three faults:
+
+- the preview jumped while zooming: the plugin's crop divided the last request's ratio by this
+  frame's ISP ratio, a few frames older, and wobbled between 0.88x and 1.12x below 8x;
+- past 8x it looked like ~30x: the plugin and the scaler both cropped the same frame (13.8x gave
+  8 × 1.73 × 1.73 ≈ 24x). The plugin no longer crops at all (pass-through copy only); the scaler's
+  per-request crop is the only one. A kit-only switch (`/data/local/tmp/hyos-micam/fusion.nocrop`,
+  read once a second by `hyos_micam_fusion_crop`) confirmed the Samsung HAL stops at 8x on its own:
+  with it at 16x the preview fell back to ~8x;
+- the app closed: the scaler looks a buffer's size up in `/proc/self/maps`, which is not read
+  atomically, and a lookup that found nothing (0 bytes) fell back to the announced layout (stride
+  1472 for the app's 1440x1080 buffer) and libyuv `UVScale` wrote past its end (SIGSEGV). It now
+  reads the maps again, then takes the DMA-BUF's own size, and keeps nothing it could not map.
+
+After the three fixes the owner zoomed 1x to 16x and back: the scale matches the number on screen
+and there are no jumps (12/12/2026). A lens switch (wide ↔ tele, also the HAL's fallback to the
+wide at ~8x in some scenes) can still shift the framing, since the pass-through does not align the
+lenses (`shift(0,0)`). One run before the fixes ended in a whole-SoC freeze (Samsung reset reason
+`WPON`, hardware watchdog, no panic) at ~2.9x during a wide → tele switch; cause not found, not
+seen again (logs in `out/micam-adapter/y2slte/test-logs/panic-20261213T005814Z/`).
+
 Pending:
 
 - the capture plugin path (photos: `set 104/105`, `get 85/92/12`);

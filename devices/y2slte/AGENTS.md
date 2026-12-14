@@ -382,6 +382,168 @@ newest last.
     The owner judged it good.
   - The 200 ms frames show handheld blur.
   - Kit: adapter `14a41279`, conf `hyos_micam_n42.conf`, hwproc `c9fab467`.
+- 10/12/2026, RAW super resolution first device photo (kit n46): a 2x photo
+  (`IMG_20261210_053735`) went through `rawsr` (6 of 6 frames, 3.4 s) and the OpenCL
+  development, but the policy chose the RAW HDR photographer: the kit conf line `hdr 0 6 -16 ...`
+  makes the adapter report `hdrDetected` on every preview frame, so the app takes an HDR capture
+  (frames at -1.6 EV) even with the HDR button off. Numeric checks of the dumps
+  (`/mnt/wsl/hyos-out/raw-dev/sr1/`): OpenCL equals the CPU development, no tile seams, green
+  imbalance halved, no double crop (the graph after Raw2Yuv is only swjpeg). The owner found the
+  photo "strange" (what exactly is still to be asked). Next: conf n47 without the `hdr` line.
+- 10/12/2026, battery check (`/mnt/wsl/hyos-out/diagnostics/battery-20261210/`): the learned
+  capacity is 3683 of 4500 mAh; under light load the cell fell to 3.26–3.43 V at 11–6 %, with
+  SMPL_WARN interrupts, and the gauge dropped 1 % every 30 s from 10 % down (a resync, not a real
+  drain); at 1 % charging the cell read 3.70 V. Slow UI: battery saver on 93 % of the time, the
+  SMPL CPU limit and the HyperOS ultra saver at 0 %. Mobile radio was 31 % of the drain (LTE very
+  poor 21 % of the time). The phone rebooted when the camera opened at 1 %.
+- 10/12/2026, rear portrait started (`docs/micam-portrait.md`): host-only renderer
+  `plugins/bokeh` with its test; the ToF camera (4) is the planned depth source, its
+  characteristics and 0+4 concurrency still to be read on the device. Ultra wide 0.6x works
+  again (owner).
+- 10/12/2026, nezha portrait bridge and calibration format (`docs/micam-portrait.md`): the
+  service exports the 16 nezha symbols rodin lacks (`service/nezha_compat.cpp`, built, not on
+  the device); nezha's `capdepth` asks the platform adapter for the dual calibration, stored in
+  XOR-obfuscated `com.xiaomi.dcal.*` files (OpenCV stereo layout decoded). The S20+ per-unit
+  dual calibration still has to be read from the device.
+- 10/12/2026, rear portrait adaptation for the device test (`docs/micam-portrait.md`, "Adaptation"):
+  logical camera 61 (role 61, Samsung wide 0 master as physical 100 + ultra wide 2 slave as
+  physical 2) opened as two Samsung sessions; our nezha-layout adapter on
+  `/odm/lib64/libhyos_nezha.so` (renamed on 11/12, see below) gives capdepth the dual calibration (nezha's wide/ultra wide
+  golden for now: wrong geometry for the S20+); nezha's capdepth/capbokeh and their libraries
+  (`blobs/nezha`) in the stack with our YUV portrait photo graph, a slave YUV ZSL stream and
+  two-frame role 61 formats. Built, stack and kit assembled; nothing run on the device. Test:
+  `bash scripts/micam_test_kit.sh y2slte run --cameras "61:2"`, then `--app` with the portrait
+  mode.
+- 11/12/2026, first portrait kit run (`test-logs/20261211T003349Z`): the probe on `61:2` passed,
+  60/60 frames at 26.1 fps with the Samsung wide 0 and the ultra wide 2 streaming together
+  (54 slave buffers back), no errors or tombstones. The ultra wide's physical id is 2: in
+  `camera 2 21`, 21 is the role. A first run failed to link the probe: the nezha-layout library
+  on `/odm/lib64/libmicamera_adapter.so` shadowed the main adapter (the vendor linker searches
+  `/odm/lib64` first); it is now `/odm/lib64/libhyos_nezha.so` and the stack rewrites the path in
+  nezha's capdepth and libmetatagwrapper. The probe on camera 0 (seamless zoom 20) fails at its
+  first request without a display preview stream, as before. Next: `--app` and the portrait mode.
+- 11/12/2026, portrait app test: a first 180 s `--app` run was stopped early at the user's request
+  (`test-logs/20261211T003825Z`). The kit gained `--detach` (the run goes on by itself on the
+  phone through setsid, no adb session needed) and `collect [--stop]` (a `stop` file ends the app
+  run, then the logs are pulled); a detached 1800 s `--app` run was started for the portrait
+  mode in the camera app. The phone froze when the app opened the rear camera
+  (`test-logs/20261211T004528Z`): the app opens framework camera 0 (seamless zoom Samsung 20),
+  whose first request failed with `m_previewHandle is NULL` (HAL in ERROR, -19 on every
+  request, buffers refused); the phone was also out of memory (lmkd killing apps, kswapd busy).
+  Cause: re-preparing the kit for the portrait test dropped our fusion pass-through plugins
+  (`libtriple*_interface.so`, copied into the kit by hand since 08/12). `micam_test_kit.sh
+  prepare` now installs them from `out/camera-fusion/<device>/` (warning when missing); they were
+  added to the current kit. Portrait not tested yet.
+- 11/12/2026, first portrait app run (detached, `test-logs/20261211T005502Z`, with the fusion
+  plugins back in the kit): the rear camera previews again (~30 fps). The app's portrait mode
+  (module 171) asked for `setBokehRoleId 61`, but cameraserver listed only 5 devices
+  (`[0, 1, 2, 3, 4]`: our 3 single cameras plus the 2 MIVI mocks), so the logical camera 61 the
+  adapter hands over never reached the framework and the app fell back to camera 0 (role 0,
+  `applyDualBokeh: false`). Its portrait photo (HDR burst, still capture sent as preview) made the
+  Samsung HAL abort (`ASSERT(m_captureStreamThreadFunc): reprocessing fail!!! pipeId 209`), which
+  killed the service (exit 134) and the app got error 4. Next: find where the MIVI core drops the
+  logical camera from its list, and the reprocessing assert on camera 20 in module 171.
+- 11/12/2026, why camera 61 was dropped: the MIVI core's `CameraManager::initialize` opens
+  `getDeviceInterface` for ids 0 to the camera count minus one (0..3 with our 4 cameras), not the
+  ids of `getCameraIdList`; it logged `getDeviceInterface error for camera device 3` and never
+  asked for 61. `hyos_micam.conf` now has `logical 3 61 0 2` (framework id 3, Xiaomi role 61), the
+  adapter logs an error for any framework id past the count, the probe entry is `3:2`. Adapter
+  rebuilt (host tests passed) and kit re-prepared (fusion plugins included by `prepare`); not
+  run on the device yet.
+- 11/12/2026, camera 3 runs (`test-logs/20261211T010316Z`, `20261211T011138Z`): camera 3 opened;
+  the core aborted on missing `xiaomi.camera.bokehinfo.*` static tags (master/slave ids and
+  optimal sizes), now declared in `hyos_micam.conf` (master 0, slave 2) with the adapter mapping
+  Samsung 0 to physical 0 through camera 20. Then the session configured, but the preview was
+  black (preview requests carried only the ZSL streams; `micam_stack.sh` now puts ZSL first in
+  DualBokeh, not tested) and leaving portrait crashed in nezha's capbokeh: nezha plugins have a
+  different vtable and `ImageParams` layout than rodin's engine (slot map in
+  `docs/micam-portrait.md`). Next: a rodin-ABI wrapper for capbokeh/capdepth, or graphs without
+  the bokeh nodes to test the preview first.
+- 11/12/2026, portrait plugins with rodin's ABI (path A, chosen by the owner): our
+  `capbokeh` calls nezha's `libmiphone_capture_bokeh.so` through its reverse-engineered C API,
+  and a stand-in `capdepth` writes an empty depth packet (no blur yet; nezha's depth API is the
+  next step). Built, audited and packed in the kit; not run on the device. Details in
+  `docs/micam-portrait.md`.
+- 11/12/2026, portrait run 4 (`20261211T082534Z`, our capbokeh/capdepth): blurred preview in
+  portrait. The policy's dual camera preview lookup only handles MediaTek formats (0x1000, 8222,
+  Y8), so our YUV realtime streams were never chosen; `micam_stack.sh` now patches the 8222
+  compare in `libmicamera_hal_policy.so` to 35 and puts the realtime streams first. Kit
+  re-prepared, not run yet. Details in `docs/micam-portrait.md`.
+- 11/12/2026, portrait run 5 (`20261211T084431Z`): live portrait preview; the photo stalled
+  because the photographers took the same (realtime) streams as the preview. The DualBokeh
+  realtime streams and role 61's preview format are now NV21 (17) and the policy patch compares
+  17; ZSL and photos stay 35. Kit re-prepared, not run yet.
+- 11/12/2026, portrait run 6 (`20261211T084849Z`): the Samsung HAL refused NV21 internal streams
+  with CPU usage; the adapter now configures them as YCbCr_420_888 and reports NV21 back.
+  Rebuilt, kit re-prepared, not run yet.
+- 11/12/2026, portrait run 7 (`20261211T085400Z`): live portrait preview; the photo reached the
+  engine but our graph read source port 3 while the MFNR bokeh photographer sends to port 4;
+  graph fixed (port 4), kit re-prepared, not run yet.
+
+- 11/12/2026: read-only memory check for the portrait mode (docs/micam-portrait.md, "Camera memory on the
+  Samsung side"): the 559.9 MiB `camera_heap` is a fixed carveout only on 12 GB devices (this y2slte has 8 GB, so it stays a recyclable RBIN heap, corrected after run 9); the Samsung HAL fills it with
+  its reserved buffers and falls back to normal ION, so run 7's 64 `Out of memory` lines are handled fallbacks,
+  not the photo stall. Device confirmation (dmesg/debugfs) pending; 8 gralloc allocation failures unexplained.
+- 11/12/2026, run 8 (20261211T214217Z): first portrait photo saved through capbokeh and swjpegencode (no blur yet),
+  colors swapped because the photo reads ZSL frames from preview requests, which the adapter did not swap to NV12.
+  Adapter fix (portrait ZSL streams swapped on every frame) built and in the kit, not yet run.
+- 11/12/2026, run 9 (live logcat test-logs/live-20261211T214853Z, tombstone_40): the camera dropped after a few
+  minutes: the MIVI core aborted on a null master realtime buffer (`buildInputPreviewFrame`, vndFrame 64) with its
+  thread pool backed up, while the adapter swapped every portrait ZSL frame on the result thread. Replaced by:
+  portrait ZSL frames left NV21 (`keepNv21`) and capbokeh swapping its main input once per photo. Built, in the kit,
+  not yet run. The core loads `mivivendorstreamconfig_8g.json` here (sysTotalRam 7,774,564,352).
+- 11/12/2026, run 10: the phone reset while the portrait mode was opening. Samsung reset reason `WPON` (read as
+  a hardware watchdog reset); last_kmsg ends in normal battery/panel lines with no panic; the kit's logcat ended
+  6 s after the camera opened (the rest was still in the page cache). Cause unknown; logs in
+  test-logs/reboot-20261211T215654Z. The kit's device script now syncs every 2 s (load_test_device.sh); run 11
+  started to see if it repeats.
+- 11/12/2026, run 11 (20261211T220001Z): no reset; portrait photos stopped before capdepth, waiting on a
+  SourceBuffer1 input that never gets frames (both cameras' frames arrive on SourceBuffer0:4). Graph fixed, run 12
+  started. Run 8's "photo through capbokeh" was wrong: capbokeh has never processed a request yet.
+- 11/12/2026, run 12 (20261211T220801Z): first portrait photo through the whole graph (capdepth stand-in,
+  capbokeh, both JPEG encoders), no crash or reset; the saved file is the 1440x1080 quickview (full size needs
+  IBGService, port module only).
+- 11/12/2026: capdepth now calls nezha's `libmiphone_capture_depth.so` (JSON API decoded, nlohmann json v3.11.2
+  pinned; docs/micam-portrait.md). Run 13 (20261211T225146Z) never reached portrait (camera opened from the lock
+  screen, closed at unlock). Run 14 (20261211T230228Z): PreLaunch and Launch passed, Process returned 1103300
+  because `/odm/etc/camera/dualcam_capture_calib.minn` was missing; photos saved without blur, no crash. The kit
+  now carries the nezha `dualcam_capture_*` models and two OpenCL caches; run 15 started.
+- 12/12/2026, run 16 (20261212T001350Z): the nezha depth library works on the device (Process 0 in 82-89 ms,
+  ~0.48 MB depth packet). The bokeh library failed for missing `headseg_1536_trimap.minn` and `norm_circle.bin`,
+  and the service crashed at session close because capbokeh called PreDestory before Destory (nezha does the
+  reverse). Both fixed in the kit (bokeh assets added, destroy order swapped); run 17 started.
+- 12/12/2026, runs 17 to 24: session close fixed (run 17). The bokeh matting model is QNN-only (HTP DLC), so the
+  kit sets `isModelLaunch` 0. The depth packet is a tagged, encoded container (`MCBOKEHSOT`, `MCBOKEHINTF`, ...;
+  read from the decrypted library data copied from the kit service, run 21). capbokeh now passes the depth plane
+  152 bytes in, as nezha does, and in run 24 the nezha bokeh library returned 0 on both portrait photos (no crash).
+  Whether the render blurs is checked in run 25 (luma diff log); full-size photo still needs IBGService.
+- 12/12/2026, runs 25 and 26: no blur (luma unchanged). The depth library zeroed its output ("distance overflow",
+  capdepth sends `af_code=0`), so the bokeh skipped (`DepthTriggered: 0`). With the library's debug switch
+  `persist.vendor.camera.capturebokeh.ignoredistance=1` (set as root on this unit, persist, to be reset) the
+  stereo depth runs and fails: its models load through QNN's `libQnnHtp.so` (Hexagon DSP). Run 27 (kit only,
+  model platform values 0) changed nothing for the models (the backend is in the `.minn` files); run 28 installs
+  nezha's `libQnnCpu.so` as `libQnnHtp.so`. Run 28: that backend loads but refuses the SoC
+  (`QNN_BACKEND_ERROR_UNSUPPORTED_PLATFORM`, it checks `soc0/soc_id` and `ro.board.platform`); not worked around.
+  nezha's stereo depth and matting are Qualcomm-only; a depth source of our own is needed. Details in
+  `docs/micam-portrait.md`. 12/12/2026: the owner paused the portrait mode here (pipeline complete, no blur;
+  options kept: our own stereo depth on the Mali, or an open depth/segmentation model on the GPU/NPU).
+- 12/12/2026, camera 20 zoom in the HyperOS camera app (kit only, not in an image): the preview jumped while
+  zooming and looked like ~30x past 8x, because the fusion plugin and the MIVI service scaler both cropped the
+  zoom past the HAL's 8x (the plugin with the last request's ratio over an older frame's). The plugin is now a
+  pass-through copy; the scaler's per-request crop is the only one (`modules/exynos990/camera/fusion/fusion_plugin.cpp`).
+  The app also closed: the scaler's `/proc/self/maps` lookup sometimes found nothing and the announced layout
+  (stride 1472) wrote past the app's buffer; it now reads again and falls back to the DMA-BUF size
+  (`modules/exynos990/micam_adapter/service/scaler.cpp`). Kit-only switch `fusion.nocrop` added to
+  `hyos_micam_fusion_crop` (confirmed the HAL stops at 8x). Owner test: 1x to 16x matches the number on screen,
+  no jumps, no crash. One earlier run froze the whole SoC (reset reason WPON) at ~2.9x during a lens switch;
+  cause not found. Lens switches still shift the framing (no alignment). Details in `docs/camera-hyperos.md`.
+- 13/12/2026, double tap to wake lost again with `0025` (0.2.9): taps reach the chip (LP dump) but no gesture
+  or interrupt; driver state clean; live tests (aot/fod toggles, HAL command replay, chip power cycle) did not
+  fix it. A read-only monitor (`/data/local/tmp/hyos-d2tw/` on the unit) ran ~15 h: presses flagged `04` in
+  the LP dump `data4` low byte are always ignored, `00` presses always make the gesture; the `04` failures
+  match the chip's own charger mode (`TSP CHARGER MODE:1`, USB cable to the PC), with exceptions. Hypothesis
+  (charger noise), weakened the same evening: with the cable and charger mode on, double tap worked (`00`
+  presses). Cause of the `04` flag unknown; no code change. Details in `docs/d2tw-aod-samsung.md`.
 - 13/12/2026, HyperOS "Cast" (Miracast, issue #1) with our own Wi-Fi Display session service, test kit
   (`/data/local/tmp/hyos-wfd/wfdkit.sh`, not in an image): RTSP M1–M7 with the Windows "Wireless Display"
   receiver, video track and capture surface, frames as RGBA DMA-BUFs. With the MFC encoder and MPEG-TS/RTP the

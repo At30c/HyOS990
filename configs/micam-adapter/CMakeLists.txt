@@ -41,6 +41,7 @@ endforeach()
 target_link_libraries(micamera_adapter PRIVATE dl)
 
 add_executable(service "${MICAM_SOURCE_DIR}/service/main.cpp"
+    "${MICAM_SOURCE_DIR}/service/nezha_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/processgroup_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/scaler.cpp"
     "${MICAM_SOURCE_DIR}/src/hwscaler.cpp"
@@ -49,6 +50,29 @@ add_executable(service "${MICAM_SOURCE_DIR}/service/main.cpp"
 set_source_files_properties("${MICAM_SOURCE_DIR}/service/camera_manager_test.cpp" PROPERTIES
     COMPILE_OPTIONS "-fexceptions")
 set_target_properties(service PROPERTIES OUTPUT_NAME hyos_micam_service)
+# The nezha entry points missing from rodin's helper libraries (service/nezha_compat.cpp): the
+# nezha portrait plugins import them, so the executable exports them like SetTaskProfiles.
+set(NEZHA_COMPAT_SYMBOLS
+    _ZN7midebug21gMiCamOfflineLogGroupE
+    _ZN7midebug21gMiCamOfflineLogLevelE
+    _ZN7midebug3Log18catchLogEncryptLogEjPKciS2_cS2_z
+    _ZN7mialgo211PluginUtils25printAndroidAndOfflineLogEiPKcS2_z
+    _ZN7mialgo211PluginUtils10dumpToFileEPKcPNS_13MiImageBufferEPNSt3__112basic_stringIcNS5_11char_traitsIcEENS5_9allocatorIcEEEE
+    _ZN7mialgo211PluginUtils22generateJsonFileOfDumpENSt3__112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEERNS1_3mapIjNS1_6vectorIS7_NS5_IS7_EEEENS1_4lessIjEENS5_INS1_4pairIKjSB_EEEEEEjjP9MiaParamsP10CreateInfoP14PreProcessInfoP18ProcessRequestInfo
+    _ZN7mialgo221PluginPerfLockManagerC1EjNS_14Perf_Lock_AlgoEb
+    _ZN7mialgo221PluginPerfLockManagerD1Ev
+    _ZN8DFXEventC1E12DFXErrorCode
+    _ZN8DFXEventD1Ev
+    _ZN8DFXEvent15setErrorPictureENSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEE
+    _ZN8DFXEvent16setSkynetMessageENSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEE
+    _ZN8DFXEvent9putStringERKNSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEES8_b
+    _ZN9CameraDFX11GetExifInfoENSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEE
+    _ZN9CameraDFX11ReportToDFXE12DFXErrorCodei
+    _ZN9CameraDFX11ReportToDFXER8DFXEventi)
+set(NEZHA_COMPAT_EXPORTS)
+foreach(symbol ${NEZHA_COMPAT_SYMBOLS})
+    list(APPEND NEZHA_COMPAT_EXPORTS "-Wl,--export-dynamic-symbol=${symbol}")
+endforeach()
 # The rodin provider library pulls in the whole MIVI stack, which is not a link input.
 # SetTaskProfiles: the rodin libprocessgroup entry point, exported for libcameraopt.
 # libui: rodin's, from /vendor/lib64/mivi (RUNPATH), as the first NEEDED. The MIVI core was built
@@ -60,7 +84,8 @@ target_link_options(service PRIVATE -Wl,--allow-shlib-undefined
     -Wl,--export-dynamic-symbol=hyos_micam_resize
     -Wl,--export-dynamic-symbol=_ZNK5mihal13CameraManager15getCameraDeviceEi
     -Wl,--export-dynamic-symbol=_ZZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance
-    -Wl,--export-dynamic-symbol=_ZGVZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance -Wl,--no-as-needed
+    -Wl,--export-dynamic-symbol=_ZGVZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance
+    ${NEZHA_COMPAT_EXPORTS} -Wl,--no-as-needed
     -Wl,--enable-new-dtags -Wl,-rpath,/vendor/lib64/mivi)
 target_link_libraries(service PRIVATE "${MICAM_LINK_DIR}/rodin-libui/libui.so" dl)
 foreach(lib libmicamera_aidl_provider libbinder_ndk liblog libc++)
@@ -85,7 +110,8 @@ endforeach()
 # Device test of the RAW to YUV development on the GPU and the CPU (tests/raw2yuv_tool.cpp,
 # plugins/hwproc/raw2yuv*): test kit only. OpenCL is loaded at run time (dl), not linked.
 add_executable(raw2yuv_tool "${MICAM_SOURCE_DIR}/tests/raw2yuv_tool.cpp"
-    "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cpu.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cl.cpp")
+    "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cpu.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cl.cpp"
+    "${MICAM_SOURCE_DIR}/plugins/hwproc/localtone.cpp")
 set_target_properties(raw2yuv_tool PROPERTIES OUTPUT_NAME hyos_raw2yuv)
 target_compile_options(raw2yuv_tool PRIVATE -O3)
 target_link_libraries(raw2yuv_tool PRIVATE "${MICAM_LINK_DIR}/libc++.so" dl)
@@ -117,7 +143,8 @@ endforeach()
 # libOpenCL.so, opened at run time.
 add_library(hwproc_plugin SHARED "${MICAM_SOURCE_DIR}/plugins/hwproc/plugin.cpp"
     "${MICAM_SOURCE_DIR}/plugins/hwproc/mfnr.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cpu.cpp"
-    "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cl.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/rawmerge.cpp")
+    "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cl.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/rawmerge.cpp"
+    "${MICAM_SOURCE_DIR}/plugins/hwproc/localtone.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/rawsr.cpp")
 set_target_properties(hwproc_plugin PROPERTIES PREFIX "" OUTPUT_NAME com.xiaomi.plugin.hwproc)
 target_compile_options(hwproc_plugin PRIVATE -O3)
 target_link_options(hwproc_plugin PRIVATE -Wl,-soname,com.xiaomi.plugin.hwproc.so
@@ -126,6 +153,24 @@ foreach(lib libcom.xiaomi.pluginutils libcom.xiaomi.metadatautils liblog libc++)
     target_link_libraries(hwproc_plugin PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
 endforeach()
 target_link_libraries(hwproc_plugin PRIVATE dl)
+
+# com.xiaomi.plugin.capbokeh.so and com.xiaomi.plugin.capdepth.so: the rear portrait nodes with
+# rodin's plugin ABI (plugins/portrait; nezha's builds have the Qualcomm engine's). capbokeh opens
+# nezha's libmiphone_capture_bokeh.so and capdepth nezha's libmiphone_capture_depth.so at run time
+# (dl); capdepth hands its parameters as nlohmann JSON (header only, no exceptions: JSON_NOEXCEPTION).
+# Only miviconnect is exported.
+foreach(portrait capbokeh capdepth)
+    add_library(${portrait}_plugin SHARED "${MICAM_SOURCE_DIR}/plugins/portrait/${portrait}.cpp")
+    set_target_properties(${portrait}_plugin PROPERTIES PREFIX "" OUTPUT_NAME com.xiaomi.plugin.${portrait})
+    target_compile_options(${portrait}_plugin PRIVATE -O2)
+    target_link_options(${portrait}_plugin PRIVATE -Wl,-soname,com.xiaomi.plugin.${portrait}.so
+        "-Wl,--version-script=${MICAM_SOURCE_DIR}/plugins/portrait/exports.map")
+    foreach(lib libcom.xiaomi.pluginutils liblog libc++)
+        target_link_libraries(${portrait}_plugin PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
+    endforeach()
+    target_link_libraries(${portrait}_plugin PRIVATE dl)
+endforeach()
+target_compile_definitions(capdepth_plugin PRIVATE JSON_NOEXCEPTION)
 
 # libneuron_runtime.8.so: a pass-through stand-in for the MediaTek Neuron runtime that rodin's
 # ArcSoft super night opens for its NPU stages (plugins/neuron). Test kit only; only the
@@ -137,6 +182,18 @@ target_link_options(neuron_passthrough PRIVATE -Wl,-soname,libneuron_runtime.8.s
 foreach(lib liblog libc++)
     target_link_libraries(neuron_passthrough PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
 endforeach()
+
+# libhyos_nezha.so: the adapter in nezha's layout (nezha/nezha_adapter.cpp) for nezha's portrait
+# plugins (the dual calibration), installed as /odm/lib64/libhyos_nezha.so; scripts/micam_stack.sh
+# points their /odm/lib64/libmicamera_adapter.so path at it. Only GetInstance is exported; it
+# reaches our main adapter at run time (dl), not at link time.
+add_library(nezha_adapter SHARED "${MICAM_SOURCE_DIR}/nezha/nezha_adapter.cpp")
+set_target_properties(nezha_adapter PROPERTIES OUTPUT_NAME hyos_nezha)
+target_link_options(nezha_adapter PRIVATE -Wl,-soname,libhyos_nezha.so)
+foreach(lib liblog libc++)
+    target_link_libraries(nezha_adapter PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
+endforeach()
+target_link_libraries(nezha_adapter PRIVATE dl)
 
 # Empty libmtkcam_metadata.so and libgralloc_extra.so (stubs/empty.cpp): DT_NEEDED of rodin's RAW
 # plugins, which import nothing from them.

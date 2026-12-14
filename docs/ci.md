@@ -35,3 +35,9 @@ there; it only passed where that directory was already on `PATH`). Simulated on 
 of the commit with the six groups: all 16 suites pass.
 
 Full builds and OTA releases are not in CI yet (`docs/ota-updater.md` keeps the release flow).
+
+Flaky once: on f5027e6 (run 49282338667, first attempt) `test_build` stopped right after its
+standalone extract stage (`build.sh extract --keep-intermediate --reextract`, then the dry run whose
+output goes to a file), with no message in the log; the rerun of the failed job passed and the
+suite passes on a clean worktree of the same commit. Cause unknown; if it repeats, make the suite
+print that dry-run log on failure.

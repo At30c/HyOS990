@@ -19,6 +19,9 @@ set "DISTRO=HyOS990"
 set "MODEL="
 set "ACTION=mount"
 set "QUIET="
+rem Keep the script path and the arguments: shift below also moves %0.
+set "SELF=%~f0"
+set "ARGS=%*"
 :args
 if "%~1"=="" goto argsdone
 if /i "%~1"=="/install" (set "ACTION=install") else if /i "%~1"=="/uninstall" (set "ACTION=uninstall") else if /i "%~1"=="/quiet" (set "QUIET=1") else set "MODEL=%~1"
@@ -27,22 +30,33 @@ goto args
 :argsdone
 
 rem Administrator rights: wsl --mount and schtasks /rl highest need them.
+set "FLAGS="
+if "%ACTION%"=="install" set "FLAGS=/install"
+if "%ACTION%"=="uninstall" set "FLAGS=/uninstall"
+if defined QUIET set "FLAGS=%FLAGS% /quiet"
 net session >nul 2>&1
-if errorlevel 1 (
-    if "%~1"=="" (
-        powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
-    ) else (
-        powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList '%*' -Verb RunAs"
-    )
-    exit /b
+if errorlevel 1 goto elevate
+goto elevated
+:elevate
+rem The model goes in escaped double quotes so a model with spaces stays one argument. The elevated
+rem run goes through cmd.exe /c with one more pair of quotes around the whole line: Windows runs a
+rem .bat "as administrator" with cmd.exe /C "%1" %*, and cmd /C drops the first and the last quote
+rem of a line with more than two, so the quoted path plus a quoted model never ran (the window
+rem closed at once, 13/12/2026).
+if "%MODEL%"=="" (
+    powershell -NoProfile -Command "Start-Process -FilePath cmd.exe -ArgumentList '/c \"\"%SELF%\" %FLAGS%\"' -Verb RunAs"
+) else (
+    powershell -NoProfile -Command "Start-Process -FilePath cmd.exe -ArgumentList '/c \"\"%SELF%\" \"%MODEL%\" %FLAGS%\"' -Verb RunAs"
 )
+exit /b
+:elevated
 
 if "%ACTION%"=="uninstall" (
     schtasks /delete /tn "%TASK%" /f
     goto end
 )
 if "%MODEL%"=="" (
-    echo Error: give the disk model, for example: %~nx0 "KINGSTON SA400S37240G"
+    echo Error: give the disk model, for example: mount_out_disk.bat "KINGSTON SA400S37240G"
     echo Disks seen by Windows:
     powershell -NoProfile -Command "Get-Disk | Format-Table Number,FriendlyName,Size,PartitionStyle -AutoSize"
     goto fail
@@ -50,8 +64,9 @@ if "%MODEL%"=="" (
 
 if "%ACTION%"=="install" (
     if not exist "%LOCALAPPDATA%\HyOS990" mkdir "%LOCALAPPDATA%\HyOS990"
-    copy /y "%~f0" "%LOCALAPPDATA%\HyOS990\mount_out_disk.bat" >nul || goto fail
-    schtasks /create /tn "%TASK%" /sc onlogon /rl highest /f /tr "\"%LOCALAPPDATA%\HyOS990\mount_out_disk.bat\" \"%MODEL%\" /quiet" || goto fail
+    copy /y "%SELF%" "%LOCALAPPDATA%\HyOS990\mount_out_disk.bat" >nul || goto fail
+    rem Same cmd /c quoting as above: the action is cmd.exe with the whole line in one more pair of quotes.
+    schtasks /create /tn "%TASK%" /sc onlogon /rl highest /f /tr "cmd.exe /c \"\"%LOCALAPPDATA%\HyOS990\mount_out_disk.bat\" \"%MODEL%\" /quiet\"" || goto fail
     echo Task "%TASK%" created: the disk is mounted at every log-on.
 )
 

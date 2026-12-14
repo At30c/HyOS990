@@ -19,4 +19,7 @@ install -m 0644 -- "$adapter/ORIGIN.txt" "$adapter/NOTICE" "$HYOS_BUILD_DIR/MANI
     "$HYOS_OUTPUT_DIR/vendor/etc/hyos_micam/"
 install -m 0644 -- "$(bash "$ROOT/scripts/blobs.sh" path rodin 2>/dev/null)/device-blob.conf" \
     "$HYOS_OUTPUT_DIR/vendor/etc/hyos_micam/rodin-blob.conf"
+# nezha-blob.conf: the source of the rear portrait plugins (blobs/nezha).
+install -m 0644 -- "$(bash "$ROOT/scripts/blobs.sh" path nezha 2>/dev/null)/device-blob.conf" \
+    "$HYOS_OUTPUT_DIR/vendor/etc/hyos_micam/nezha-blob.conf"
 printf -- '- Camera: Xiaomi MIVI stack built and installed (%s).\n' "$(du -sh "$HYOS_OUTPUT_DIR" | cut -f1)" >&2

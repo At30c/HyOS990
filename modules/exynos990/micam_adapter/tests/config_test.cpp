@@ -44,6 +44,9 @@ static void shipped(const char* path) {
     CHECK(warnings == 0);
     CHECK(config.module == "/vendor/lib64/hw/camera.exynos990.so");
     CHECK(config.cameras.size() == 3);
+    // The rear portrait camera: wide 0 master, ultra wide 2 slave, Xiaomi role 61.
+    CHECK(config.logicals.size() == 1 && config.logicals[0].as == 3 && config.logicals[0].role == 61 && config.logicals[0].master == 0 &&
+          config.logicals[0].slave == 2);
     std::set<std::string> names;
     bool role = false, roles = false;
     for (const auto& tag : config.tags) {
@@ -122,13 +125,23 @@ static void synthetic(const char* path) {
           "nightexp 0 4 250 3200\n"           // 4x, up to 250 ms and ISO 3200
           "nightexp * 0.5 250 3200\n"         // gain below 1
           "nightexp 0 4 2000 3200\n"          // exposure cap above 1 s
+          "hdr 0 6 -16 -16 -16 -16 -16 -16\n"  // 6 frames at -1 EV
+          "hdr * 7\n"                         // more than 6 frames
+          "hdr 0 6 0 0 0 0 0 0 0\n"           // more than 6 EVs
+          "logical 61 61 0 2\n"
+          "logical 62 61 0 0\n"               // slave is the master
+          "logical 62 61 0\n"                 // no slave
           "frobnicate\n",
           f);
     fclose(f);
     Config config;
     warnings = 0;
     CHECK(hyos::micam::loadConfig(path, config));
-    CHECK(warnings == 19);
+    CHECK(warnings == 23);
+    CHECK(config.logicals.size() == 1 && config.logicals[0].as == 61 && config.logicals[0].role == 61 &&
+          config.logicals[0].master == 0 && config.logicals[0].slave == 2);
+    CHECK(config.hdrs.size() == 1 && config.hdrs[0].camera == 0 && config.hdrs[0].frames == 6 &&
+          config.hdrs[0].ev[0] == -16 && config.hdrs[0].ev[5] == -16);
     CHECK(config.nightExposures.size() == 1 && config.nightExposures[0].camera == 0 &&
           config.nightExposures[0].gain == 4.0 && config.nightExposures[0].maxMs == 250.0 &&
           config.nightExposures[0].maxIso == 3200);

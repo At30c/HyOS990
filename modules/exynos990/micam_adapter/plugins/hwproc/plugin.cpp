@@ -41,6 +41,7 @@
 #include "mfnr.h"
 #include "raw2yuv.h"
 #include "rawmerge.h"
+#include "rawsr.h"
 
 #define LOG_TAG "HyosHwproc"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -327,6 +328,35 @@ hyos::raw2yuv::Params frameParams(const ImageParams& p, int width, int height, s
     return params;
 }
 
+// RAW16 buffers that hold a balanced mosaic (the super resolution output, rawsr.h: black 0, shading
+// and white balance applied, white kBalancedWhite), by the DMA-BUF inode of their first plane: the
+// node that wrote it and the Raw2Yuv node that develops it may map the buffer at other addresses,
+// the inode is the same. The development then skips black, shading and gains.
+constexpr float kBalancedWhite = 16383.0f;
+std::mutex gBalancedLock;
+std::map<uint64_t, bool> gBalanced;
+
+uint64_t inodeOf(const ImageParams& p) {
+    const int fd = field<int>(p, 100);
+    struct stat st;
+    return fd >= 0 && fstat(fd, &st) == 0 ? static_cast<uint64_t>(st.st_ino) : 0;
+}
+
+void markBalanced(const ImageParams& p) {
+    const uint64_t inode = inodeOf(p);
+    if (inode == 0) return;
+    std::lock_guard<std::mutex> guard(gBalancedLock);
+    gBalanced[inode] = true;
+}
+
+// true once per marked buffer (the mark is taken).
+bool takeBalanced(const ImageParams& p) {
+    const uint64_t inode = inodeOf(p);
+    if (inode == 0) return false;
+    std::lock_guard<std::mutex> guard(gBalancedLock);
+    return gBalanced.erase(inode) > 0;
+}
+
 // One backend per process, shared by every Raw2Yuv node: the GPU, or the CPU when OpenCL is
 // missing or fails.
 std::mutex gBackendLock;
@@ -427,6 +457,12 @@ private:
     bool rawHaveOut_ = false;
     int rawExpected_ = 0;
     float rawBlack_ = 0, rawWhite_ = 1023;
+    // The burst's development parameters and crop (first frame): a super resolution burst
+    // (xiaomi.superResolution.enabled) or a zoomed one goes through rawsr instead of rawmerge.
+    hyos::raw2yuv::Params rawParams_;
+    hyos::rawsr::Rect rawCrop_;
+    bool rawSr_ = false;
+    int superResolve();
 };
 
 int HwprocPlugin::initialize(void* createInfo, MiaNodeInterface nodeInterface) {
@@ -571,11 +607,32 @@ int HwprocPlugin::developRaw(const ImageParams& in, const ImageParams& outParams
     }
     std::string missing;
     hyos::raw2yuv::Params params = frameParams(in, raw.width, raw.height, &missing);
-    if (!missing.empty()) LOGW("%s: no %s in the frame metadata, default used", instance_.c_str(), missing.c_str());
+    if (takeBalanced(in)) {
+        // Our super resolution output: black, shading and white balance are already in it.
+        for (int c = 0; c < 4; ++c) params.black[c] = 0, params.gains[c] = 1;
+        params.white = kBalancedWhite;
+        params.lsc.clear();
+        params.lscWidth = params.lscHeight = 0;
+        LOGI("%s: balanced RAW (super resolution): black, shading and gains skipped", instance_.c_str());
+    } else if (!missing.empty()) {
+        LOGW("%s: no %s in the frame metadata, default used", instance_.c_str(), missing.c_str());
+    }
+    // Local tone map first (lifts the areas far below the bright end; nothing on a scene of low
+    // range), then the global gain from the mean as the local map leaves it.
+    hyos::raw2yuv::LocalToneStats local;
+    bool mapped = hyos::raw2yuv::localToneMap(raw, &params, hyos::raw2yuv::LocalTone(), &local);
     double greenMean = 0;
     float gain = autoGain(raw, params, &greenMean);
+    if (mapped && local.meanBefore > 1e-6) {
+        double m = greenMean * local.meanAfter / local.meanBefore;
+        gain = m >= kTarget ? 1.0f
+                            : static_cast<float>(std::clamp(kTarget * (1 - m) / (std::max(m, 1e-4) * (1 - kTarget)), 1.0,
+                                                            static_cast<double>(kMaxGain)));
+    }
     if (gain > 1.01f) params.tone = gainCurve(gain, 4096);
-    LOGI("%s: mean linear green %.4f, development gain %.2f", instance_.c_str(), greenMean, gain);
+    LOGI("%s: mean linear green %.4f, scene range %.1f stops, local gain up to %.1f (mean %.4f -> %.4f), "
+         "development gain %.2f",
+         instance_.c_str(), greenMean, local.rangeStops, local.maxGain, local.meanBefore, local.meanAfter, gain);
     // NV12: the capture plugins read YCbCr_420_888 as NV12 (the adapter swaps the Samsung photo
     // frames to it, session.cpp swapChroma), and this node feeds the same chain.
     hyos::raw2yuv::YuvImage yuv{out.y, out.uv, out.width & ~1, out.height & ~1, out.stride, out.uvStride, false};
@@ -644,6 +701,25 @@ int burstCount(const ImageParams& p) {
     return v.empty() ? 0 : static_cast<int>(v[0]);
 }
 
+// The crop of a frame (android.scaler.cropRegion of its result, in active array coordinates) in the
+// RAW's pixels: scaled by the RAW size over the active array (android.sensor.info.activeArraySize
+// when the engine attached it, else the RAW size itself). Empty: no crop region.
+hyos::rawsr::Rect burstCrop(const ImageParams& p, int width, int height) {
+    FrameMetadata meta(p);
+    std::vector<float> c = meta.get(ANDROID_SCALER_CROP_REGION, 4);
+    if (c.empty() || c[2] <= 0 || c[3] <= 0) return {};
+    float aw = static_cast<float>(width), ah = static_cast<float>(height), ax = 0, ay = 0;
+    std::vector<float> a = meta.get(ANDROID_SENSOR_INFO_ACTIVE_ARRAY_SIZE, 4);
+    if (!a.empty() && a[2] > 0 && a[3] > 0) ax = a[0], ay = a[1], aw = a[2], ah = a[3];
+    const float sx = width / aw, sy = height / ah;
+    hyos::rawsr::Rect r;
+    r.x = static_cast<int>(std::lround((c[0] - ax) * sx));
+    r.y = static_cast<int>(std::lround((c[1] - ay) * sy));
+    r.width = static_cast<int>(std::lround(c[2] * sx));
+    r.height = static_cast<int>(std::lround(c[3] * sy));
+    return r;
+}
+
 int HwprocPlugin::rawBurst(const ImageParams& in, const ImageParams* outParams) {
     hyos::raw2yuv::RawImage raw;
     if (!toRaw(in, &raw)) {
@@ -665,8 +741,16 @@ int HwprocPlugin::rawBurst(const ImageParams& in, const ImageParams* outParams) 
         hyos::raw2yuv::Params params = frameParams(in, raw.width, raw.height, &missing);
         rawBlack_ = (params.black[0] + params.black[1] + params.black[2] + params.black[3]) / 4;
         rawWhite_ = params.white;
-        LOGI("%s: RAW burst of %d frames (%s), black %.0f white %.0f", instance_.c_str(), rawExpected_,
-             burstCount(in) > hyos::rawmerge::kMaxFrames ? "capped" : "xiaomi.multiframe.inputNum", rawBlack_, rawWhite_);
+        rawParams_ = params;
+        rawCrop_ = burstCrop(in, raw.width, raw.height);
+        std::vector<float> sr = FrameMetadata(in).get("xiaomi.superResolution.enabled");
+        rawSr_ = !sr.empty() && sr[0] != 0;
+        const bool zoomed = rawCrop_.width > 0 && rawCrop_.width < raw.width * 0.97f;
+        LOGI("%s: RAW burst of %d frames (%s), black %.0f white %.0f, crop %d,%d %dx%d%s%s", instance_.c_str(),
+             rawExpected_, burstCount(in) > hyos::rawmerge::kMaxFrames ? "capped" : "xiaomi.multiframe.inputNum",
+             rawBlack_, rawWhite_, rawCrop_.x, rawCrop_.y, rawCrop_.width, rawCrop_.height,
+             rawSr_ ? ", super resolution" : "", zoomed && !rawSr_ ? ", zoomed" : "");
+        rawSr_ = rawSr_ || zoomed;
     }
     if (static_cast<int>(rawPending_.size()) < rawExpected_) {
         RawFrame f;
@@ -686,12 +770,73 @@ int HwprocPlugin::rawBurst(const ImageParams& in, const ImageParams* outParams) 
     return result;
 }
 
+// The super resolution of the burst into the RAW16 output (rawsr.h): the crop, fitted to the
+// output's aspect ratio around its centre, at the output size, balanced (markBalanced). 1 when it
+// was refused (the caller merges instead).
+int HwprocPlugin::superResolve() {
+    hyos::raw2yuv::RawImage out;
+    uint16_t* target = nullptr;
+    if (!toRaw(rawOut_, &out, &target)) return 1;
+    hyos::rawsr::Rect crop = rawCrop_;
+    if (crop.width > 0 && crop.height > 0) {
+        const double want = static_cast<double>(out.width) / out.height, have = static_cast<double>(crop.width) / crop.height;
+        if (have > want * 1.01) {
+            const int w = static_cast<int>(std::lround(crop.height * want));
+            crop.x += (crop.width - w) / 2;
+            crop.width = w;
+        } else if (have < want / 1.01) {
+            const int h = static_cast<int>(std::lround(crop.width / want));
+            crop.y += (crop.height - h) / 2;
+            crop.height = h;
+        }
+    }
+    std::vector<hyos::rawsr::Raw> frames;
+    for (auto& f : rawPending_) frames.push_back({f.data.data(), f.width, f.height, f.width});
+    hyos::rawsr::Balance b;
+    b.cfa = rawParams_.cfa;
+    for (int c = 0; c < 4; ++c) b.black[c] = rawParams_.black[c], b.gains[c] = rawParams_.gains[c];
+    b.white = rawParams_.white;
+    if (!rawParams_.lsc.empty()) {
+        b.lscWidth = rawParams_.lscWidth;
+        b.lscHeight = rawParams_.lscHeight;
+        b.lsc = rawParams_.lsc.data();
+    }
+    hyos::rawsr::Stats st;
+    if (!hyos::rawsr::superResolve(frames, b, crop, {target, out.width, out.height, out.stride, kBalancedWhite}, &st, 8)) {
+        LOGW("%s: super resolution refused (%zu frames %dx%d into %dx%d)", instance_.c_str(), rawPending_.size(),
+             rawPending_[0].width, rawPending_[0].height, out.width, out.height);
+        return 1;
+    }
+    markBalanced(rawOut_);
+    LOGI("%s: super resolution of %d of %d RAW frames, crop %d,%d %dx%d (zoom %.2f) in %.0f ms (align %.0f, merge %.0f), "
+         "reference %d, %d sub-pixel phases, guide noise %.2f",
+         instance_.c_str(), st.used, st.frames, crop.x, crop.y, crop.width, crop.height, st.zoom, st.milliseconds,
+         st.alignMilliseconds, st.mergeMilliseconds, st.reference, st.phases, st.noise);
+    char line[640];
+    int len = snprintf(line, sizeof line, "%s: shift/off tiles/weight/sharpness:", instance_.c_str());
+    for (int i = 0; i < st.frames && len < static_cast<int>(sizeof line) - 48; ++i)
+        len += snprintf(line + len, sizeof line - len, " [%+.2f,%+.2f %.2f %.2f %.1f]", st.shiftX[i], st.shiftY[i],
+                        st.offTiles[i], st.meanWeight[i], st.sharpness[i]);
+    LOGI("%s", line);
+    if (access(kDumpTrigger, F_OK) == 0) dumpRaw(out, static_cast<long>(time(nullptr)), "rawsr");
+    return 0;
+}
+
 int HwprocPlugin::mergeRaw() {
     hyos::raw2yuv::RawImage out;
     uint16_t* target = nullptr;
     if (!rawHaveOut_ || rawPending_.empty() || !toRaw(rawOut_, &out, &target)) {
         LOGE("%s: RAW burst without an output buffer", instance_.c_str());
         return -1;
+    }
+    if (rawSr_) {
+        bool dump = access(kDumpTrigger, F_OK) == 0;
+        long stamp = static_cast<long>(time(nullptr));
+        if (dump)
+            for (size_t i = 0; i < rawPending_.size(); ++i)
+                dumpRaw({rawPending_[i].data.data(), rawPending_[i].width, rawPending_[i].height, rawPending_[i].width},
+                        stamp, "rawin", static_cast<int>(i));
+        if (superResolve() == 0) return 0;
     }
     std::vector<hyos::rawmerge::Raw> frames;
     for (auto& f : rawPending_) frames.push_back({f.data.data(), f.width, f.height, f.width});

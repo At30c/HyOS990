@@ -8,7 +8,9 @@
 #       * /etc/wsl.conf (systemd, default user hyos, Windows PATH) and our wsl-distribution.conf,
 #         whose OOBE asks nothing (Ubuntu's asked for a user name and a password);
 #       * hyos990-setup (first setup: packages, ~/Git/HyOS990, ./build.sh deps, VS Code) and a
-#         profile snippet; /home/hyos from /etc/skel; /etc/hyos990-wsl-release.
+#         profile snippet; /home/hyos from /etc/skel; /etc/hyos990-wsl-release;
+#       * hyos990-out-mount.service: at every WSL start, runs the Windows task of
+#         mount_out_disk.bat /install so the kept out/ disk comes back after a WSL restart.
 #     The files come from configs/wsl/rootfs; owners and modes are set here.
 #   - HyOS990-WSL-Setup.exe: modules/windows/wsl-installer (Go, GOOS=windows); it imports the
 #     image next to it, or downloads --url (the release asset) checked against the image SHA-256.
@@ -102,7 +104,13 @@ add root:0 root:0 0644 etc/passwd etc/group etc/wsl.conf etc/wsl-distribution.co
 add root:0 shadow:42 0640 etc/shadow etc/gshadow
 add root:0 root:0 0440 etc/sudoers.d/hyos
 add root:0 root:0 0755 usr/lib/hyos990
-add root:0 root:0 0755 usr/lib/hyos990/oobe.sh usr/local/bin/hyos990-setup
+add root:0 root:0 0755 usr/lib/hyos990/oobe.sh usr/lib/hyos990/mount-out.sh usr/local/bin/hyos990-setup
+# The out/ disk mount at every WSL start (mount-out.sh): the unit, enabled for multi-user.target.
+add root:0 root:0 0644 usr/lib/systemd/system/hyos990-out-mount.service
+mkdir -p "$stage/etc/systemd/system/multi-user.target.wants"
+ln -sfn /usr/lib/systemd/system/hyos990-out-mount.service \
+    "$stage/etc/systemd/system/multi-user.target.wants/hyos990-out-mount.service"
+add root:0 root:0 0777 etc/systemd/system/multi-user.target.wants/hyos990-out-mount.service
 add hyos:1000 hyos:1000 0750 home/hyos
 add hyos:1000 hyos:1000 0755 home/hyos/.config home/hyos/.config/hyos990
 add hyos:1000 hyos:1000 0644 home/hyos/.bashrc home/hyos/.profile home/hyos/.bash_logout
@@ -110,7 +118,9 @@ add hyos:1000 hyos:1000 0644 home/hyos/.bashrc home/hyos/.profile home/hyos/.bas
 # 5. Checks on the result.
 listing=$(tar -tvf "$tarball")
 for want in 'r--r----- root/root .* etc/sudoers.d/hyos$' 'rw-r----- root/shadow .* etc/shadow$' \
-            'rwxr-x--- hyos/hyos .* home/hyos/$' 'rwxr-xr-x root/root .* usr/local/bin/hyos990-setup$'; do
+            'rwxr-x--- hyos/hyos .* home/hyos/$' 'rwxr-xr-x root/root .* usr/local/bin/hyos990-setup$' \
+            'rwxr-xr-x root/root .* usr/lib/hyos990/mount-out.sh$' \
+            'multi-user.target.wants/hyos990-out-mount.service -> /usr/lib/systemd/system/hyos990-out-mount.service$'; do
     grep -qE -- "$want" <<< "$listing" || fail "repacked image: no entry matching $want"
 done
 [[ $(grep -cE ' etc/passwd$' <<< "$listing") == 1 ]] || fail 'repacked image: etc/passwd twice'

@@ -7569,29 +7569,118 @@ User request: continue the OTA project (ShitStockMod model).
   `/vendor/etc/hyos_micam.conf`, hwproc `c9fab467` in `odmlib`, `n40_*.json` graph binds. No
   image, no full build, no commit.
 
-## 13/12/2026 — Test suites on GitHub Actions; script modes and stale suites
+## 10/12/2026 — Rear portrait: depth-of-field renderer (host only)
 
-- Reason: the owner chose to start the move of builds to GitHub Actions with the tests (the plan
-  saved on 05/12/2026: tests on every push, then full builds by hand, then OTA by tag).
-- `.github/workflows/tests.yml`: on push, pull request and by hand, `ubuntu-24.04`, installs the
-  `system` and `tests` groups with `scripts/dependencies.sh install`, `HYOS_OUT_DIR` in the
-  runner's temporary directory, runs 15 suites and fails listing the ones that failed.
-  `docs/ci.md` lists them and why the other suites are left out (13/12/2026, each run with an
-  empty `out/`).
-- Found on the way, not fixed: `tests/test_port.sh` fails on the owner's machine too, because
-  `fs_set` in `scripts/port.sh` passes the line through `awk -v`, which drops backslashes, so an
-  escaped module file_contexts path (`new\.conf`) is stored unescaped beside the automatic entry;
-  `tests/test_dependencies.sh` fails because the `extract` group now builds android-tools, which
-  stops under the test's mocked `PATH` before the final check the test expects.
-- `tests/test_build.sh` copies `scripts/wsl_check.sh` too: under WSL the copied `build.sh` runs it
-  and the suite failed; passes now under WSL.
-- Commit 09482e2 (09/12/2026) dropped the execute bit of `scripts/dependencies.sh` and
-  `scripts/micam_adapter_build.sh` (755 → 644, edited from Windows); `scripts/micam_test_kit.sh` and
-  `scripts/wsl_image.sh` had lost it in the working tree only; `build.sh` runs the catalog directly, got "Permission denied"
-  and hung waiting for its log pipes. Back to 755. Files edited through `\\wsl.localhost` lose the
-  bit too: check `git diff --summary` for mode changes before a commit.
-- Checks: workflow YAML read with `yq`; the 15 suites pass on WSL with an empty `out/`
-  (`test_build` after the copy fix). The workflow has not run on GitHub yet (needs a push).
+- **Why:** the HyperOS rear portrait graphs (`dualbokehsnapshot`/`dualbokehpreview`) use
+  `capdepth`, `capbokeh` and `midualbokehstream`, which run on the MediaTek APU; the owner chose
+  portrait as the next camera mode.
+- **Changed:** `modules/exynos990/micam_adapter/plugins/bokeh/bokeh.{h,cpp}` (thin-lens circle of
+  confusion from inverse depth, scatter-as-gather with occlusion, joint bilateral blend),
+  `tests/bokeh_test.cpp`, steps `bokeh-test`/`bokeh-test-run` in `scripts/micam_adapter_build.sh`,
+  `docs/micam-portrait.md` (the rodin graphs, the plan, the renderer).
+- **Checks:** `bokeh_test` passed (subject unchanged, no halo, light source disc 29 px for a 28.8 px
+  circle, f/8 blurs less than f/2, no-depth pixels kept, refusals); 1.7 s at 12 MP on 4 host cores.
+- **Pending:** ToF characteristics and 0+4 concurrency on the device, depth registration, the
+  bokeh logical camera in the adapter, the MIVI nodes, the GPU version. Not on the device.
+
+## 10/12/2026 — nezha portrait plugins: bridge symbols and the Xiaomi dual calibration format
+
+- **Why:** the owner chose nezha's camera libraries first (main base), and asked to start with
+  the bridge (what nezha's portrait plugins need from a rodin MIVI core) and the calibrations.
+- **Changed:** `modules/exynos990/micam_adapter/service/nezha_compat.cpp` (16 nezha entry points
+  missing from rodin's pluginutils, debug and camdfx libraries, as no-ops under their mangled
+  names; `CameraDFX::GetExifInfo` returns an empty libc++ string through x8),
+  `configs/micam-adapter/CMakeLists.txt` (`NEZHA_COMPAT_SYMBOLS`, exported from
+  `hyos_micam_service`), `docs/micam-portrait.md` ("Bridge" and "Dual-camera calibration").
+- **Found:** nezha's `capdepth` gets its calibration from the platform adapter
+  (`GetInstance()` → `GetHolderInstance()` → `findDualCamCaliData(main, aux)`, a
+  `vector<uint8_t>`), which nezha's Qualcomm adapter reads from `com.xiaomi.dcal.<pair>.data`
+  or `.golden` files. Those are XORed with a 256-byte key, recoverable from any golden file
+  (zero blocks in clear), and hold OpenCV stereo calibration at 2000x1500 (layout in the doc).
+  Samsung's `dual_cal_wide_*.bin` are templates, not per-unit data.
+- **Checks:** adapter build passed (all host tests too); `readelf` shows the 16 symbols exported;
+  the disassembly of `GetExifInfo` stores three zero words to [x8]. Golden files decoded for
+  nezha (8) and rodin (2 of 3; `wu.golden` uses another key).
+- **Pending:** the device test of the plugins (structure layouts), the S20+ per-unit dual
+  calibration (EEPROM), the meaning of the last byte, our `GetInstance` holder in the adapter
+  and a converter.
+
+
+## 10/12/2026 — Rear portrait: logical camera, dual session, nezha-layout adapter and stack
+
+- **Reason:** the owner asked for the whole portrait adaptation, so it can be tested on the device
+  and fixed step by step (nezha's plugins first, `docs/micam-portrait.md`).
+- **Changed:**
+  - `modules/exynos990/micam_adapter/src/config.{h,cpp}`: `logical <as> <role> <master> <slave>`.
+  - `src/provider.cpp`: the logical camera (LOGICAL_MULTI_CAMERA, physical ids, physical
+    characteristics, conflicts both ways; `addCamera` returns its state).
+  - `src/session.{h,cpp}`: `DualSession`/`openDualSession` (streams split by physical id, the
+    slave's buffers only).
+  - `nezha/nezha_adapter.cpp`: `GetInstance` in nezha's layout, for the dual calibration.
+  - `configs/micam-adapter/CMakeLists.txt`, `scripts/micam_adapter_build.sh`: build it, audit it
+    (GetInstance only, own SONAME) and publish it as `odm/lib64/libhyos_nezha.so`; `scripts/micam_stack.sh` rewrites the `/odm/lib64/libmicamera_adapter.so` path in nezha's capdepth and libmetatagwrapper to it (a file under the original name shadowed the main adapter, 11/12/2026).
+  - `tests/session_probe.cpp` (`--physical`), `tests/load_test_device.sh` (`<id>:<physical>`),
+    `tests/config_test.cpp`, `hyos_micam.conf` (`logical 61 61 0 2`).
+  - `blobs/nezha/` (new recipe, 14 files), `scripts/micam_stack.sh` (nezha plugins and libraries,
+    params, golden as `com.xiaomi.dcal.hyos.golden`, our `dualbokehsnapshot.json`, slave YUV ZSL
+    stream, role 61 formats `[35, 35]`).
+  - `vendor/Xiaomi MIVI camera` (`BLOBS=rodin nezha`, `nezha-blob.conf`).
+  - Docs: `docs/micam-portrait.md` ("Adaptation"), `docs/blobs.md`.
+- **Checked:** capdepth's adapter path in the disassembly (the gate before it is only the
+  singleton's static guard; Init's result is ignored; `GetHolderInstance` and
+  `findDualCamCaliData` return through x8; the shared_ptr is released with libc++'s control
+  block). libmetatagwrapper's `GetCustomization` returns a plain pointer.
+- **Checks:** adapter build with all host tests (config test with the new statement and the
+  shipped `logical` line); export audit; `tests/test_blobs.sh`; `bash -n`. `blobs.sh update` and
+  `fetch nezha` used the local extraction (14 files). The stack and the test kit were assembled
+  (graph, stream config and formats inspected).
+- **Pending:** everything on the device: the probe on `3:2` (framework id 3 since 11/12: the MIVI core opens ids 0..count-1 only), then the app's portrait mode. Also
+  the S20+ dual calibration in place of nezha's golden file, and live blur in the preview.
+
+## 11/12/2026 — Portrait plugins with rodin's ABI; mount_out_disk.bat fix
+
+- `modules/exynos990/micam_adapter/plugins/portrait/` (new): `rodin_plugin.h`, `nezha_bokeh.h`,
+  `capbokeh.cpp` (nezha bokeh library through its C API), `capdepth.cpp` (stand-in, empty
+  depth), `exports.map`. Wired into `configs/micam-adapter/CMakeLists.txt`,
+  `scripts/micam_adapter_build.sh` (build, ARM64/export audit, published in
+  `odm/lib64/camera/plugins/capture`) and `scripts/micam_stack.sh` (installed instead of nezha's
+  plugins, which have a different vtable/`ImageParams` layout and crashed rodin's engine).
+  Checks: adapter build with host tests and audits, kit preparation. Pending: device run, nezha
+  depth API. See `docs/micam-portrait.md`.
+- `modules/windows/mount-out/mount_out_disk.bat`: the argument loop's `shift` also moved `%0`,
+  so elevation started `C:\install`; the script path and arguments are now saved before the
+  loop. Not tested with elevation yet.
+- Later the same day: `capdepth.cpp` calls nezha's `libmiphone_capture_depth.so` through its JSON
+  API (new `plugins/portrait/nezha_depth.h`). nlohmann json v3.11.2 (Niels Lohmann, MIT) pinned
+  in `scripts/dependencies.sh` (camera sources), included by `scripts/micam_adapter_build.sh`,
+  capdepth built with `JSON_NOEXCEPTION` (`configs/micam-adapter/CMakeLists.txt`).
+  `scripts/micam_stack.sh` installs the depth library, its person models and the nezha
+  `dualcam_capture_*` stereo models and OpenCL caches; `blobs/nezha/proprietary-files.txt` lists
+  them. Checks: adapter build with host tests, kit preparation, device runs 14 (library loads,
+  launch passes, process failed on the missing calib model) and 15 (pending). See
+  `docs/micam-portrait.md`.
+
+## 13/12/2026 — out/ disk mounted again after every WSL restart
+
+- Reason: a `usbipd attach` restarted WSL several times during device work, which drops the
+  `wsl --mount` of the kept ext4 `out/` disk; the owner had to remount it as administrator each
+  time and asked for it to be automatic.
+- `configs/wsl/rootfs/usr/lib/hyos990/mount-out.sh` and
+  `usr/lib/systemd/system/hyos990-out-mount.service` (enabled for `multi-user.target`): at every
+  WSL start, if `/mnt/wsl/hyos-out` is not mounted, run the Task Scheduler task "HyOS990 out disk"
+  of `mount_out_disk.bat /install` with `schtasks.exe /run` (highest privileges, no UAC prompt) and
+  wait up to 90 s; nothing happens without the task. `scripts/wsl_image.sh` ships both (mode
+  checks, the enable link) and `WSL_VERSION` is now 2. `docs/windows-wsl2.md` updated.
+- `mount_out_disk.bat` never ran elevated: Windows runs a .bat "as administrator" with
+  `cmd.exe /C "%1" %*`, and `cmd /C` drops the first and last quote of a line with more than two,
+  so the quoted path plus the quoted model failed and the window closed at once (reproduced without
+  elevation). The elevation and the log-on task action now call `cmd.exe /c ""<bat>" "<model>" ..."`;
+  both forms checked without elevation (a throwaway user task received both arguments).
+- Installed and enabled on the owner's distribution (as root through `wsl -u root`). Checks:
+  `sh -n`, `bash -n`. The owner then ran `mount_out_disk.bat "KINGSTON SA400S37240G" /install`
+  with the fixed elevation: the task "HyOS990 out disk" exists (highest privileges, at log-on),
+  the disk is mounted, and `schtasks.exe /run` from inside WSL ran it without elevation (last
+  result 0). Pending: a real WSL restart test of the service; WSL image 2 not rebuilt.
 
 ## 13/12/2026 — Wi-Fi Display source of our own (HyperOS "Cast", issue #1)
 
@@ -7618,6 +7707,33 @@ User request: continue the OTA project (ShitStockMod model).
 - On the device (test kit, see `devices/y2slte/AGENTS.md`): video to the Windows receiver works
   at 1080p60 constrained high, 12 Mbit/s. Audio (the HAL module) is built but only testable from
   an image. Details in `docs/wifi-display.md`.
+
+## 13/12/2026 — Test suites on GitHub Actions; script modes and stale suites
+
+- Reason: the owner chose to start the move of builds to GitHub Actions with the tests (the plan
+  saved on 05/12/2026: tests on every push, then full builds by hand, then OTA by tag).
+- `.github/workflows/tests.yml`: on push, pull request and by hand, `ubuntu-24.04`, installs the
+  `system` and `tests` groups with `scripts/dependencies.sh install`, `HYOS_OUT_DIR` in the
+  runner's temporary directory, runs 15 suites and fails listing the ones that failed.
+  `docs/ci.md` lists them and why the other suites are left out (13/12/2026, each run with an
+  empty `out/`).
+- Found on the way, not fixed: `tests/test_port.sh` fails on the owner's machine too, because
+  `fs_set` in `scripts/port.sh` passes the line through `awk -v`, which drops backslashes, so an
+  escaped module file_contexts path (`new\.conf`) is stored unescaped beside the automatic entry;
+  `tests/test_dependencies.sh` fails because the `extract` group now builds android-tools, which
+  stops under the test's mocked `PATH` before the final check the test expects.
+- `tests/test_build.sh` copies `scripts/wsl_check.sh` too: under WSL the copied `build.sh` runs it
+  and the suite failed; passes now under WSL.
+- Commit 09482e2 (09/12/2026) dropped the execute bit of `scripts/dependencies.sh` and
+  `scripts/micam_adapter_build.sh` (755 → 644, edited from Windows); `scripts/micam_test_kit.sh` and
+  `scripts/wsl_image.sh` had lost it in the working tree only; `build.sh` runs the catalog directly, got "Permission denied"
+  and hung waiting for its log pipes. Back to 755. Files edited through `\\wsl.localhost` lose the
+  bit too: check `git diff --summary` for mode changes before a commit.
+- WFD vendor module fix: its `apply.sh` installs `wfd_audio_policy_configuration.xml` itself
+  (from `modules/exynos990/wfd/audio_hal`), because `apply.sh` runs in the patches stage, before
+  `compile.sh` in the apps stage.
+- Checks: workflow YAML read with `yq`; the 15 suites pass on WSL with an empty `out/`
+  (`test_build` after the copy fix). The workflow has not run on GitHub yet (needs a push).
 
 ## 14/12/2026 — Wi-Fi Display audio events; WFD modules fixed in the real port; WSL build gaps
 
@@ -7675,3 +7791,19 @@ User request: continue the OTA project (ShitStockMod model).
   GPU, display, MFC sections, the decisions and the One UI vendor idea added after f5027e6.
 - Sources read for the study stay under `out/analysis/kernel-study-20261214/` on the owner's
   machine.
+
+## 14/12/2026 — ShitBootloader 0.3.0 source rebuilt; kernel slots buildable again
+
+- The images stage builds `loader.img` and the slot images through the ShitBootloader repository
+  (`scripts/kernel_slot.sh`, `HYOS_SBL_DIR`, default `../ShitBootloader`), which requires its loader
+  mode. That 0.3.0 source had never been committed (the GitHub repository stopped at 0.1) and was lost
+  with the old Ubuntu PC, so no HyOS990 build could make those images.
+- At the user's request it was rebuilt from the Claude Code session log of that work and pushed to
+  At30c/ShitBootloader (`48aa444`). Exact: `slots.c`, `slots.h`, `display.h`, `build.sh` and most of
+  `sbl.c`; rewritten: the log/vibrator/firmware helpers of `sbl.c`, most of `display.c`,
+  `dependencies.sh` and the documents (its `RECOVERY.md`). Recovery files, the recovered 0.3.0 binary
+  and the simulator output are in `out/analysis/sbl-recovery-20261213/`.
+- Checks: every string of the 0.3.0 binary is in the rebuilt one; its `build.sh` made a slot image and
+  a loader image from `HyOS990_kernel_y2slte_20261202.zip` and the 06/12 loader `Image`, with the
+  loader ramdisk equal to the 06/12 `loader.img` apart from `/init`. Not run through `kernel_slot.sh`
+  or tested on the device yet.

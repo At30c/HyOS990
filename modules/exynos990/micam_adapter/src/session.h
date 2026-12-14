@@ -77,6 +77,19 @@ struct SessionOptions {
         std::shared_ptr<std::atomic<int32_t>> autoIso;
     };
     Night night;
+    // Config "hdr" (statusTag 0 = off): the RAW HDR shot while the app's HDR is on.
+    struct Hdr {
+        uint32_t statusTag = 0;    // xiaomi.hdr.hdrChecker.status (request: 0 off, 1 auto, 2 on)
+        bool statusInt32 = false;  // declared as int32 (the policy reads its first byte)
+        uint32_t detectedTag = 0;  // xiaomi.hdr.hdrDetected (result)
+        uint32_t checkerTag = 0;   // xiaomi.hdr.hdrChecker (result, 56 bytes)
+        uint32_t rawTag = 0;       // xiaomi.hdr.raw.enabled (request of a RAW HDR burst frame)
+        int32_t frames = 0;
+        int32_t ev[6] = {};
+        double compensationStep = 0;  // android.control.aeCompensationStep, in EV
+        std::shared_ptr<std::atomic<int>> mode;  // the app's last HDR mode
+    };
+    Hdr hdr;
     // Config "rawscale": RAW16 frames rewritten as min(v × mul + add, max) (mul 0 = off).
     struct RawScale {
         int mul = 0;
@@ -90,5 +103,11 @@ struct SessionOptions {
 std::shared_ptr<::micam::IMicamDeviceSession> openSession(
         camera_module_t* module, const SessionOptions& options,
         const std::shared_ptr<::micam::IMicamDeviceCallback>& callback, int* status);
+
+// Opens a logical camera of two Samsung cameras (config "logical"): streams whose physical camera
+// id is slavePhysicalId go to the slave, the rest to the master.
+std::shared_ptr<::micam::IMicamDeviceSession> openDualSession(
+        camera_module_t* module, const SessionOptions& master, const SessionOptions& slave,
+        int slavePhysicalId, const std::shared_ptr<::micam::IMicamDeviceCallback>& callback, int* status);
 
 }  // namespace hyos::micam

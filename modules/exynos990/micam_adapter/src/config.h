@@ -64,6 +64,23 @@
 //                                       times <gain>, as exposure time up to <max ms> first, the
 //                                       rest as ISO up to <max iso>. The Samsung HAL otherwise keeps
 //                                       the preview's short exposure for the burst
+//   hdr <id|*> <frames> <ev>...         the RAW HDR shot (docs/micam-raw-plugins.md): while the app's
+//                                       HDR is on (xiaomi.hdr.hdrChecker.status 2), the frame results
+//                                       report an HDR scene (xiaomi.hdr.hdrDetected and the
+//                                       xiaomi.hdr.hdrChecker burst plan: <frames>, 1 to 6, and up to
+//                                       6 per-frame EVs in the checker's units). The burst frames
+//                                       (a RAW16 buffer and xiaomi.hdr.raw.enabled) go to the HAL with
+//                                       manual exposure: the last auto-exposed frame's exposure
+//                                       scaled by the frame's android.control.aeExposureCompensation
+//                                       (in the characteristics' compensation steps), ISO kept
+//   logical <as> <role> <master> <slave>
+//                                       a logical multi-camera of two Samsung cameras opened
+//                                       together (the rear portrait camera, Xiaomi role 61:
+//                                       docs/micam-portrait.md), under the framework id <as>, with
+//                                       the master's characteristics. Its physical ids are the
+//                                       framework ids of the two cameras when they are handed over,
+//                                       100 + the Samsung id otherwise; streams of the slave's
+//                                       physical id go to the slave, the rest to the master
 #pragma once
 
 #include <cstdint>
@@ -134,6 +151,17 @@ struct Config {
         double maxMs;   // longest exposure per frame
         int maxIso;     // highest ISO per frame
     };
+    struct Hdr {
+        int camera;      // -1 = every camera
+        int frames = 6;  // xiaomi.hdr.hdrChecker number
+        int ev[6] = {};  // per-frame EV, in the checker's units
+    };
+    struct Logical {
+        int as;      // framework id
+        int role;    // Xiaomi role
+        int master;  // Samsung ids
+        int slave;
+    };
 
     std::string module = "/vendor/lib64/hw/camera.exynos990.so";
     std::vector<Camera> cameras;
@@ -148,6 +176,8 @@ struct Config {
     std::vector<Night> nights;
     std::vector<RawScale> rawScales;
     std::vector<NightExposure> nightExposures;
+    std::vector<Hdr> hdrs;
+    std::vector<Logical> logicals;
     std::vector<std::string> requestKeys;  // tags listed as request and result keys
 };
 

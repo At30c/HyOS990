@@ -47,8 +47,8 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 ## Does not work or is incomplete
 
 - **Xiaomi camera app** (since 0.2.9, first version): still incomplete, see "Works" for what
-  was tested. Not working yet: zoom past 8x (telephoto), the 0.6x ultra-wide button, the beauty
-  effect and Xiaomi's photo processing (night, HDR, portrait, multi-frame); 4K at 60 fps drops some
+  was tested. Not working yet: zoom past 8x (telephoto), the beauty effect and Xiaomi's photo
+  processing (night, HDR, portrait blur, multi-frame); the 0.6x ultra-wide works. 4K at 60 fps drops some
   frames (the phone gets hot). Filters are not tested yet.
 - **NFC**: turns on and reads cards (MIFARE Classic and a bank card in NFC Tools, 04/12/2026). A
   bank card held still is re-detected about once a second in NFC Tools. NDEF tags and contactless

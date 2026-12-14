@@ -267,14 +267,36 @@ bool loadConfig(const char* path, Config& config) {
                 config.nightExposures.push_back(exposure);
                 ok = true;
             }
+        } else if (keyword == "hdr" && words.size() >= 3 && words.size() <= 9) {
+            Config::Hdr hdr;
+            long long v;
+            if (parseCamera(words[1], hdr.camera) && parseInt(words[2], v) && v >= 1 && v <= 6) {
+                hdr.frames = static_cast<int>(v);
+                ok = true;
+                for (size_t i = 3; ok && i < words.size(); ++i) {
+                    ok = parseInt(words[i], v) && v >= -96 && v <= 96;
+                    if (ok) hdr.ev[i - 3] = static_cast<int>(v);
+                }
+                if (ok) config.hdrs.push_back(hdr);
+            }
+        } else if (keyword == "logical" && words.size() == 5) {
+            long long as, role, master, slave;
+            if (parseInt(words[1], as) && as >= 0 && as <= 0xffff && parseInt(words[2], role) &&
+                parseInt(words[3], master) && master >= 0 && master <= 0xffff && parseInt(words[4], slave) &&
+                slave >= 0 && slave <= 0xffff && slave != master) {
+                config.logicals.push_back({static_cast<int>(as), static_cast<int>(role),
+                                           static_cast<int>(master), static_cast<int>(slave)});
+                ok = true;
+            }
         }
         if (!ok) ALOGW("%s:%d: bad or unknown statement '%s'; ignored", path, line, keyword.c_str());
     }
     ALOGI("%s: module %s, %zu cameras, %zu tags, %zu values, %zu copies, %zu params, %zu fusion, "
-          "%zu reserved, %zu result values, %zu derived, %zu night, %zu request keys",
+          "%zu reserved, %zu result values, %zu derived, %zu night, %zu hdr, %zu request keys, %zu logical",
           path, config.module.c_str(), config.cameras.size(), config.tags.size(), config.sets.size(),
           config.copies.size(), config.params.size(), config.fusions.size(), config.reserved.size(),
-          config.results.size(), config.derives.size(), config.nights.size(), config.requestKeys.size());
+          config.results.size(), config.derives.size(), config.nights.size(), config.hdrs.size(),
+          config.requestKeys.size(), config.logicals.size());
     return true;
 }
 

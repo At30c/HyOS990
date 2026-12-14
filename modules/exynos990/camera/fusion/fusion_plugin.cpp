@@ -144,105 +144,6 @@ void copyFrame(const FusionBuffer& b) {
     }
 }
 
-// Bilinear scale of the centered 1/ratio of a semi-planar 4:2:0 frame to the whole output: the
-// digital zoom past what the HAL crops in the ISP. 16.16 fixed point; edges clamp.
-void scalePlane(const uint8_t* src, int sw, int sh, int sstride, uint8_t* dst, int dw, int dh, int dstride,
-                int channels, float ratio) {
-    const float cw = sw / ratio, ch = sh / ratio;
-    const float x0 = (sw - cw) / 2.0f, y0 = (sh - ch) / 2.0f;
-    int xs[4096], xf[4096];
-    if (dw > 4096) return;
-    for (int x = 0; x < dw; ++x) {
-        const float sx = x0 + (x + 0.5f) * cw / dw - 0.5f;
-        int ix = static_cast<int>(sx);
-        int f = static_cast<int>((sx - ix) * 65536.0f);
-        if (sx < 0) ix = 0, f = 0;
-        if (ix >= sw - 1) ix = sw - 2, f = 65536;
-        xs[x] = ix;
-        xf[x] = f;
-    }
-    for (int y = 0; y < dh; ++y) {
-        const float sy = y0 + (y + 0.5f) * ch / dh - 0.5f;
-        int iy = static_cast<int>(sy);
-        int fy = static_cast<int>((sy - iy) * 65536.0f);
-        if (sy < 0) iy = 0, fy = 0;
-        if (iy >= sh - 1) iy = sh - 2, fy = 65536;
-        const uint8_t* r0 = src + static_cast<size_t>(iy) * sstride;
-        const uint8_t* r1 = r0 + sstride;
-        uint8_t* d = dst + static_cast<size_t>(y) * dstride;
-        for (int x = 0; x < dw; ++x) {
-            const int fx = xf[x];
-            for (int c = 0; c < channels; ++c) {
-                const int i = xs[x] * channels + c;
-                const int top = r0[i] * (65536 - fx) + r0[i + channels] * fx;
-                const int bottom = r1[i] * (65536 - fx) + r1[i + channels] * fx;
-                const int64_t v = (static_cast<int64_t>(top >> 8) * (65536 - fy) +
-                                   static_cast<int64_t>(bottom >> 8) * fy) >> 24;
-                d[x * channels + c] = static_cast<uint8_t>(v);
-            }
-        }
-    }
-}
-
-// libyuv ScalePlane and UVScale (bilinear, NEON) from the vendor's libyuv.so, loaded on first use;
-// the plain C scalePlane above took 15-25 ms per 1080p frame. Same use as the MIVI service scaler
-// (micam_adapter service/scaler.cpp).
-using PlaneScaleFn = void (*)(const uint8_t*, int, int, int, uint8_t*, int, int, int, int);
-constexpr int kFilterBilinear = 2;
-
-struct Yuv {
-    PlaneScaleFn plane = nullptr, uv = nullptr;
-};
-
-const Yuv& yuv() {
-    static const Yuv fns = [] {
-        Yuv y;
-        if (void* lib = dlopen("libyuv.so", RTLD_NOW | RTLD_LOCAL)) {
-            y.plane = reinterpret_cast<PlaneScaleFn>(dlsym(lib, "ScalePlane"));
-            y.uv = reinterpret_cast<PlaneScaleFn>(dlsym(lib, "UVScale"));
-        }
-        LOGI(FUSION_NAME ": libyuv %s", y.plane && y.uv ? "ScalePlane + UVScale" : "missing, C bilinear");
-        return y;
-    }();
-    return fns;
-}
-
-void cropScaleFrame(const FusionBuffer& b, float ratio) {
-    const int sw = b.srcWidth, sh = b.srcHeight, dw = b.dstWidth, dh = b.dstHeight;
-    if (b.srcY == nullptr || b.dstY == nullptr || sw < 4 || sh < 4 || dw <= 0 || dh <= 0) return;
-    const Yuv& y = yuv();
-    if (y.plane != nullptr && y.uv != nullptr) {
-        // The centered 1/ratio crop, on even luma coordinates so the chroma crop matches it.
-        const int cw = (static_cast<int>(sw / ratio) + 1) & ~1, ch = (static_cast<int>(sh / ratio) + 1) & ~1;
-        const int x0 = ((sw - cw) / 2) & ~1, y0 = ((sh - ch) / 2) & ~1;
-        y.plane(b.srcY + static_cast<size_t>(y0) * sw + x0, sw, cw, ch, b.dstY, dw, dw, dh, kFilterBilinear);
-        if (b.srcUV != nullptr && b.dstUV != nullptr)
-            y.uv(b.srcUV + static_cast<size_t>(y0 / 2) * sw + x0, sw, cw / 2, ch / 2, b.dstUV, dw, dw / 2, dh / 2,
-                 kFilterBilinear);
-        return;
-    }
-    scalePlane(b.srcY, sw, sh, sw, b.dstY, dw, dh, dw, 1, ratio);
-    if (b.srcUV != nullptr && b.dstUV != nullptr)
-        scalePlane(b.srcUV, sw / 2, sh / 2, sw, b.dstUV, dw / 2, dh / 2, dw, 2, ratio);
-}
-
-// The Samsung zoom ratio of the last request, published by our MIVI adapter in the same process
-// (hyos_micam_fusion_zoom in libmicamera_adapter.so); 0 when it is not there.
-float requestedZoom() {
-    using ZoomFn = float (*)();
-    static ZoomFn fn = [] {
-        void* sym = dlsym(RTLD_DEFAULT, "hyos_micam_fusion_zoom");
-        if (sym == nullptr) {
-            if (void* lib = dlopen("libmicamera_adapter.so", RTLD_NOW | RTLD_NOLOAD)) {
-                sym = dlsym(lib, "hyos_micam_fusion_zoom");
-            }
-        }
-        LOGI(FUSION_NAME ": adapter zoom %s", sym != nullptr ? "found" : "not found (no zoom past the ISP crop)");
-        return reinterpret_cast<ZoomFn>(sym);
-    }();
-    return fn != nullptr ? fn() : 0.0f;
-}
-
 // Debug: with this file present (only the device test kit creates it), it holds up to four
 // numbers, the maximum zoom of each get 81 rect (0: no limit), in place of the built-in limits.
 constexpr const char* kRectsTrigger = "/data/local/tmp/hyos-micam/fusion.rects";
@@ -285,18 +186,12 @@ public:
         const int slot = haveBuffer_[0] || !haveBuffer_[1] ? 0 : 1;
         const FusionBuffer& main = buffers_[slot];
         bool changed = false;
-        // The ISP crop stops at 8x (set 25); the rest of the requested zoom is cropped here.
-        const float requested = requestedZoom();
-        const float extra = requested > 0.0f ? requested / zoom() : 1.0f;
+        // No crop here past the ISP's 8x: the MIVI service scaler crops each buffer by the zoom its
+        // own request left (hyos_micam_fusion_crop). Cropping here as well zoomed twice past 8x (13.8x
+        // looked like 24x), and the last request's ratio lagged the frame, so the preview jumped
+        // while zooming (12/12/2026 app test).
         if (haveBuffer_[slot]) {
-            if (extra > 1.01f)
-                cropScaleFrame(main, extra);
-            else
-                copyFrame(main);
-            if ((extra > 1.01f) != extraZoom_) {
-                extraZoom_ = extra > 1.01f;
-                LOGI(FUSION_NAME ": plugin zoom %.2f (requested %.2f, ISP %.2f)", extra, requested, zoom());
-            }
+            copyFrame(main);
             changed = displayed_ != main.cameraType;
             displayed_ = main.cameraType;
         }
@@ -433,7 +328,6 @@ private:
     FusionBuffer buffers_[2] = {};
     bool haveBuffer_[2] = {};
     int pending_ = 0;  // set 0 calls since the last process
-    bool extraZoom_ = false;  // the plugin crops past the ISP crop
     int32_t displayed_ = 0;
     int32_t wideWidth_ = 4032;  // set 89 of the wide camera, +44 (sensor active width)
     int32_t activeRect_[4] = {};

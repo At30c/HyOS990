@@ -215,7 +215,10 @@ bash scripts/micam_adapter_build.sh y2slte          # adapter and provider servi
 bash scripts/micam_test_kit.sh y2slte prepare       # device test kit
 bash scripts/micam_test_kit.sh y2slte run           # push, run as root, pull the logs
 bash scripts/micam_test_kit.sh y2slte run --cameras 0   # only the main camera
+bash scripts/micam_test_kit.sh y2slte run --cameras "3:2"    # also the portrait camera, both sensors
 bash scripts/micam_test_kit.sh y2slte run --app        # registered provider; opens the camera app, screenshots
+bash scripts/micam_test_kit.sh y2slte run --app --detach --seconds 1800   # runs by itself on the phone
+bash scripts/micam_test_kit.sh y2slte collect --stop   # ends a detached run and pulls its logs
 ```
 
 `micam_adapter_build.sh` builds `libmicamera_adapter.so` and `hyos_micam_service` from
@@ -248,7 +251,10 @@ linker), the rodin camera configuration and our `mivivendorstreamconfig*.json` (
 only the stream formats the Samsung HAL produces). It also ships the rodin engine plugins that
 need only the CPU and the ZSL selectors, and `scripts/micam_graphs.pl` rewrites the engine graphs
 to bypass the nodes of the plugins left out (photo graphs keep the software JPEG encoder and read
-only source port 0). The port module and the test kit use it.
+only source port 0). The port module and the test kit use it. The rear portrait mode also needs the
+nezha blobs (`bash scripts/blobs.sh fetch nezha`): nezha's depth and bokeh plugins, our nezha-layout
+adapter on /odm/lib64 for their dual calibration, and our portrait photo graph
+(docs/micam-portrait.md).
 
 `micam_test_kit.sh prepare` assembles the device test in out/micam-adapter/<target>/test-kit: the
 stack plus the session probe (`hyos_micam_probe`). These are Xiaomi binaries, so keep the kit off
@@ -259,7 +265,8 @@ any release.
   to the partitions;
 - it stops the LineageOS camera provider during the run;
 - it runs the session probe on each camera of `--cameras` (default `"0 1 2"`): 60 preview
-  frames through our adapter alone, with the last frame saved as I420;
+  frames through our adapter alone, with the last frame saved as I420. `<id>:<physical>` (the
+  logical portrait camera, `3:2`) adds a 1920x1080 YUV stream on that physical camera;
 - it runs the service without registering it;
 - with `--app`, it runs the service registered as the camera provider instead, for the camera app;
 - it saves the logs in out/micam-adapter/<target>/test-logs/.
