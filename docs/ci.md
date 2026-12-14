@@ -63,6 +63,11 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
 6. `./build.sh <device> --from kernel --to package --format zip` (the loader and the slot images
    are built from the checked-out ShitBootloader) and `scripts/ota_payload.sh <device>` (full A/B
    OTA, no incremental: the OTA base images live only on the owner's machine);
+6b. keeps the compiler caches across runs (a runner starts empty): `actions/cache` restores the
+   newest `ccache-<device>-*` cache (`out/.cache/ccache-kernel` of `scripts/lineage_kernel.sh`, about
+   1 GB for the real and the loader kernel, and `~/.cache/ccache` of the android-tools and
+   erofs-utils builds) before the dependencies and saves a new one after the build step, also when
+   it failed, with `ccache -s` in the log; the repository cache limit is 10 GB, oldest evicted first;
 7. uploads the recovery ZIP, the full OTA ZIP, `loader.img`, `boot_slot.img` and `SHA256SUMS` as the
    artifact `HyOS990-<device>-<version>-<commit>` (7 days); on failure, `out/logs/`.
 

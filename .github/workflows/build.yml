@@ -73,6 +73,7 @@ jobs:
 
       # out/ goes to the filesystem with more free space, as a symlink, so the scripts keep their paths.
       - name: Place out/
+        id: place
         run: |
           root=$(df --output=avail -B1 / | tail -1); mnt=$(df --output=avail -B1 /mnt | tail -1)
           if (( mnt > root )); then
@@ -81,6 +82,20 @@ jobs:
               mkdir -p out
           fi
           echo "out/ on $(df --output=target out/ | tail -1): $(df -h --output=avail out/ | tail -1) free"
+          echo "out=$(readlink -f out)" >> "$GITHUB_OUTPUT"
+
+      # ccache across runs (a runner starts empty): the kernel cache of scripts/lineage_kernel.sh
+      # (out/.cache/ccache-kernel, about 1 GB for the real and the loader kernel) and the default one of
+      # the android-tools and erofs-utils builds. The newest cache of the device is restored; a new one
+      # is saved at the end of every run that reached the build, also a failed one.
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.place.outputs.out }}/.cache/ccache-kernel
+            ~/.cache/ccache
+          key: ccache-${{ inputs.device }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ inputs.device }}-
 
       - name: Release keys
         env:
@@ -143,9 +158,23 @@ jobs:
           df -h out/ | tail -1
 
       - name: Build (kernel to package)
+        id: build
         run: |
           ./build.sh "$DEVICE" --from kernel --to package --format zip
           df -h out/ | tail -1
+
+      - name: ccache statistics
+        if: always() && steps.build.outcome != 'skipped'
+        run: CCACHE_DIR=out/.cache/ccache-kernel ccache -s || true
+
+      - name: Save ccache
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.place.outputs.out }}/.cache/ccache-kernel
+            ~/.cache/ccache
+          key: ccache-${{ inputs.device }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Full A/B OTA
         run: bash scripts/ota_payload.sh "$DEVICE"

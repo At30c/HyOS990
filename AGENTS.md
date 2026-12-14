@@ -7872,3 +7872,8 @@ User request: continue the OTA project (ShitStockMod model).
   --sources-only` now fetches them and stops, and `scripts/micam_adapter_build.sh` calls it when they
   are missing. Checked from an empty `camera-hyos/src`: all four header sets fetched (the
   `hardware/camera.h` symlink of the LineageOS repository points outside the tree in both fetches).
+- User question on 14/12: the builder already uses ccache (the kernel since 01/12:
+  `out/.cache/ccache-kernel`; CMake launcher for android-tools and erofs-utils), but a runner starts
+  empty, so every Actions build compiled the kernel from scratch. `build.yml` now restores the newest
+  `ccache-<device>-*` GitHub cache before the dependencies and saves a new one after the build step
+  (also on failure), printing `ccache -s`. Effective from the run after 49355287871.
