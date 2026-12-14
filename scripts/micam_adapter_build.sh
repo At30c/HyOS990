@@ -57,6 +57,13 @@ step() {
 
 # 1. Inputs: the pinned camera3 and camera metadata headers (fetched by scripts/camera_build.sh), the
 # libhardware, liblog and binder NDK headers of the audio base, the port and the rodin blobs.
+# The header sources are fetched here when missing (camera_build.sh --sources-only), so a clean machine
+# does not need the camera.unihal wrapper build first.
+if [[ ! -f $media/system/camera_metadata.h || ! -f $camhw/hardware/camera_common.h || ! -f $opencl/CL/cl.h ||
+      ! -f $nlohmann/nlohmann/json.hpp ]]; then
+    bash "$root/scripts/camera_build.sh" "$device" --sources-only --port-dir "$port" ||
+        { echo 'Error: fetching the camera header sources failed.' >&2; exit 1; }
+fi
 [[ -f $media/system/camera_metadata.h && -f $camhw/hardware/camera_common.h && -f $opencl/CL/cl.h &&
    -f $nlohmann/nlohmann/json.hpp ]] || {
     echo 'Error: camera headers missing; run scripts/camera_build.sh first.' >&2; exit 1;

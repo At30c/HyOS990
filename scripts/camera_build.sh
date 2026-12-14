@@ -8,16 +8,18 @@
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
-device=y2s port='' out_dir='' config_path=''
+device=y2s port='' out_dir='' config_path='' sources_only=false
 while (( $# )); do
     case $1 in
         [a-z0-9]*) device=$1; shift ;;
+        --sources-only) sources_only=true; shift ;;
         --port-dir|--output|--config-path)
             (( $# >= 2 )) || { echo "Error: missing value for $1." >&2; exit 2; }
             case $1 in --port-dir) port=$2 ;; --output) out_dir=$2 ;; --config-path) config_path=$2 ;; esac
             shift 2 ;;
         --help|-h)
-            echo 'Usage: bash scripts/camera_build.sh [DEVICE] [--port-dir DIR] [--output DIR] [--config-path PATH]'
+            echo 'Usage: bash scripts/camera_build.sh [DEVICE] [--port-dir DIR] [--output DIR] [--config-path PATH] [--sources-only]'
+            echo '  --sources-only fetches the pinned header sources (also used by scripts/micam_adapter_build.sh) and stops.'
             echo '  --config-path builds a test variant that reads its configuration from PATH.'
             exit 0 ;;
         *) echo "Error: unknown option: $1" >&2; exit 2 ;;
@@ -86,6 +88,10 @@ for header in "$base/hardware/libhardware/include/hardware/hardware.h" \
               "$base/system/logging/liblog/include/android/log.h"; do
     [[ -f $header ]] || { echo "Error: prepare the audio sources first (missing $header)." >&2; exit 1; }
 done
+if [[ $sources_only == true ]]; then
+    printf 'Camera header sources ready in %s\n' "$sources"
+    exit 0
+fi
 
 # 2. Link inputs: LLNDK libraries of the system (the provider links the same libcamera_metadata).
 system="$port/fs/system/system"

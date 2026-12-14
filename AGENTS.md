@@ -7865,3 +7865,10 @@ User request: continue the OTA project (ShitStockMod model).
   they had been installed by hand. `hyos_group_tools all` now includes them, `images` got its tool list
   and is a valid group for `check`/`install`. `plan all` now lists android-d8 (cargo and rustc come from
   apt where missing; the runner has rustup).
+- Sixth run (49344956793): the ROM updater built; the apps stage stopped at `vendor/Xiaomi MIVI camera`
+  ("camera headers missing; run scripts/camera_build.sh first"): the camera3, camera metadata, OpenCL
+  and nlohmann headers are fetched only by step 1 of `scripts/camera_build.sh` (the camera.unihal
+  wrapper, not in the port), which had run once by hand on the owner's machine. `camera_build.sh
+  --sources-only` now fetches them and stops, and `scripts/micam_adapter_build.sh` calls it when they
+  are missing. Checked from an empty `camera-hyos/src`: all four header sets fetched (the
+  `hardware/camera.h` symlink of the LineageOS repository points outside the tree in both fetches).
