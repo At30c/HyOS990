@@ -53,8 +53,11 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
    `./build.sh <device> --from extract --to extract` extracts it (the download stage is skipped) and
    fetches the pinned LineageOS vendor; the donor package is deleted once extracted; HyperOS packages download with aria2c over every Xiaomi host that answers
    (`scripts/downloader.sh`, the same logic as `scripts/blobs.sh`);
-5. the rodin camera blobs (`blobs.sh fetch rodin --local --prune`) and the global eSIM LPA (the
-   nezha global package, `lpa_global.sh prepare`, then the package is deleted);
+5. the rodin camera blobs (`blobs.sh fetch rodin --local --prune`) and the global eSIM LPA
+   (`lpa_global.sh fetch`: the global package pinned in `configs/lpa-global.conf`, the one of the
+   0.2.9 LPA, because the catalog lists only the newest global builds and some come without an MD5;
+   then `lpa_global.sh prepare`, which checks the LPA files against the pin, and the package is
+   deleted);
 6. `./build.sh <device> --from kernel --to package --format zip` (the loader and the slot images
    are built from the checked-out ShitBootloader) and `scripts/ota_payload.sh <device>` (full A/B
    OTA, no incremental: the OTA base images live only on the owner's machine);

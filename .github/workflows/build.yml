@@ -115,9 +115,11 @@ jobs:
           bash scripts/blobs.sh fetch rodin --local --prune
           df -h out/ | tail -1
 
+      # The global package is pinned in configs/lpa-global.conf (the one of the 0.2.9 LPA): the catalog
+      # lists only the newest global builds, some without an MD5.
       - name: Global eSIM LPA
         run: |
-          bash scripts/downloader.sh hyperos download --device nezha_global --region MIXM --method Fastboot --latest
+          bash scripts/lpa_global.sh fetch
           bash scripts/lpa_global.sh prepare
           rm -rf out/downloads/hyperos/nezha_global out/extract/hyperos/nezha_global
           df -h out/ | tail -1

@@ -181,7 +181,7 @@ url=$(jq -r '.link' "$work/rom.json")
 [[ $url =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/[^[:space:]\?#]+$ ]] || fail 'Invalid ROM link: use HTTPS without credentials, query or fragment.'
 filename=${url##*/}
 [[ $filename =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*\.(zip|tgz)$ ]] || fail 'Invalid file name in the catalog.'
-expected=$(jq -r '.md5 | ascii_downcase' "$work/rom.json")
+expected=$(jq -r '(.md5 // "") | ascii_downcase' "$work/rom.json")
 [[ $expected =~ ^[a-f0-9]{32}$ ]] || fail 'MD5 missing or invalid in the catalog.'
 destination="$output/hyperos/$code"
 mkdir -p -- "$destination"

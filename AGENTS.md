@@ -7839,3 +7839,12 @@ User request: continue the OTA project (ShitStockMod model).
   stage; `HYOS_LINEAGE_VENDOR_*` in `scripts/dependencies.sh` now pin the 12/12 nightly
   (`lineage-24.0-20261212-nightly-y2s-signed`, SHA-256 `bcd1dc0d…fef`; docs/lineage-base.md). The
   vendor change is untested on the device; the kernel commit pin is unchanged.
+- Third run (49314319284): donor, extraction, vendor 12/12 and rodin blobs passed; the global eSIM LPA
+  failed: the catalog lists only the newest nezha global builds, and its Fastboot entry
+  (OS4.0.3.0.XPAMIXM) has `md5: null`, which broke a `jq` call. Now `configs/lpa-global.conf` pins the
+  package of the 0.2.9 LPA (OS3.0.337.0.XPAMIXM, URL and MD5 from the local downloader manifest, and
+  the SHA-256 of `MIUIEsimLPA.apk` and `privapp-permissions-miext.xml`); `scripts/lpa_global.sh fetch`
+  downloads it through the downloader with a one-entry catalog (as `blobs.sh` does), and `prepare`
+  refuses LPA files that differ from the pin. The downloader reports a missing catalog MD5 as
+  "MD5 missing or invalid in the catalog" instead of failing in `jq`. `tests/test_lpa_global.sh` and
+  `tests/test_downloader.sh` pass; the pinned URL answers on two Xiaomi hosts.

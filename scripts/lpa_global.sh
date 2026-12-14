@@ -12,7 +12,7 @@
 # Intermediate files are deleted at the end.
 #
 # Usage: scripts/lpa_global.sh prepare [--package FILE.tgz]
-#        scripts/lpa_global.sh check
+#        scripts/lpa_global.sh fetch | check   (fetch: the package pinned in configs/lpa-global.conf)
 # Default package: the newest .tgz in out/downloads/hyperos/nezha_global/, downloaded with
 #   scripts/downloader.sh hyperos download --device nezha_global --region MIXM --method Fastboot
 set -Eeuo pipefail
@@ -21,7 +21,7 @@ fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 source "$ROOT/scripts/dependencies.sh"
 
 action=${1:-}; shift || true
-case $action in prepare|check) ;; *) sed -n '13,16p' "$0" >&2; exit 1 ;; esac
+case $action in prepare|check|fetch) ;; *) sed -n '13,16p' "$0" >&2; exit 1 ;; esac
 hyos_check_dependencies lpa-global "$action"
 
 package=''
@@ -39,6 +39,29 @@ check() {
     [[ -n $d && -f $d/SHA256SUMS ]] || fail "Global LPA not prepared (run scripts/lpa_global.sh prepare)."
     (cd "$d" && sha256sum -c --quiet SHA256SUMS) || fail "hashes do not match in $d"
     printf '%s\n' "${d%/}"
+}
+
+# conf_value KEY: a KEY=VALUE line of configs/lpa-global.conf (read, never executed).
+conf="$ROOT/configs/lpa-global.conf"
+conf_value() { sed -n "s/^$1=//p" "$conf" | head -1; }
+
+# fetch: the pinned global package (configs/lpa-global.conf) through scripts/downloader.sh with a
+# one-entry catalog, as scripts/blobs.sh does: resume, the Xiaomi mirrors and the MD5 check; the
+# version stays reachable after the official catalog drops it.
+fetch() {
+    local catalog
+    [[ -f $conf ]] || fail "missing $conf"
+    catalog=$(mktemp "$HYOS_OUT_DIR/.lpa-catalog.XXXXXX.json")
+    jq -n --arg c "$(conf_value DEVICE)" --arg n "$(conf_value NAME)" --arg v "$(conf_value VERSION)" \
+        --arg a "$(conf_value ANDROID)" --arg b "$(conf_value BRANCH)" --arg m "$(conf_value METHOD)" \
+        --arg d "$(conf_value DATE)" --arg s "$(conf_value SIZE)" --arg l "$(conf_value URL)" \
+        --arg md5 "$(conf_value MD5)" \
+        '[{codename: $c, name: $n, version: $v, android: $a, branch: $b, method: $m, date: $d,
+           size: $s, link: $l, md5: $md5}]' > "$catalog"
+    bash "$ROOT/scripts/downloader.sh" hyperos download --catalog "$catalog" --device "$(conf_value DEVICE)" \
+        --region "$(conf_value REGION)" --method "$(conf_value METHOD)" --version "$(conf_value VERSION)" \
+        --branch "$(conf_value BRANCH)" --output "$HYOS_OUT_DIR/downloads" >&2 || { rm -f -- "$catalog"; fail 'download failed.'; }
+    rm -f -- "$catalog"
 }
 
 prepare() {
@@ -94,6 +117,12 @@ prepare() {
         printf 'Prepared on: %s\n' "$(date -u --iso-8601=seconds)"
     } > "$d/ORIGIN.txt"
     (cd "$d" && sha256sum MIUIEsimLPA.apk privapp-permissions-miext.xml > SHA256SUMS)
+    # The pinned package must give the pinned files (configs/lpa-global.conf).
+    if [[ -f $conf && ${package##*/} == "$(conf_value URL | sed 's|.*/||')" ]]; then
+        [[ $(sha256sum < "$d/MIUIEsimLPA.apk" | cut -c1-64) == "$(conf_value LPA_APK_SHA256)" &&
+           $(sha256sum < "$d/privapp-permissions-miext.xml" | cut -c1-64) == "$(conf_value LPA_PERMISSIONS_SHA256)" ]] ||
+            { rm -rf -- "$d"; fail "the LPA files differ from configs/lpa-global.conf"; }
+    fi
     printf -- '- Global LPA in %s\n' "$d" >&2
     printf '%s\n' "$d"
 }

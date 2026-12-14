@@ -351,7 +351,7 @@ hyos_dependencies_for() {
         ota-payload) HYOS_REQUIRED=("${HYOS_OTA_PAYLOAD[@]}") ;;
         ota-updater) HYOS_REQUIRED=("${HYOS_APK[@]}" unzip zip mktemp javac android-d8) ;;
         ota-publish) HYOS_REQUIRED=(unzip jq split md5sum stat ln mktemp gh) ;;
-        lpa-global) HYOS_REQUIRED=(tar gzip od simg2img lpunpack fsck.erofs sha256sum cut sed find mktemp) ;;
+        lpa-global) HYOS_REQUIRED=(tar gzip od simg2img lpunpack fsck.erofs sha256sum cut sed find mktemp jq) ;;
         wsl) HYOS_REQUIRED=(tar gzip curl sha256sum go awk sed mktemp) ;;
         # blobs: scripts/blobs.sh local fetch (download through the downloader, super.img -> simg2img ->
         # lpunpack -> fsck.erofs, no FUSE); blobs-remote: the same through the GitHub Actions workflow
@@ -831,7 +831,7 @@ hyos_group_tools() {
         ota-payload) printf "%s\n" "${HYOS_OTA_PAYLOAD[@]}" ;;
         ota-updater) printf '%s\n' "${HYOS_APK[@]}" unzip zip mktemp javac android-d8 ;;
         ota-publish) printf '%s\n' unzip jq split md5sum stat ln mktemp gh ;;
-        lpa-global) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum cut sed find mktemp ;;
+        lpa-global) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum cut sed find mktemp jq ;;
         wsl) printf '%s\n' tar gzip curl sha256sum go awk sed mktemp ;;
         blobs) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl aria2c yq cut sed find mktemp flock ;;
         blobs-remote) printf '%s\n' gh jq sha256sum mktemp flock ;;
