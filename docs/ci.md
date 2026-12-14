@@ -48,7 +48,8 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
    `~/.hyos990-keys`, set with `gh secret set`, never printed) and stops when it is missing, so a
    build never falls back to the public test keys;
 4. `./build.sh <device> --to deps`, then `--from download --to extract`, deleting the donor package
-   once extracted;
+   once extracted; HyperOS packages download with aria2c over every Xiaomi host that answers
+   (`scripts/downloader.sh`, the same logic as `scripts/blobs.sh`);
 5. the camera blobs (`blobs.sh fetch nezha --local`, from the donor extraction, without `--prune`,
    which would delete it; `blobs.sh fetch rodin --local --prune`) and the global eSIM LPA (the
    nezha global package, `lpa_global.sh prepare`, then the package is deleted);

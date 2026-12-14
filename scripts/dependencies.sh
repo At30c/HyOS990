@@ -811,7 +811,7 @@ hyos_group_tools() {
     local group
     case $1 in
         system) printf '%s\n' "${HYOS_SYSTEM[@]}" ;;
-        hyperos) printf '%s\n' "${HYOS_HYPEROS[@]}" ;;
+        hyperos) printf '%s\n' "${HYOS_HYPEROS[@]}" aria2c ;;
         extract) printf '%s\n' "${HYOS_EXTRACT[@]}" ;;
         tests) printf '%s\n' "${HYOS_TESTS[@]}" ;;
         kernel) printf '%s\n' "${HYOS_KERNEL[@]}" ;;

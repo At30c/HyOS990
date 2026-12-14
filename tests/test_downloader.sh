@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -Eeuo pipefail
 export HYOS_DEPS_FORCE=1 HYOS_LOG_DISABLE=1
+# The mocked transfer is curl; the aria2c path (Xiaomi mirrors) is not exercised here.
+export HYOS_DOWNLOAD_ARIA2=0
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 SCRIPT="$ROOT/scripts/downloader.sh"
 work=$(mktemp -d)

@@ -192,6 +192,26 @@ target="$destination/$filename"
 partial="$target.part"
 metadata="$partial.json"
 jq -n --arg url "$url" --arg md5 "$expected" '{url: $url, md5: $md5}' > "$work/identity.json"
+# Xiaomi serves the same packages from several hosts (same path), as scripts/blobs.sh found: a
+# single connection is throttled after the first megabytes (about 0.6 MB/s on the Actions runner).
+# mirror_urls prints the package URL on every Xiaomi host that answers an 8 MiB range, fastest
+# first; a link on another host is used as is. aria2c then splits 16 connections over them.
+xiaomi_hosts=(bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com cdnorg.d.miui.com bigota.d.miui.com)
+mirror_urls() {
+    local link=$1 host path h u speed list=''
+    host=${link#https://}; host=${host%%/*}; path=${link#https://*/}
+    if [[ " ${xiaomi_hosts[*]} " != *" $host "* ]]; then printf '%s\n' "$link"; return; fi
+    for h in "$host" "${xiaomi_hosts[@]}"; do
+        [[ $list != *"https://$h/"* ]] || continue
+        u="https://$h/$path"
+        speed=$(curl -sfL --proto '=https' -r 0-8388607 -o /dev/null -m 20 -w '%{speed_download}' -- "$u" 2>/dev/null) || speed=0
+        speed=${speed%.*}
+        printf '  %s: %s KiB/s\n' "$h" "$((speed / 1024))" >&2
+        (( speed > 0 )) && list+="$speed $u"$'\n'
+    done
+    [[ -n $list ]] || list="1 $link"$'\n'
+    printf '%s' "$list" | sort -rn | cut -d' ' -f2
+}
 verify() {
     local actual
     actual=$(md5sum < "$1")
@@ -209,8 +229,17 @@ else
     cp -- "$work/identity.json" "$metadata"
     if [[ ! -f $partial ]] || ! verify "$partial"; then
         printf 'Downloading HyperOS: %s\n' "$filename" >&2
-        curl --progress-bar --fail --location --proto '=https' --proto-redir '=https' --retry 5 \
-            --connect-timeout 30 --continue-at - --output "$partial" "$url"
+        if [[ ${HYOS_DOWNLOAD_ARIA2:-1} != 0 ]] && command -v aria2c >/dev/null; then
+            mapfile -t urls < <(mirror_urls "$url")
+            printf -- '- aria2c from: %s\n' "${urls[*]#https://}" >&2
+            aria2c --max-connection-per-server=16 --split=16 --min-split-size=32M --file-allocation=none \
+                --continue=true --max-tries=10 --retry-wait=10 --console-log-level=warn --summary-interval=60 \
+                --download-result=hide --dir="$destination" --out="${partial##*/}" -- "${urls[@]}" >&2 ||
+                fail 'aria2c download failed (run again to resume).'
+        else
+            curl --progress-bar --fail --location --proto '=https' --proto-redir '=https' --retry 5 \
+                --connect-timeout 30 --continue-at - --output "$partial" "$url"
+        fi
     fi
     verify "$partial" || fail "Wrong MD5: $partial. Remove the partial file and its .json before trying again."
     mv -- "$partial" "$target"

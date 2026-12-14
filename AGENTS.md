@@ -7822,3 +7822,11 @@ User request: continue the OTA project (ShitStockMod model).
   rebuild commit is now `2fc6f28`, the record commits `c6bcab2` and `0d5109b`).
 - Pending: the first run's result; the release workflow (needs a token with write access to
   At30c/HyOS990-OTA, which the runner's own token does not have).
+- Same day, user report: the first run's donor download (`scripts/downloader.sh`, one curl
+  connection) was very slow. The downloader now uses the blob download logic of
+  `scripts/blobs.sh`: for a link on a Xiaomi host it probes the same path on every Xiaomi host
+  (8 MiB range), fastest first, and aria2c splits 16 connections over them into the same `.part`
+  file (resume and MD5 check unchanged); without aria2c, or with `HYOS_DOWNLOAD_ARIA2=0` (set by
+  `tests/test_downloader.sh`, whose transfer mock is curl), it keeps the old curl path. aria2c joined
+  the `hyperos` dependency group. `tests/test_downloader.sh` passes. Run 49305521091 cancelled and
+  started again.
