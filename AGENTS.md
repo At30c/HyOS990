@@ -7568,3 +7568,27 @@ User request: continue the OTA project (ShitStockMod model).
   `hyos_micam_n42.conf` (night3 + `nightexp 0 4 200 3200`) bound on
   `/vendor/etc/hyos_micam.conf`, hwproc `c9fab467` in `odmlib`, `n40_*.json` graph binds. No
   image, no full build, no commit.
+
+## 13/12/2026 — Test suites on GitHub Actions; script modes and stale suites
+
+- Reason: the owner chose to start the move of builds to GitHub Actions with the tests (the plan
+  saved on 05/12/2026: tests on every push, then full builds by hand, then OTA by tag).
+- `.github/workflows/tests.yml`: on push, pull request and by hand, `ubuntu-24.04`, installs the
+  `system` and `tests` groups with `scripts/dependencies.sh install`, `HYOS_OUT_DIR` in the
+  runner's temporary directory, runs 15 suites and fails listing the ones that failed.
+  `docs/ci.md` lists them and why the other suites are left out (13/12/2026, each run with an
+  empty `out/`).
+- Found on the way, not fixed: `tests/test_port.sh` fails on the owner's machine too, because
+  `fs_set` in `scripts/port.sh` passes the line through `awk -v`, which drops backslashes, so an
+  escaped module file_contexts path (`new\.conf`) is stored unescaped beside the automatic entry;
+  `tests/test_dependencies.sh` fails because the `extract` group now builds android-tools, which
+  stops under the test's mocked `PATH` before the final check the test expects.
+- `tests/test_build.sh` copies `scripts/wsl_check.sh` too: under WSL the copied `build.sh` runs it
+  and the suite failed; passes now under WSL.
+- Commit 09482e2 (09/12/2026) dropped the execute bit of `scripts/dependencies.sh` and
+  `scripts/micam_adapter_build.sh` (755 → 644, edited from Windows); `scripts/micam_test_kit.sh` and
+  `scripts/wsl_image.sh` had lost it in the working tree only; `build.sh` runs the catalog directly, got "Permission denied"
+  and hung waiting for its log pipes. Back to 755. Files edited through `\\wsl.localhost` lose the
+  bit too: check `git diff --summary` for mode changes before a commit.
+- Checks: workflow YAML read with `yq`; the 15 suites pass on WSL with an empty `out/`
+  (`test_build` after the copy fix). The workflow has not run on GitHub yet (needs a push).
