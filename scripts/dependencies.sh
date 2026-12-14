@@ -838,7 +838,8 @@ hyos_group_tools() {
         wsl) printf '%s\n' tar gzip curl sha256sum go awk sed mktemp ;;
         blobs) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl aria2c yq cut sed find mktemp flock ;;
         blobs-remote) printf '%s\n' gh jq sha256sum mktemp flock ;;
-        all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera wfd; do hyos_group_tools "$group"; done ;;
+        images) printf '%s\n' mkfs.erofs dump.erofs mke2fs debugfs find uuidgen du cut sort stat sha256sum cp "${HYOS_AVB[@]}" yq jq ;;
+        all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera wfd images ota-updater ota-payload lpa-global blobs; do hyos_group_tools "$group"; done ;;
     esac
 }
 
@@ -984,7 +985,7 @@ hyos_build_android_tools() {
 hyos_dependencies_main() {
     local action=${1:---help} group=${2:-all} os arch tool check_group
     [[ $# -le 2 ]] || { hyos_fail 'Too many arguments.'; return 1; }
-    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
+    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl|images) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
     check_group=$group
     [[ $group != all ]] || check_group=repository
     case $action in
@@ -992,7 +993,7 @@ hyos_dependencies_main() {
             hyos_check_dependencies repository build
             return ;;
         --help|-h)
-            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl]\n'
+            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl|images]\n'
             printf 'install uses apt (with sudo) first; yq, updater, apktool, apksigner, zipalign and avbroot come from pinned downloads into out/tools/;\n'
             printf 'lpunpack and lpmake are built from the pinned android-tools. HYOS_OUT_DIR or HYOS_TOOLS_DIR change the destination.\n'
             return 0 ;;

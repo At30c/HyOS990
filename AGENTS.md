@@ -7857,3 +7857,11 @@ User request: continue the OTA project (ShitStockMod model).
   published: proprietary Samsung files), downloaded by `build.yml` with the runner token (job
   `contents: write`, needed to see drafts). Porting to gralloc4/Codec2 is pending for newer vendors
   (docs/lineage-base.md). The 28/11 and 12/12 nightlies downloaded for the comparison were deleted.
+- Fifth run (49332556599): with the 0.2.9 inputs the kernel, the base and all 78 patch modules passed;
+  the apps stage stopped at `product/ROM updater` (`android-d8: command not found`). The `all` group
+  that the deps stage installs never covered the groups the later stages use: `ota-updater` (javac,
+  android-d8), `ota-payload` (cargo, rustc, for the OTA step), `lpa-global`, `blobs` and `images`
+  (uuidgen, the builder defect noted on 14/12), which had no tool list at all; on the owner's machine
+  they had been installed by hand. `hyos_group_tools all` now includes them, `images` got its tool list
+  and is a valid group for `check`/`install`. `plan all` now lists android-d8 (cargo and rustc come from
+  apt where missing; the runner has rustup).
