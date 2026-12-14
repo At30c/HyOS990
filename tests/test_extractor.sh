@@ -7,6 +7,8 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 SCRIPT="$ROOT/scripts/extractor.sh"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+# lpmake comes from the android-tools build of the catalog (out/tools/android-tools/bin).
+export PATH="${HYOS_TOOLS_DIR:-$ROOT/out/tools}/android-tools/bin:$PATH"
 for tool in lpmake; do command -v "$tool" >/dev/null || { echo "Test tool missing: $tool" >&2; exit 1; }; done
 export HYOS_OUT_DIR="$work/outroot"
 # Local tools (avbroot) still come from the project out/tools.

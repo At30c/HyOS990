@@ -1,6 +1,8 @@
 # HyOS990: the test suites that run on a clean runner, on every push and pull request. The runner
-# gets the system and tests groups of the dependency catalog (scripts/dependencies.sh, apt first),
-# as ./build.sh deps would; the other suites need local builds or firmware (see docs/ci.md).
+# gets the system, tests, hyperos, avb, extract and package groups of the dependency catalog
+# (scripts/dependencies.sh: apt first, then the pinned downloads and builds into out/tools), as
+# ./build.sh deps would; out/tools is cached by the hash of the catalog and its build scripts.
+# The other suites need local builds or firmware (docs/ci.md).
 name: Tests
 
 on:
@@ -18,23 +20,30 @@ concurrency:
 jobs:
   suites:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Output directory outside the checkout
-        run: echo "HYOS_OUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+      # Some suites read the tools from the repository's out/tools (the default HYOS_OUT_DIR).
+      - name: Tools cache
+        uses: actions/cache@v4
+        with:
+          path: out/tools
+          key: tools-${{ runner.os }}-${{ hashFiles('scripts/dependencies.sh', 'scripts/android_tools.sh') }}
 
-      - name: Dependencies (system and tests groups)
+      # Order matters: install checks the tools of the groups it builds on (package needs yq of
+      # hyperos and avbroot of avb).
+      - name: Dependencies (system, tests, hyperos, avb, extract and package groups)
         run: |
-          bash scripts/dependencies.sh install system
-          bash scripts/dependencies.sh install tests
+          for group in system tests hyperos avb extract package; do
+            bash scripts/dependencies.sh install "$group"
+          done
 
       - name: Suites
         run: |
           failed=()
           for suite in audio_dependencies blobs build cache_logs device_check display_brightness \
-                       display_config_groups downloader logging_cache lpa_global package \
+                       display_config_groups downloader extractor logging_cache lpa_global package \
                        patch_vbmeta recovery_failures recovery_images stamp_rom; do
             echo "::group::test_$suite"
             if bash "tests/test_$suite.sh" < /dev/null; then
