@@ -6,6 +6,10 @@ the first boot fails, it is fixed from the logs, as with virtual A/B.
 
 ## Facts (checked on 24–25/11/2026)
 
+Since 14/12/2026 the pinned nightly is `lineage-24.0-20261212-nightly-y2s-signed.zip` (SHA-256
+`bcd1dc0d…fef`): the 21/11 one below left the LineageOS mirror, which keeps about three weekly
+builds per device, so a clean machine or the Actions runner could not fetch it any more.
+
 Official `lineage-24.0-20261121-nightly-y2s-signed.zip` (SHA-256 `78ec9eb7…5d8`,
 `out/downloads/lineage/y2s/`, vendor extracted to `out/extract/lineage/y2s/lineage-24.0-20261121/`):
 

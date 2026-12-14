@@ -47,11 +47,13 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
 3. restores the release keys from the `HYOS_RELEASE_KEYS` secret (base64 of a tar.gz of
    `~/.hyos990-keys`, set with `gh secret set`, never printed) and stops when it is missing, so a
    build never falls back to the public test keys;
-4. `./build.sh <device> --to deps`, then `--from download --to extract`, deleting the donor package
-   once extracted; HyperOS packages download with aria2c over every Xiaomi host that answers
+4. `./build.sh <device> --to deps`; the donor is pinned to the nezha blob recipe (`blobs/nezha`, the
+   HyperOS of the last release: the catalog lists only the newest one and drops older versions), so
+   `blobs.sh fetch nezha --local` downloads that package and takes the nezha camera blobs, and
+   `./build.sh <device> --from extract --to extract` extracts it (the download stage is skipped) and
+   fetches the pinned LineageOS vendor; the donor package is deleted once extracted; HyperOS packages download with aria2c over every Xiaomi host that answers
    (`scripts/downloader.sh`, the same logic as `scripts/blobs.sh`);
-5. the camera blobs (`blobs.sh fetch nezha --local`, from the donor extraction, without `--prune`,
-   which would delete it; `blobs.sh fetch rodin --local --prune`) and the global eSIM LPA (the
+5. the rodin camera blobs (`blobs.sh fetch rodin --local --prune`) and the global eSIM LPA (the
    nezha global package, `lpa_global.sh prepare`, then the package is deleted);
 6. `./build.sh <device> --from kernel --to package --format zip` (the loader and the slot images
    are built from the checked-out ShitBootloader) and `scripts/ota_payload.sh <device>` (full A/B
@@ -59,8 +61,7 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
 7. uploads the recovery ZIP, the full OTA ZIP, `loader.img`, `boot_slot.img` and `SHA256SUMS` as the
    artifact `HyOS990-<device>-<version>-<commit>` (7 days); on failure, `out/logs/`.
 
-The donor is the newest HyperOS of `configs/hyperos.conf` (`VERSION=latest`), so a runner build can
-use a newer donor than the last local one. Releases (publishing to At30c/HyOS990-OTA) need their own
+Releases (publishing to At30c/HyOS990-OTA) need their own
 workflow and a token with write access to that repository; not written yet (`docs/ota-updater.md`
 keeps the local release flow).
 

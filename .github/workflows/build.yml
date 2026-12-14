@@ -3,7 +3,7 @@
 # published to At30c/HyOS990-OTA) has its own workflow. By At30c, GPL-3.0-or-later.
 #
 # Inputs from outside the repository, all fetched by the job:
-# - the HyperOS donor (nezha CN), the LineageOS 24.0 vendor, the nezha global ROM (eSIM LPA) and the
+# - the HyperOS donor (nezha CN, the version of blobs/nezha), the LineageOS 24.0 vendor, the nezha global ROM (eSIM LPA) and the
 #   rodin ROM (camera blobs), from their official sources (scripts/downloader.sh, lineage_vendor.sh,
 #   blobs.sh --local); each extra ROM is deleted as soon as its files are taken;
 # - the ShitBootloader (public At30c/ShitBootloader), checked out next to this repository where
@@ -93,18 +93,25 @@ jobs:
       - name: Dependencies
         run: ./build.sh "$DEVICE" --to deps
 
-      - name: Download and extract the donor and the vendor
+      # The donor is pinned to the nezha blob recipe (blobs/nezha/device-blob.conf: the HyperOS of the
+      # last release, with its direct URL and MD5), not to the newest one in the catalog: the catalog
+      # drops older versions, and a newer donor would change more than this build means to. blobs.sh
+      # downloads that package (aria2c over the Xiaomi hosts, MD5 checked) and takes the nezha camera
+      # blobs from it; the download stage of build.sh is skipped and the extraction uses that package.
+      - name: Donor (pinned by the nezha blob recipe) and its camera blobs
         run: |
-          ./build.sh "$DEVICE" --from download --to extract
+          bash scripts/blobs.sh fetch nezha --local
+          ls -la out/downloads/hyperos/nezha/
+          df -h out/ | tail -1
+
+      - name: Extract the donor and the vendor
+        run: |
+          ./build.sh "$DEVICE" --from extract --to extract
           rm -rf out/downloads/hyperos/nezha
           df -h out/ | tail -1
 
-      # nezha is the donor: its blobs come from the donor extraction when the versions match, and
-      # --prune would delete that extraction, so only rodin is pruned.
-      - name: Camera blobs
+      - name: rodin camera blobs
         run: |
-          bash scripts/blobs.sh fetch nezha --local
-          rm -rf out/downloads/hyperos/nezha
           bash scripts/blobs.sh fetch rodin --local --prune
           df -h out/ | tail -1
 

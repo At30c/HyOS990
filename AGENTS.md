@@ -7830,3 +7830,12 @@ User request: continue the OTA project (ShitStockMod model).
   `tests/test_downloader.sh`, whose transfer mock is curl), it keeps the old curl path. aria2c joined
   the `hyperos` dependency group. `tests/test_downloader.sh` passes. Run 49305521091 cancelled and
   started again.
+- Second run (49309878801): the aria2c donor download took about a minute (12 GB, ~300 MB/s,
+  against a 7 h estimate on one connection), but it fetched OS4.0.7.0 (the catalog lists only the
+  newest nezha build) and the LineageOS vendor failed with 404: the pinned 21/11 y2s nightly left the
+  mirror, which keeps about three weekly builds. User decision: keep the 0.2.9 donor and update the
+  vendor. The workflow now takes the donor from the nezha blob recipe (`blobs.sh fetch nezha --local`:
+  OS4.0.5.0.XPACNXM by its direct URL and MD5, plus the nezha camera blobs) and skips the download
+  stage; `HYOS_LINEAGE_VENDOR_*` in `scripts/dependencies.sh` now pin the 12/12 nightly
+  (`lineage-24.0-20261212-nightly-y2s-signed`, SHA-256 `bcd1dc0d…fef`; docs/lineage-base.md). The
+  vendor change is untested on the device; the kernel commit pin is unchanged.
