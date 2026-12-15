@@ -81,6 +81,13 @@ install -m 0644 -- "$adapter/vendor/lib64/libmicamera_adapter.so" "$adapter/vend
 install -m 0755 -- "$adapter/vendor/bin/hw/hyos_micam_service" "$adapter/vendor/bin/hw/hyos_misys_service" \
     "$output/vendor/bin/hw/"
 install -m 0644 -- "$adapter/vendor/etc/hyos_micam.conf" "$output/vendor/etc/"
+# Our fusion pass-through plugins: without them the seamless zoom camera 20 (framework camera 0)
+# fails its first request (m_previewHandle is NULL) and the rear camera gives no frame. They were
+# only in the test kit, so images with camera 20 shipped without them (14/12/2026).
+for lib in libtriplepreview_interface.so libtriplecapture_interface.so; do
+    [[ -f $adapter/vendor/lib64/$lib ]] || { echo "Error: $lib missing from the adapter result." >&2; exit 1; }
+    install -m 0644 -- "$adapter/vendor/lib64/$lib" "$output/vendor/lib64/"
+done
 # Our CPU hwproc (multi-frame noise reduction), in place of rodin's MediaTek one: installed before
 # the graphs are rewritten, so scripts/micam_graphs.pl keeps its MFNR nodes (08/12/2026).
 mkdir -p "$output/${hwproc_rel%/*}"

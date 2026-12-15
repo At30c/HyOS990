@@ -1529,3 +1529,14 @@ Capture chain review without the phone (05/12/2026, from the logs above and the 
   the JPEG ("App buffer is not enough"), notifies the app through `IBGService` and waits, ending in
   "snapshot: get_buffer_timeout" without it. So the full-size photo can only be tested with the
   port module; with the kit the capture is expected to stop at `getBuffer`.
+
+## Buffers asked from the core go back on a failed request (14/12/2026)
+
+With HAL buffer management the core counts every buffer it hands through `requestStreamBuffers`
+as held by the HAL until it comes back in a result or through `returnStreamBuffers`. `processOne`
+gave back only the companion buffers when a request failed before or in
+`process_capture_request`, so each failed request kept up to two of the core's stream buffers for
+good, also after the session closed: 2.1 GB of 4032x3024 buffers in the service after a day of
+failing rear camera sessions, the phone swapping. `processOne` now returns them with the
+companions (`giveBack`) on every failure path, and a second fetch that succeeds (it was only meant
+to log the refusal) is used instead of dropped.

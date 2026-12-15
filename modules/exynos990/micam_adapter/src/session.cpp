@@ -1199,6 +1199,12 @@ private:
         return {};
     }
 
+    // Returns to the core the buffers of a request that did not reach the HAL.
+    void giveBack(std::vector<StreamBuffer> buffers, const std::vector<StreamBuffer>& more) {
+        buffers.insert(buffers.end(), more.begin(), more.end());
+        if (!buffers.empty()) callback_->returnStreamBuffers(buffers);
+    }
+
     int processOne(const CaptureRequest& request) {
         camera3_capture_request_t hal = {};
         camera3_stream_buffer_t input = {};
@@ -1414,12 +1420,25 @@ private:
         }
         if (!fetched) {
             buffers = request.outputBuffers;
-            fetchBuffers(buffers);  // logs the refusal
+            fetched = fetchBuffers(buffers);  // logs a refusal
+        }
+        if (!fetched) {
             if (carried) {
                 std::lock_guard lock(lock_);
                 if (!pendingSettings_) pendingSettings_ = carried;
             }
             return INTERNAL_ERROR;
+        }
+        // Buffers asked from the core for this request go back to it on any failure below. With
+        // HAL buffer management the core counts them at the HAL until they come back in a result
+        // or through returnStreamBuffers; a failed request gave back only the companions, so the
+        // core kept its stream buffers for good, also after the session closed (14/12/2026: 59
+        // 4032x3024 buffers, 1 GB, held by the service after one session whose requests all failed
+        // in the Samsung HAL; 2.1 GB after a day, the phone swapping and the rear camera dead).
+        std::vector<StreamBuffer> fromCore;
+        for (size_t i = 0; i < buffers.size() && i < request.outputBuffers.size(); ++i) {
+            const StreamBuffer& asked = request.outputBuffers[i];
+            if (asked.bufferId == 0 && isEmptyBuffer(asked.buffer)) fromCore.push_back(buffers[i]);
         }
         // Streams of the preview set missing from this request (the photo requests carry only
         // the full-size stream): with them out, the Samsung HAL turns off the ISP output of the
@@ -1429,7 +1448,7 @@ private:
         // returns it; the core never sees it in a result.
         std::vector<StreamBuffer> companions = companionBuffers(buffers);
         if (!addPrimaryFor(buffers, companions)) {
-            if (!companions.empty()) callback_->returnStreamBuffers(companions);
+            giveBack(fromCore, companions);
             if (carried) {
                 std::lock_guard lock(lock_);
                 if (!pendingSettings_) pendingSettings_ = carried;
@@ -1486,7 +1505,7 @@ private:
             }
         }
         if (status != OK) {
-            if (!companions.empty()) callback_->returnStreamBuffers(companions);
+            giveBack(fromCore, companions);
             return status;
         }
         hal.num_output_buffers = static_cast<uint32_t>(halOutputs.size());
@@ -1527,7 +1546,7 @@ private:
                 for (const auto& c : companions) companionFrames_.erase({request.frameNumber, c.streamId});
                 if (carried && !pendingSettings_) pendingSettings_ = carried;
             }
-            if (!companions.empty()) callback_->returnStreamBuffers(companions);
+            giveBack(fromCore, companions);
             return toStatus(err);
         }
         if (merged) {

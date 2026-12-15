@@ -7893,3 +7893,30 @@ User request: continue the OTA project (ShitStockMod model).
   the donor package, which `build.yml` deleted after the extraction. The package now stays (runner disk
   145 GB, about 95 GB free after the extraction). Committed together with the awk fix above, as the user
   asked (commit after a failed build, then a new run).
+
+## 14/12/2026 — MIVI camera: buffer leak and missing fusion plugins
+
+- Reported by the owner: the phone very slow and the camera app not opening the rear camera
+  (0.2.9 plus the camera 20 work). Logs in `out/diagnostics/slow-camera-20261214/` (read-only
+  collection; `dmabuf-per-process.txt` is the per-process dma-buf count).
+- Leak: `hyos_micam_service` held 2.1 GB of dma-bufs (240 fds) with no camera open; ION 3.0 GB of
+  7.5 GB, kswapd at 45% CPU, ~200 GB read from swap in 2 h. With HAL buffer management the adapter
+  asks the core for the buffers of each request (`fetchBuffers`); a request that failed (prepare,
+  `addPrimaryFor` or `process_capture_request`) gave back only the companion buffers, and the
+  refusal-logging second fetch dropped buffers it did get. The core counted them at the HAL forever
+  and kept its 4032x3024 stream buffers after the session closed (59 x 18.3 MB after one failed
+  session). `src/session.cpp`: `processOne` returns the buffers asked from the core with the
+  companions on every failure (`giveBack`), and a successful second fetch is used.
+- Rear camera: framework camera 0 is the seamless zoom Samsung camera 20, which needs our fusion
+  pass-through plugins (`libtriple{preview,capture}_interface.so`); they were built by hand into the
+  test kit only, so the images (also the 14/12 package and OTA) had camera 20 without them: first
+  request `[Fusion] m_previewHandle is NULL`, HAL in ERROR, -19 on every request (which also fed the
+  leak). `configs/micam-adapter/CMakeLists.txt` and `scripts/micam_adapter_build.sh` now build them
+  from `modules/exynos990/camera/fusion` (audit: ARM64, own SONAME, only `create_plugin_handle`
+  exported; ORIGIN and BUILD-INPUTS), `scripts/micam_stack.sh` installs them in `vendor/lib64` (port
+  module and kit), and the kit no longer copies them from `out/camera-fusion/`.
+- Checks: adapter build with all host tests and audits passed. On the device (temporary overlay
+  over `/vendor/lib64` with the new adapter and plugins, gone at reboot): fusion plugins load,
+  the rear camera gives frames (first frame, fusion processing, no request error) and after each of
+  six sessions the service holds 2 buffers (one fixed 18 MB buffer), against +118 per session
+  before. Not in an image yet: the 14/12 package and OTA lack both fixes.

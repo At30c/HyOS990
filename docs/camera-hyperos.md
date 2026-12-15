@@ -296,9 +296,11 @@ in a private namespace over the kit). Logs are in `out/logs/sat-20261208/` and
 
 The owner chose option 2. `modules/exynos990/camera/fusion/fusion_plugin.cpp` builds both
 `libtriplepreview_interface.so` and `libtriplecapture_interface.so` (one source, `FUSION_NAME`
-per library; no Samsung binary). For now it is built by hand with the NDK into
-`out/camera-fusion/y2slte/` and pushed into the test kit's `/vendor/lib64`; it is not in a build
-script, the port or an image. Tested on the device through the adapter's session probe
+per library; no Samsung binary). Until 14/12/2026 it was built by hand with the NDK into
+`out/camera-fusion/y2slte/` and pushed into the test kit's `/vendor/lib64` only, so images with
+camera 20 shipped without it and the rear camera failed every request. Since 14/12/2026
+`scripts/micam_adapter_build.sh` builds both libraries with the adapter and `scripts/micam_stack.sh`
+installs them in `vendor/lib64` (port module and kit). Tested on the device through the adapter's session probe
 (`hyos_micam_probe --camera 20 --preview 1`, kit only); logs in `out/logs/sat-20261208/`.
 
 How the HAL drives it (reverse engineered from `libuniplugin.so` and `libexynoscamera3.so`):

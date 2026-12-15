@@ -70,18 +70,7 @@ if [[ $action == prepare ]]; then
     # (rodin ships Mivi3LogLevel 5 and Mivi3LogGroupsEnable 0).
     sed -i 's/"Mivi3LogLevel" : 5/"Mivi3LogLevel" : 2/; s/"Mivi3LogGroupsEnable" : 0/"Mivi3LogGroupsEnable" : 2147483647/' \
         "$kit/root/odm/etc/camera/xiaomi/mivisettings.json"
-    # Our fusion pass-through plugins (docs/camera-hyperos.md), built by hand for now: without
-    # them the seamless zoom camera 20 (framework camera 0) fails its first request
-    # (m_previewHandle is NULL) and the camera app hangs on the rear camera (11/12/2026).
-    fusion="$HYOS_OUT_DIR/camera-fusion/$device"
-    for lib in libtriplepreview_interface.so libtriplecapture_interface.so; do
-        if [[ -f $fusion/$lib ]]; then
-            install -m 0644 -- "$fusion/$lib" "$kit/root/vendor/lib64/"
-            printf 'Our fusion pass-through: vendor/lib64/%s\n' "$lib" >> "$kit/MANIFEST.txt"
-        else
-            echo "Warning: $fusion/$lib is missing: the rear camera 20 will fail in the app." >&2
-        fi
-    done
+    # Our fusion pass-through plugins come with the stack (scripts/micam_stack.sh, 14/12/2026).
     cp -- "$root/modules/exynos990/micam_adapter/tests/load_test_device.sh" "$kit/run.sh"
     mapfile -t shipped < <(sed -n 's/^  \(vendor\|odm\)\(\/lib64\/.*\)/\1\2/p' "$kit/MANIFEST.txt")
     (cd "$kit" && find root -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)

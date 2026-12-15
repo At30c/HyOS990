@@ -580,3 +580,20 @@ newest last.
   `/hyos990-boot/boot_sbltest_prev.img`). Two boots through kexec of slot `_b`, kernel trial started
   and passed; HyperOS 0.2.9 boots. The slot images still carry the old SBL. Details in the
   ShitBootloader AGENTS.md.
+
+## 14/12/2026 — Slow phone and dead rear camera: camera buffer leak, missing fusion plugins
+
+- Owner report: very slow, camera app did not open (rear camera). Logs collected read-only in
+  `out/diagnostics/slow-camera-20261214/` (logcat of all buffers, dmesg, top, meminfo, dumpsys
+  media.camera, ANR/traces, loader logs, dma-buf per process).
+- The 20:30 restart was a userspace reboot (`reboot,0,23247` from init), not a hard reset.
+- `hyos_micam_service` held 2.1 GB of camera buffers with no camera open (ION 3.0 GB, kswapd 45%):
+  requests failing in the HAL never gave the core's buffers back. Rear camera 0 (Samsung camera 20)
+  failed every request because the image has no fusion plugins (the kit had them until its last
+  prepare). Fixes in the adapter and the camera build (root AGENTS.md, same date).
+- Done on the device with the owner's approval: `ctl.restart vendor.camera.provider` (ION 3.0 →
+  0.9 GB, MemAvailable 1.1 → 3.1 GB), then a temporary overlay over `/vendor/lib64`
+  (`/data/local/tmp/hyos-micam-fix/lib64`: fixed adapter and both fusion plugins). Rear camera
+  works again (secure camera over the lock screen, six sessions with frames), no buffer left
+  behind. The overlay goes away at the next reboot: the rear camera and the leak come back until an
+  image with the fixes is installed.

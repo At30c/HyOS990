@@ -34,6 +34,8 @@ port=$(readlink -m -- "$port")
 out_dir=$(readlink -m -- "${out_dir:-$HYOS_OUT_DIR/micam-adapter/$device}")
 [[ $out_dir != / && $out_dir != "$root" && $out_dir != "$port" && $out_dir != "$port/"* ]] || exit 2
 module="$root/modules/exynos990/micam_adapter"
+# Our fusion pass-through plugins for the seamless zoom camera 20 (built with the adapter).
+fusion_src="$root/modules/exynos990/camera/fusion"
 media="$HYOS_TOOLS_DIR/camera-hyos/src/system/media/camera/include"
 camhw="$HYOS_TOOLS_DIR/camera-hyos/src/hardware/samsung/aidl/camera/libhardware_headers/include"
 opencl="$HYOS_TOOLS_DIR/camera-hyos/src/opencl/headers"
@@ -153,7 +155,7 @@ step configure cmake -S "$root/configs/micam-adapter" -B "$objects" -G Ninja \
     -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DCMAKE_CXX_COMPILER="$tc/bin/aarch64-linux-android$HYOS_CAMERA_API-clang++" \
-    -DMICAM_SOURCE_DIR="$module" -DMICAM_LINK_DIR="$link" "-DMICAM_INCLUDE_DIRS=$includes"
+    -DMICAM_SOURCE_DIR="$module" -DMICAM_FUSION_DIR="$fusion_src" -DMICAM_LINK_DIR="$link" "-DMICAM_INCLUDE_DIRS=$includes"
 step build cmake --build "$objects" -j "$jobs"
 library="$objects/libmicamera_adapter.so"
 service="$objects/hyos_micam_service"
@@ -167,6 +169,7 @@ capdepth="$objects/com.xiaomi.plugin.capdepth.so"
 raw2yuv="$objects/hyos_raw2yuv"
 neuron="$objects/libneuron_runtime.8.so"
 nezha_adapter="$objects/libhyos_nezha.so"
+fusions=("$objects/libtriplepreview_interface.so" "$objects/libtriplecapture_interface.so")
 stubs=("$objects/libmtkcam_metadata.so" "$objects/libgralloc_extra.so")
 # The MediaTek stubs carry their SONAME and no symbol (stubs/empty.cpp).
 for stub in "${stubs[@]}"; do
@@ -179,7 +182,7 @@ done
 # 5. Static audit: architecture, no NDK runtime or search path, the exact exports the framework
 # looks up, and every platform symbol exported by the port (or the rodin provider library).
 for binary in "$library" "$service" "$probe" "$mscl_test" "$misys" "$custom" "$hwproc" "$raw2yuv" "$neuron" \
-              "$nezha_adapter" "$capbokeh" "$capdepth"; do
+              "$nezha_adapter" "$capbokeh" "$capdepth" "${fusions[@]}"; do
     header=$("$tc/bin/llvm-readelf" -h "$binary")
     [[ $header == *ELF64* && $header == *AArch64* ]] || { echo "Error: $binary is not ARM64." >&2; exit 1; }
     dynamic=$("$tc/bin/llvm-readelf" -d "$binary")
@@ -229,6 +232,16 @@ for plugin in "$hwproc" "$capbokeh" "$capdepth"; do
         echo "Error: ${plugin##*/} must export miviconnect only." >&2; exit 1;
     }
 done
+# The fusion plugins export create_plugin_handle only (the libuniplugin entry point), under their
+# own SONAME.
+for fusion in "${fusions[@]}"; do
+    [[ $("$tc/bin/llvm-nm" -D --defined-only "$fusion" | awk '{print $3}') == create_plugin_handle ]] || {
+        echo "Error: ${fusion##*/} must export create_plugin_handle only." >&2; exit 1;
+    }
+    "$tc/bin/llvm-readelf" -d "$fusion" | grep -qF "Library soname: [${fusion##*/}]" || {
+        echo "Error: wrong SONAME of ${fusion##*/}." >&2; exit 1;
+    }
+done
 # The Neuron stand-in exports the NeuronRuntime_* entry points only, all 28 that ArcSoft looks up.
 neuron_exports=$("$tc/bin/llvm-nm" -D --defined-only "$neuron" | awk '{print $3}')
 [[ $(grep -c '^NeuronRuntime_' <<< "$neuron_exports") == 28 && -z $(grep -v '^NeuronRuntime_' <<< "$neuron_exports") ]] || {
@@ -241,7 +254,7 @@ bionic="$tc/sysroot/usr/lib/aarch64-linux-android/$HYOS_CAMERA_API"
     awk '$7 != "UND" && ($5 == "GLOBAL" || $5 == "WEAK") { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-available.txt"
 "$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$mscl_test" "$custom" "$misys" "$hwproc" "$raw2yuv" "$neuron" \
-    "$nezha_adapter" "$capbokeh" "$capdepth" | \
+    "$nezha_adapter" "$capbokeh" "$capdepth" "${fusions[@]}" | \
     awk '$7 == "UND" && ($5 == "GLOBAL" || $5 == "WEAK") && $8 != "" { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-required.txt"
 LC_ALL=C comm -23 "$out_dir/logs/symbols-required.txt" "$out_dir/logs/symbols-available.txt" \
@@ -255,6 +268,8 @@ fi
 published=$(mktemp -d "$out_dir/result.XXXXXX")
 mkdir -p "$published/vendor/lib64" "$published/vendor/bin/hw" "$published/vendor/etc"
 cp -- "$library" "$custom" "$published/vendor/lib64/"
+# The fusion plugins of camera 20, where libuniplugin dlopens them (vendor/lib64).
+cp -- "${fusions[@]}" "$published/vendor/lib64/"
 # The engine loads its plugins from /odm/lib64/camera/plugins (scripts/micam_stack.sh installs it).
 mkdir -p "$published/odm/lib64/camera/plugins/capture"
 # The rear portrait nodes with rodin's ABI, in place of nezha's (scripts/micam_stack.sh).
@@ -279,6 +294,9 @@ cp -- "$module/hyos_micam.conf" "$published/vendor/etc/"
     printf 'of the Xiaomi MIVI framework of the rodin HyperOS %s (docs/micam-adapter.md).\n' "$rodin_version"
     printf 'Headers: AOSP system/media camera metadata, liblog and binder NDK (Apache-2.0):\n'
     for project in "${HYOS_CAMERA_SOURCE_PROJECTS[@]}"; do printf '  %s\n' "$project"; done
+    printf 'libtriplepreview_interface.so, libtriplecapture_interface.so: HyOS990 pass-through for the\n'
+    printf 'Samsung triple fusion UniPlugins (modules/exynos990/camera/fusion, At30c), GPL-3.0-or-later,\n'
+    printf 'written from the binary analysis of libuniplugin.so and libexynoscamera3.so (no Samsung code).\n'
     printf 'Built by scripts/micam_adapter_build.sh against the port libraries.\n'
 } > "$published/ORIGIN.txt"
 cp -- "$HYOS_AUDIO_NDK_DIR/NOTICE" "$HYOS_AUDIO_NDK_DIR/NOTICE.toolchain" "$published/"
@@ -286,6 +304,7 @@ cp -- "$HYOS_AUDIO_NDK_DIR/NOTICE" "$HYOS_AUDIO_NDK_DIR/NOTICE.toolchain" "$publ
     sha256sum "$root/scripts/micam_adapter_build.sh" "$root/scripts/dependencies.sh" \
         "$root/configs/micam-adapter/CMakeLists.txt"
     find "$module" -type f -not -path '*/tools/*' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+    find "$fusion_src" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
 } > "$published/BUILD-INPUTS.sha256"
 cp -- "$out_dir/logs/link-inputs.sha256" "$published/LINK-INPUTS.sha256"
 (cd "$published" && find vendor odm -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)

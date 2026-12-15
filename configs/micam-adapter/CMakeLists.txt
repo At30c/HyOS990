@@ -3,7 +3,7 @@
 # Linked against the platform libc++ ABI (std::__1) of the port vendor. By At30c, GPL-3.0-or-later.
 cmake_minimum_required(VERSION 3.22)
 project(hyos990_micam_adapter CXX)
-foreach(variable MICAM_SOURCE_DIR MICAM_LINK_DIR MICAM_INCLUDE_DIRS)
+foreach(variable MICAM_SOURCE_DIR MICAM_FUSION_DIR MICAM_LINK_DIR MICAM_INCLUDE_DIRS)
     if(NOT DEFINED ${variable})
         message(FATAL_ERROR "${variable} is required")
     endif()
@@ -202,3 +202,20 @@ foreach(stub mtkcam_metadata gralloc_extra)
     set_target_properties(stub_${stub} PROPERTIES OUTPUT_NAME ${stub})
     target_link_options(stub_${stub} PRIVATE -nostdlib++ -Wl,-soname,lib${stub}.so)
 endforeach()
+# libtriplepreview_interface.so and libtriplecapture_interface.so: our pass-through for the Samsung
+# triple fusion UniPlugins (modules/exynos990/camera/fusion, one source, FUSION_NAME per library).
+# The Exynos HAL loads them for the seamless zoom camera 20, framework camera 0; the LineageOS
+# vendor lacks them, and without them the HAL fails the first request of camera 20 and the rear
+# camera never gives a frame (11/12/2026, 14/12/2026). Built by hand into the test kit until
+# 14/12/2026. Only create_plugin_handle is exported.
+foreach(fusion preview capture)
+    add_library(fusion_${fusion} SHARED "${MICAM_FUSION_DIR}/fusion_plugin.cpp")
+    set_target_properties(fusion_${fusion} PROPERTIES OUTPUT_NAME triple${fusion}_interface)
+    target_link_options(fusion_${fusion} PRIVATE -Wl,-soname,libtriple${fusion}_interface.so)
+    foreach(lib liblog libc++)
+        target_link_libraries(fusion_${fusion} PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
+    endforeach()
+    target_link_libraries(fusion_${fusion} PRIVATE dl)
+endforeach()
+target_compile_definitions(fusion_preview PRIVATE "FUSION_NAME=\"TriplePreviewPlugin\"")
+target_compile_definitions(fusion_capture PRIVATE "FUSION_NAME=\"TripleCapturePlugin\"")
