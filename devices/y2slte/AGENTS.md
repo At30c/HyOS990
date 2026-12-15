@@ -597,3 +597,5 @@ newest last.
   works again (secure camera over the lock screen, six sessions with frames), no buffer left
   behind. The overlay goes away at the next reboot: the rear camera and the leak come back until an
   image with the fixes is installed.
+- 15/12/2026: 0.3.0 published (latest; full + incremental from 0.2.9) with the camera fixes above;
+  not installed on the unit yet (it still runs 0.2.9 with the temporary overlay until the next reboot).

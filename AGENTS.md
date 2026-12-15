@@ -7920,3 +7920,16 @@ User request: continue the OTA project (ShitStockMod model).
   the rear camera gives frames (first frame, fusion processing, no request error) and after each of
   six sessions the service holds 2 buffers (one fixed 18 MB buffer), against +118 per session
   before. Not in an image yet: the 14/12 package and OTA lack both fixes.
+
+## 15/12/2026 — 0.3.0 published
+
+- `configs/version.conf` 0.2.9 → 0.3.0 (0.2.10 would sort below 0.2.9 as text). Built here from base
+  (`out/logs/local-build-20261214b/`, build 0 and no hang this time), OTA with `ota_payload.sh y2slte
+  --base out/ota/base/0.2.9`, `ota_publish.sh prepare/upload`, published as the latest release of
+  At30c/HyOS990-OTA at the owner's request (timestamp 1797301288; full 6.11 GB, incremental from 0.2.9
+  5.95 GB; the live `latest/download/ota-y2slte.json` answers 0.3.0). Contents: the camera buffer leak and
+  fusion plugin fixes, zoom past 8x, Wi-Fi Display with audio, the rebuilt ShitBootloader loader.
+- The incremental is almost as large as the full package: the 0.2.9 base was built on the old Ubuntu
+  setup, so most blocks of the new images differ. Not investigated; the next incremental (from 0.3.0,
+  now in `out/ota/base/`) should be small.
+- Not installed on a device yet.
