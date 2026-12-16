@@ -619,3 +619,14 @@ newest last.
   zones was kept to compare.
 - No device change made. Next: confirm the cause (an emul_temp reset on one zone, or a boot of the
   loader kernel alone), then fix in the kernel; until then a CPU frequency cap avoids the trips.
+- 15-16/12/2026, follow-up (logs in the same directory): the update had finished before the trips;
+  after a restart the phone runs 0.3.0 on `_a` (merge done). The kexec suspicion is disproved: in
+  OrangeFox (direct S-Boot boot) the six zones read 51-62 °C, and after the kexec boot of 0.3.0 they
+  read real values too (88 °C right after boot). Forcing emul_temp 50 °C on BIG did not change its
+  reading while stuck, and the ACPM IPC log (`debugfs exynos-thermal/log_print`) showed the firmware
+  itself returning 0x0a for every CPU sensor (one G3D sensor real), so the sensors stop inside the
+  APM firmware some time after boot. A detached read-only logger (`/data/local/tmp/tlog.sh`, output in
+  `/data/local/tmp/hyos-thermal/`, saves dmesg/logcat when BIG/MID/LITTLE read 10 °C) ran 6.6 h
+  overnight without a stuck reading (no suspend either), and 40 s of rear camera did not trigger it
+  (55 → 82 → 53 °C). Both stuck observations were on 0.2.9 after camera use with the memory leak;
+  trigger still unknown. The logger keeps running until the next reboot.
