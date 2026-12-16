@@ -599,3 +599,23 @@ newest last.
   image with the fixes is installed.
 - 15/12/2026: 0.3.0 published (latest; full + incremental from 0.2.9) with the camera fixes above;
   not installed on the unit yet (it still runs 0.2.9 with the temporary overlay until the next reboot).
+
+## 15/12/2026 — Hard reboots are thermal trips: CPU thermal zones read a fixed 10 °C
+
+- The owner tried the 0.3.0 update and the phone hard-rebooted during it; it still runs 0.2.9 on `_b`
+  (update_engine: payload fully downloaded, apply at operation 3643 near the end of the payload,
+  `resumed-update-failures=1`). Logs (read-only) in `out/diagnostics/ota-hardreboot-20261215/`.
+- Resets kept by the loader (`/cache/shitbootloader/logs/*/last_kmsg`): 14/12 17:07 `WTSR` with
+  S-Boot `[TMU:0] 88 [TMU:1] 89 TMU TRIP & PSHOLD low Detected`; 15/12 00:34 kernel panic
+  `[SW Trip] Memory temperature is too high` in `art_exec` (OTA postinstall dexopt), TMU 90/90;
+  15/12 06:00 `WTSR`, TMU 90/92 and `TMU TRIP & PSHOLD low`. The 14/12 20:30 restart was a normal
+  reboot (TMU 58). So the "spontaneous hard reboots" are the SoC's hardware thermal trip.
+- Cause found: the BIG, MID, LITTLE, ISP and NPU thermal zones read a constant 10000 (20 samples,
+  load ~16), only G3D reads real values (52-62 °C); the Pixel thermal HAL and the kernel governors
+  therefore never throttle the CPU. The values come from the APM firmware over ACPM IPC
+  (`exynos_tmu_v2.c`, `exynos_acpm_tmu_set_read_temp`). Suspect, not proven: every boot since 01/12
+  goes through the ShitBootloader kexec, and the ACPM TMU state set up by the loader kernel may not
+  survive the second kernel's init (G3D shows the IPC itself works). No earlier reading of these
+  zones was kept to compare.
+- No device change made. Next: confirm the cause (an emul_temp reset on one zone, or a boot of the
+  loader kernel alone), then fix in the kernel; until then a CPU frequency cap avoids the trips.
