@@ -1,16 +1,22 @@
 # HyOS990 beta: what works and what does not
 
 HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`), on the LineageOS 24.0
-vendor and kernel. Current version: **0.2.9** (through the Updater; fresh installs start from the 0.2.2 ZIP below and update from there). Install guide: [docs/install.md](install.md).
-Downloads: [beta 0.2.2 folder](https://gofile.io/d/dQycO1N9) (ROM ZIP, OrangeFox Odin package, `SHA256SUMS`).
-Report bugs in the [Issues](https://github.com/At30c/HyOS990/issues).
+vendor and kernel. Current version: **0.3.0** (15/12/2026). Install guide: [docs/install.md](install.md).
+Changes per version: [docs/changelog.md](changelog.md). Report bugs in the
+[Issues](https://github.com/At30c/HyOS990/issues).
 
-SHA-256 of the beta 0.2.2 files (check them against this page, not only the copy in the folder):
+Downloads for a fresh install are posted with the release announcement (full ROM ZIP and the
+OrangeFox package). Check them against these SHA-256 values, not only a copy next to the files:
 
 ```
-f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte_20261130.zip
+fb95ceb21fff296f2e280f8a589692cb175c07f5d4e8d2ed9491d6fe5be4aaaa  HyOS990_y2slte_0.3.0_20261214.zip
 1d9ad125acb894b3b4727477c509290b70e297f187f80839fcb3d84bf8c5e553  OrangeFox_y2slte_recovery.tar
+14e1ebd33cbf1135068b79e9f491747d45f1d8ad6c2bfda031e6e4feb5306837  OrangeFox_y2slte_recovery.img
 ```
+
+Phones already on HyOS990 update through the Updater (Settings → About phone → check for updates).
+The older beta 0.2.2 files ([folder](https://gofile.io/d/dQycO1N9),
+`f4774b32...0b792  HyOS990_y2slte_20261130.zip`) still install and update to 0.3.0 from there.
 
 **This beta is only for the S20+ LTE (SM-G985F).** There is no build for the S20+ 5G (SM-G986B,
 `y2s`) or any other model yet, and the installer refuses other devices.
@@ -37,8 +43,9 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 - Hardware video decoding (Exynos OMX).
 - Root through KernelSU-Next (only for apps you allow in its Manager).
 - Xiaomi camera app (since 0.2.9, tested and confirmed on the device): live preview, photos with
-  the frame watermark, tap to focus, zoom up to 8x, exposure, video recording at 720p, 1080p and
-  4K, at 30 and 60 fps, with sound.
+  the frame watermark, tap to focus, zoom (up to 16x since 0.3.0), exposure, video recording at
+  720p, 1080p and 4K, at 30 and 60 fps, with sound.
+- Cast (Miracast screen casting from HyperOS), with sound, since 0.3.0.
 - Camera in third-party apps (WhatsApp and others).
 - GPS.
 - Banking apps.
@@ -46,10 +53,17 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
 
 ## Does not work or is incomplete
 
-- **Xiaomi camera app** (since 0.2.9, first version): still incomplete, see "Works" for what
-  was tested. Not working yet: zoom past 8x (telephoto), the beauty effect and Xiaomi's photo
-  processing (night, HDR, portrait blur, multi-frame); the 0.6x ultra-wide works. 4K at 60 fps drops some
-  frames (the phone gets hot). Filters are not tested yet.
+- **Random shutdowns from heat** (known, fix in testing): after the phone sleeps, the CPU
+  temperature sensors stop reading, so the system never slows the CPU down; under heavy use (games,
+  long camera use, installing an update) the chip can reach its hardware limit and the phone turns
+  off by itself. Fixed in the next update.
+- **Dolby Atmos crash after a reboot** (known, fixed in the next update): with Dolby on, the audio
+  service can crash in a loop after a reboot; videos (Instagram and others) do not play, Dolby looks
+  off and the system stutters.
+- **Xiaomi camera app** (since 0.2.9): still incomplete, see "Works" for what was tested. Not
+  working yet: the 0.6x ultra-wide button, the beauty effect and Xiaomi's photo processing (night,
+  HDR, portrait blur, multi-frame); switching lenses while zooming may shift the framing. 4K at
+  60 fps drops some frames (the phone gets hot). Filters are not tested yet.
 - **NFC**: turns on and reads cards (MIFARE Classic and a bank card in NFC Tools, 04/12/2026). A
   bank card held still is re-detected about once a second in NFC Tools. NDEF tags and contactless
   payments are not confirmed yet.
@@ -71,8 +85,8 @@ f4774b32e92adb57e8ab9ae283c7ed7d533220a516590ec891d428e716e0b792  HyOS990_y2slte
   - Enrolling another fingerprint may fail at once with "could not, try again" (reported on
     03/12/2026). Fixed in 0.2.8: the reader now recalibrates for the current
     temperature before an enrollment. Your existing fingerprint keeps working.
-- Incremental updates: the Updater supports them, but for now each update downloads the full
-  system (about 6 GB).
+- Incremental updates: the Updater offers them (0.3.0 has one from 0.2.9), but this one is almost
+  as large as the full update (about 6 GB); the next ones should be much smaller.
 
 ## Not checked yet
 

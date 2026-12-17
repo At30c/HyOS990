@@ -630,3 +630,23 @@ newest last.
   overnight without a stuck reading (no suspend either), and 40 s of rear camera did not trigger it
   (55 → 82 → 53 °C). Both stuck observations were on 0.2.9 after camera use with the memory leak;
   trigger still unknown. The logger keeps running until the next reboot.
+
+## 16/12/2026 — Thermal stuck after suspend (cause), boost test, Dolby crash loop
+
+- The thermal logger caught the stuck sensors at 08:16: the first deep suspend (uptime 34618) left
+  every zone at 10 C ("exynos_tmu_resume: thermal zone N temp 10 stat 1") for good; the night before
+  the phone never suspended (USB), so it stayed fine. Logs: `out/diagnostics/ota-hardreboot-20261215/
+  stuck-20261216/`. Fix: kernel patch 0026 (root AGENTS.md).
+- GPU during the owner's stutter gestures (control center, leaving Spotify): 72% of the samples at
+  156 MHz, 21% at the 377 MHz touch floor, class floors active 3% (`out/diagnostics/gpu-boost-20261216`).
+  Fix: kernel patch 0027. The GPU DVFS device tree values equal the stock Samsung ones.
+- Test kernel with 0026+0027 installed as `boot_a.img` on prism (backup `boot_a_prev_0027.img`),
+  booted 20:58; the suspend test is with the owner.
+- After that boot audio.service crash-looped in the Dolby library (wrapper restoring the saved state
+  too early, root AGENTS.md); `state` was moved aside, then put back once the fixed wrapper was
+  bind-mounted (`/data/local/tmp/hyos-dolby-fix`, gone at reboot). Owner: Dolby back and stable.
+- 16/12/2026, suspend test of the first 0026 (re-init on resume): the zones still read 10 C after the
+  first suspend ("still at the sensor minimum after resume" for every zone, stuck at 21:23). 0026 was
+  rewritten to keep the TMU running across suspend (no suspend IPC); test kernel #29 (`boot_slot`
+  `188f629b...`) installed as `boot_a.img`, booted with `suspend_ipc=N`; the fixed Dolby wrapper was
+  bind-mounted again after the reboot. Suspend test pending.

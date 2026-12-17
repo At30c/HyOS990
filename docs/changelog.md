@@ -1,0 +1,88 @@
+# HyOS990 changelog
+
+HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`). Newest first. Each
+version is installed through the system Updater (Settings → About phone → check for updates) or, for
+a fresh install, from its full ZIP ([install guide](install.md)). What works today:
+[beta status](beta-status.md). Bugs: [Issues](https://github.com/At30c/HyOS990/issues).
+
+## Next update (in testing)
+
+- Overheating: the CPU temperature sensors stopped reading after the phone slept, so the system
+  never slowed the CPU down and the phone could shut down by itself from heat ("random reboots").
+  Being tested on the device.
+- Dolby Atmos: the audio service could crash in a loop after a reboot with Dolby on (videos did not
+  play, Dolby looked off, the system stuttered). Fixed and checked on the device.
+- Smoothness: the CPU/GPU boost now lasts a little after the finger lifts and the GPU gets a higher
+  floor during animations (control center, closing apps).
+
+## 0.3.0 (15/12/2026)
+
+- Xiaomi camera app: zoom past 8x on the rear camera (tested up to 16x); switching lenses may still
+  shift the framing.
+- Xiaomi camera app: fixed the rear camera not opening, and the phone slowing down after the camera
+  was used (the camera service kept up to 2 GB of memory).
+- Cast (Miracast): HyperOS screen casting works, with sound
+  ([issue #1](https://github.com/At30c/HyOS990/issues/1)).
+- Boot: the ShitBootloader loader is rebuilt from source (no visible change).
+- Xiaomi camera app, not working yet: the 0.6x ultra-wide button, portrait blur, the beauty effect
+  and Xiaomi's photo processing.
+
+## 0.2.9 (06/12/2026)
+
+- Xiaomi camera app: works on the Samsung cameras (first version). Tested: live preview, photos
+  with the frame watermark, tap to focus, zoom up to 8x, exposure, video at 720p, 1080p and 4K, at
+  30 and 60 fps, with sound.
+- Not working yet at that point: zoom past 8x, the 0.6x ultra-wide button, the beauty effect and
+  Xiaomi's photo processing (night, HDR, portrait); 4K at 60 fps drops some frames.
+
+## 0.2.8 (04/12/2026)
+
+- Dolby Atmos stays on (or off) after a reboot, as you left it.
+- Fingerprint: enrolling another fingerprint no longer fails at once with "could not, try again"; the
+  reader recalibrates for the current temperature before an enrollment.
+- Wi-Fi: networks that offer WPA3, including WPA2/WPA3 mixed ones such as phone hotspots, connect.
+
+## 0.2.7 (03/12/2026)
+
+- Fingerprint: new HyOS990 fingerprint HAL; enrolling works again and the HyperOS touch animation on
+  the sensor plays.
+- Vibration: new HyOS990 vibrator HAL using the whole Cirrus waveform table, with HyperOS haptic
+  effects calibrated on the device.
+- Double tap to wake no longer stops working at random.
+- NFC: the HyperOS NFC service is included and set up for the Samsung NFC chip.
+- eSIM: 2G stays off on both SIMs.
+- Battery: two system services that restarted every 5 seconds are fixed or removed, and a display log
+  message repeated on every frame is gone.
+- Kernel: AF_VSOCK support; the ShitBootloader loader is installed in the boot partition by the system
+  after a confirmed boot.
+
+## 0.2.5 and 0.2.6
+
+Test builds, not published as updates.
+
+## 0.2.4 (01/12/2026)
+
+- Updater: fixes the 0.2.3 update failing at "Optimizing system".
+- Includes the 0.2.3 changes below.
+
+## 0.2.3 (01/12/2026)
+
+- eSIM: 2G is removed from both SIM slots at every boot, so the eSIM no longer gets stuck without
+  service on 2G.
+- System logs: SELinux fixes for the first-boot formatting of the rescue partition (prism).
+- Kernel: each update stores its kernel image on prism, for the ShitBootloader A/B kernels.
+
+## 0.2.2 (30/11/2026), first public beta
+
+- Sound recorder records again (Xiaomi preinstalled apps get their system permissions back).
+- Video feeds (Pinterest and others) no longer freeze when a video scrolls away.
+- A physical SIM disabled by the user stays disabled after a reboot.
+- 38 SELinux access fixes between HyperOS and the LineageOS vendor.
+- The Xiaomi rescue log directory lives on the unused Samsung prism partition.
+
+## 0.2.1 (29/11/2026)
+
+- eSIM: the "Enable eSIM" switch works on the Samsung modem; the eSIM is no longer listed as a
+  physical SIM.
+- Notifications: the voicemail notification is no longer re-posted every few minutes.
+- Recovery installs refuse a recovery that would double the A/B partition suffix (E1002).

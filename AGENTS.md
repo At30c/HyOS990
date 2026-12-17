@@ -7933,3 +7933,41 @@ User request: continue the OTA project (ShitStockMod model).
   setup, so most blocks of the new images differ. Not investigated; the next incremental (from 0.3.0,
   now in `out/ota/base/`) should be small.
 - Not installed on a device yet.
+
+## 16/12/2026 — Kernel 0026/0027 and the Dolby wrapper crash loop
+
+- `patches/kernel/lineage/0026-thermal-tmu-keep-running-in-suspend.patch`: the TMU is no longer stopped on suspend (no zone off, no
+  `TMU_IPC_AP_SUSPEND`/`CP_CALL`, no `AP_RESUME`; `exynos_tmu_v2.suspend_ipc=1` restores the Samsung sequence).
+  A first version that re-sent `TMU_IPC_INIT` and the thresholds on resume was tested and did not help
+  (the zones still read the minimum after resume). Cause found on
+  y2slte: after the first deep suspend every thermal zone read the 10 C minimum ("temp 10 stat 1"
+  in `exynos_tmu_resume`) and stayed there, so nothing throttled and the SoC hit its hardware thermal
+  trip (the "spontaneous hard reboots"; devices/y2slte/AGENTS.md).
+- `patches/kernel/lineage/0027-hyperos_perf-boost-tail-and-higher-gpu-floors.patch`: a hint release
+  keeps the class floors for 300 ms (locks still end at once); GPU floors 702 MHz for scroll and
+  animation, 455 MHz for touch. A gesture recording (`out/diagnostics/gpu-boost-20261216`) showed the
+  572/702 MHz floors active in 3% of the samples: releases at finger up dropped them right before the
+  heavy frames (control center blur, app exit). The module copy `modules/exynos990/hyperos_perf/
+  hyperos_perf.c` is kept identical to the kernel file.
+- Both built into a test kernel (`out/diagnostics/kernel-0027`, slot image `20a4c281...`) and
+  installed on the y2slte as `boot_a.img` on prism (previous one kept as `boot_a_prev_0027.img`):
+  booted, new floors active. Suspend test pending.
+- `vendor/HyperOS Dolby control` (`src/dap_hyos.c`): the saved Dolby state (0.2.8) was applied in
+  `lib_create`, right after `create_effect`, when the Samsung DAP may have no processing instance;
+  `setProfile` then crashed audio.service (`dap_cpdp_ieq_amount_set`, null mutex) on every new
+  effect, so apps could not open audio tracks (Instagram videos stalled, the system stuttered) and
+  Dolby looked dead. The state is now applied after the first successful `SET_CONFIG` or `ENABLE`.
+  Checked on the device through a bind mount with the state that crashed (enabled, profile 2): no
+  crash, Dolby on, owner confirmed Dolby back and stable. Not in an image yet.
+
+## 16/12/2026 — Public docs brought up to 0.3.0
+
+- `docs/changelog.md` (new): every published version (0.2.1 to 0.3.0, from the manifests of the
+  At30c/HyOS990-OTA releases) plus the next update in testing.
+- `docs/beta-status.md`: current version 0.3.0, fresh-install files posted with the release
+  announcement (0.3.0 ZIP `fb95ceb2...`, OrangeFox tar/img unchanged), zoom up to 16x and Cast in
+  "Works", the heat shutdowns and the Dolby crash loop as known issues fixed in the next update, the
+  incremental update note corrected.
+- `docs/install.md`: 0.3.0 files instead of the 0.2.2 folder (still listed), Heimdall instead of
+  odin4, updates now also update the kernel (ShitBootloader slot kernels), keep the phone cool while
+  updating, the loader logs folder for bug reports. README links the changelog.

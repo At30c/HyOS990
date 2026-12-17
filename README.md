@@ -8,7 +8,8 @@ and packaging. How the port works on the device is still being validated.
 **Installing on a phone:** see [docs/install.md](docs/install.md) (tester guide: bootloader unlock,
 OrangeFox, installation, updates, bug reports and the way back to the Samsung firmware).
 
-**Beta status:** [docs/beta-status.md](docs/beta-status.md) (what works and what does not). Bug reports:
+**Beta status:** [docs/beta-status.md](docs/beta-status.md) (what works and what does not). Changes per
+version: [docs/changelog.md](docs/changelog.md). Bug reports:
 [Issues](https://github.com/At30c/HyOS990/issues).
 
 **29/11/2026: the Samsung firmware was removed from the build.** The only vendor base is the

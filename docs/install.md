@@ -20,15 +20,19 @@ the installer checks the model and refuses other devices.
 
 ## What you need
 
-- A computer with Odin 3.14 or newer (Windows) or `odin4`/Heimdall (Linux, macOS), Samsung USB
-  drivers on Windows, `adb` (Android platform-tools) and a good USB cable.
-- From the [download folder](https://gofile.io/d/dQycO1N9) (beta 0.2.2, S20+ LTE only):
+- A computer with Odin 3.14 or newer (Windows) or Heimdall (Linux, macOS; `odin4` is not
+  recommended, it failed in our tests), Samsung USB drivers on Windows, `adb` (Android
+  platform-tools) and a good USB cable.
+- The files posted with the release announcement (version 0.3.0, S20+ LTE only):
   - `OrangeFox_y2slte_recovery.tar` (OrangeFox recovery, the `vbmeta.img` with verification
-    disabled and a small `cache.img` that boots the recovery after the flash, for Odin);
-  - `HyOS990_y2slte_20261130.zip` (full ROM, installed from the recovery);
-  - `SHA256SUMS`: check both files before flashing (`sha256sum -c SHA256SUMS` on Linux/macOS,
-    `certutil -hashfile FILE SHA256` on Windows);
+    disabled and a small `cache.img` that boots the recovery after the flash, for Odin), or
+    `OrangeFox_y2slte_recovery.img` alone for Heimdall;
+  - `HyOS990_y2slte_0.3.0_20261214.zip` (full ROM, installed from the recovery);
+  - check them against the SHA-256 values in [beta-status.md](beta-status.md) before flashing
+    (`sha256sum FILE` on Linux/macOS, `certutil -hashfile FILE SHA256` on Windows);
   - optionally the KernelSU-Next Manager APK listed in the release notes.
+  The older beta 0.2.2 ZIP ([folder](https://gofile.io/d/dQycO1N9)) also installs and then updates
+  to the current version through the Updater.
 - The Samsung firmware for your model and region, in case you want to go back (see the last
   section). Download it before you start.
 - A backup of everything on the phone: photos, chats, 2FA apps, eSIM QR codes or carrier
@@ -112,16 +116,21 @@ suffix; use the recovery from the same release. Nothing was written in that case
 ## 5. Updates
 
 HyOS990 updates through the system updater (Settings → About phone → version → check for updates),
-as a virtual A/B update: it downloads the whole system (about 6 GB), writes it to the other slot in
-the background and asks to reboot. The phone keeps working while it installs.
+as a virtual A/B update: it downloads the system (about 6 GB for a full update; an incremental one
+when your version has one), writes it to the other slot in the background and asks to reboot. The
+phone keeps working while it installs. What changed in each version: [changelog](changelog.md).
 
 - After the update reboot, the system finishes merging the update for a few minutes. In one test
   the phone rebooted once during that merge and then finished normally; if it happens to you, let
   it boot and report it.
 - **Do not Format Data or flash anything from the recovery while an update is pending or merging**
   (between the update reboot and a few minutes after it): the new system would no longer boot.
-- System updates do not update the kernel. Kernel updates, when needed, come as a separate ZIP
-  for the recovery and are announced in the release notes.
+- System updates also update the kernel: each update stores its kernel next to the system slot, and
+  the ShitBootloader loader in the boot partition starts the kernel of the active slot (and goes
+  back to the previous slot if a new one fails to boot twice).
+- Keep the phone cool while an update installs (not in a hot car, not charging under a case):
+  until the next update, heavy load can make it shut down from heat (see the known issues in
+  [beta-status.md](beta-status.md)).
 
 Installing a newer full ZIP from the recovery also works (it resets the slot to `_a`); Format Data
 is only needed when the release notes say so.
@@ -134,7 +143,8 @@ the release notes), with:
 - the HyOS990 version (Settings → About phone, or `adb shell getprop ro.hyos.version`);
 - what you did and what happened, and whether it happens again;
 - logs: `adb logcat -d > logcat.txt` right after the problem, and for reboots or boot problems the
-  folder `/cache/hyos990-logs` (copy it from OrangeFox).
+  folders `/cache/hyos990-logs` and `/cache/shitbootloader/logs` (copy them from OrangeFox, or with
+  root).
 
 ## 7. Going back to the Samsung firmware
 
