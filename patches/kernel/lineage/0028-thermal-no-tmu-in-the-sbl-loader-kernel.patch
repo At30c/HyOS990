@@ -1,0 +1,31 @@
+From: HyOS990 <hyos990@hyos990>
+Date: Thu, 17 Dec 2026 00:40:00 -0300
+Subject: [PATCH 28/28] thermal: exynos_tmu_v2: no TMU in the ShitBootloader loader kernel
+
+On y2slte the CPU, ISP and NPU thermal zones of the real kernel read the 10 C minimum after its first
+deep suspend and stayed there, so nothing throttled and the SoC hit its hardware thermal trip. The
+same real kernel booted directly from the boot partition (no kexec) kept real readings across three
+forced deep suspends and 1h46 of use (17/12/2026), and the loader kernel probes the TMU and registers
+the zones with the APM firmware before the kexec. With CONFIG_HYOS_LOADER the driver now refuses to
+probe; the real kernel is the only one that talks to the TMU (as with TEEGRIS and the other one-shot
+secure setups listed in configs/kernel/lineage/loader.config).
+
+--- a/drivers/thermal/samsung/exynos_tmu_v2.c	2026-12-17 04:09:11.369998402 -0300
++++ b/drivers/thermal/samsung/exynos_tmu_v2.c	2026-12-17 04:09:11.375571902 -0300
+@@ -995,6 +995,16 @@
+ 	struct exynos_tmu_data *data;
+ 	int ret;
+ 
++	/*
++	 * HyOS990 (17/12/2026): the ShitBootloader loader kernel must not register the thermal zones
++	 * with the APM firmware. When it did, the real kernel it starts with kexec read the 10 C minimum
++	 * on the CPU, ISP and NPU sensors after its first deep suspend, for good (y2slte: the same real
++	 * kernel booted directly kept real readings across forced suspends). The hardware thermal trip
++	 * still protects the SoC during the few seconds the loader runs.
++	 */
++	if (IS_ENABLED(CONFIG_HYOS_LOADER))
++		return -ENODEV;
++
+ 	data = devm_kzalloc(&pdev->dev, sizeof(struct exynos_tmu_data),
+ 					GFP_KERNEL);
+ 	if (!data)

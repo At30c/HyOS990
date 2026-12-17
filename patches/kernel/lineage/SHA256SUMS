@@ -23,5 +23,5 @@ bab935d7e19659958275358cfaba2636307b0abae7407341990293766abc839e  0021-hyos-load
 8a14aa45420b272e5416f9eddb3d54837339c7402e384d3153d59d8b942f3674  0023-failures-restart-normally-under-the-shitbootloader.patch
 f4fac8b9e4f09011a88d2eb63c31e0e6e4a953f3edb49891ecf13cd9805d40d6  0024-configs-AF_VSOCK-for-Perfetto-traced.patch
 5f4d8c88723678871cb8d01bc40097b288e3ab63b381f60487ec0b84cd78eb9a  0025-sec_ts-low-power-sensitivity-on-every-entry.patch
-31c1c997aac826db0ddd6f443290cbc0a5f2012c949e401b1c708e1c2e53d17f  0026-thermal-tmu-keep-running-in-suspend.patch
 d5a9d896af976487184d262df4050b0e704284c531839f7f55d21679da87d844  0027-hyperos_perf-boost-tail-and-higher-gpu-floors.patch
+9daec259eb0271bb72d7ac8bf611017b28db2cd799e7a5b094a6eca4a556669b  0028-thermal-no-tmu-in-the-sbl-loader-kernel.patch
