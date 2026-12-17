@@ -1,0 +1,71 @@
+From: HyOS990 <hyos990@hyos990>
+Date: Wed, 16 Dec 2026 21:40:00 -0300
+Subject: [PATCH 26/27] thermal: exynos_tmu_v2: keep the TMU running across suspend
+
+On y2slte the BIG, MID, LITTLE, ISP and NPU thermal zones read the 10 C minimum after the first
+deep suspend and stay there (exynos_tmu_resume logged "temp 10 stat 1" for every zone; the APM
+firmware itself returns 0x0a for every CPU sensor). The kernel then never throttles and the SoC
+reaches its hardware thermal trip (TMU TRIP & PSHOLD low, WTSR resets, a memory SW trip panic).
+Sending TMU_IPC_INIT and the thresholds again on resume did not restart the sensors (tested
+16/12/2026), so the suspend IPC itself is what stops them. By default the zones are no longer
+turned off and neither TMU_IPC_AP_SUSPEND nor TMU_IPC_CP_CALL is sent on suspend (and no
+TMU_IPC_AP_RESUME on resume); exynos_tmu_v2.suspend_ipc=1 restores the Samsung sequence. A zone
+that still reads the minimum after resume is reported.
+
+--- a/drivers/thermal/samsung/exynos_tmu_v2.c	2026-12-16 21:32:09.153888083 -0300
++++ b/drivers/thermal/samsung/exynos_tmu_v2.c	2026-12-16 21:32:09.171042584 -0300
+@@ -72,6 +72,16 @@
+ static struct acpm_tmu_cap cap;
+ static unsigned int num_of_devices, suspended_count;
+ static bool cp_call_mode;
++
++/*
++ * HyOS990 (16/12/2026): with the suspend IPC (zone off + TMU_IPC_AP_SUSPEND, or TMU_IPC_CP_CALL) the
++ * APM firmware stops the CPU, ISP and NPU sensors and they read the 10 C minimum after the first deep
++ * suspend for good (y2slte; TMU_IPC_AP_RESUME and even a new TMU_IPC_INIT do not restart them), so
++ * nothing throttles and the SoC reaches its hardware thermal trip. By default the TMU is left running
++ * across suspend; exynos_tmu_v2.suspend_ipc=1 restores the Samsung sequence.
++ */
++static bool suspend_ipc;
++module_param(suspend_ipc, bool, 0644);
+ static bool is_aud_on(void)
+ {
+ 	unsigned int val;
+@@ -1116,6 +1126,13 @@
+ 	suspended_count++;
+ 	disable_irq(data->irq);
+ 
++	if (!suspend_ipc) {
++		cp_call_mode = false;
++		if (suspended_count == num_of_devices)
++			pr_info("%s: TMU kept running in suspend\n", __func__);
++		return 0;
++	}
++
+ 	cp_call_mode = is_aud_on() && cap.acpm_irq;
+ 	if (cp_call_mode) {
+ 		if (suspended_count == num_of_devices) {
+@@ -1144,14 +1161,19 @@
+ 	struct exynos_tmu_data *data = platform_get_drvdata(pdev);
+ 	int temp, stat;
+ 
+-	if (suspended_count == num_of_devices)
+-		exynos_acpm_tmu_set_resume();
++	if (suspend_ipc) {
++		if (suspended_count == num_of_devices)
++			exynos_acpm_tmu_set_resume();
+ 
+-	if (!cp_call_mode) {
+-		exynos_tmu_control(pdev, true);
++		if (!cp_call_mode) {
++			exynos_tmu_control(pdev, true);
++		}
+ 	}
+ 
+ 	exynos_acpm_tmu_set_read_temp(data->tzd->id, &temp, &stat, NULL);
++	if (temp <= 10)
++		pr_warn("%s: thermal zone %d still at the sensor minimum after resume\n",
++			__func__, data->tzd->id);
+ 
+ 	pr_info("%s: thermal zone %d temp %d stat %d\n",
+ 			__func__, data->tzd->id, temp, stat);

@@ -64,9 +64,9 @@ struct hp_class {
 
 /* Defaults: moderate Exynos 990 floors (kHz), to be tuned on the device. */
 static struct hp_class hp_classes[HP_CLASSES] = {
-	[HP_TOUCH]  = { 1352000,       0, 377000,       0, 1,  100,   200 },
-	[HP_SCROLL] = { 1690000, 1794000, 572000, 1352000, 1, 1000,  3000 },
-	[HP_ANIM]   = { 1690000,       0, 572000, 1352000, 1,  400,  1500 },
+	[HP_TOUCH]  = { 1352000,       0, 455000,       0, 1,  100,   200 },
+	[HP_SCROLL] = { 1690000, 1794000, 702000, 1352000, 1, 1000,  3000 },
+	[HP_ANIM]   = { 1690000,       0, 702000, 1352000, 1,  400,  1500 },
 	[HP_LAUNCH] = { 2210000, 2400000, 702000, 2028000, 1,  600,  3000 },
 	[HP_HEAVY]  = { 1690000, 1794000, 572000, 1539000, 1, 2000, 10000 },
 	[HP_LOCK]   = { 1690000,       0, 455000,       0, 0,  500,  3000 },
@@ -137,16 +137,45 @@ static void hp_apply(int c, s32 duration)
 	mutex_unlock(&hp_lock);
 }
 
+/*
+ * HyOS990 (16/12/2026): a release (finger up, DRAG_END, the client ending its hint) used to drop the
+ * class floors at once, but the heavy frames come right after it: the control center settling with
+ * its blur, an app exit animation. Measured on y2slte: the GPU sat at 156-377 MHz and the 572/702 MHz
+ * floors were active in 3% of the samples of a gesture test. Keep the floors for a short tail; explicit
+ * locks still end at once.
+ */
+#define HP_RELEASE_TAIL_MS	300
+
+static void hp_tail(struct pm_qos_request *q, s32 floor, unsigned long us)
+{
+	if (floor)
+		pm_qos_update_request_timeout(q, floor, us);
+	else
+		pm_qos_update_request(q, 0);
+}
+
 static void hp_release(int c)
 {
 	struct hp_class *k = &hp_classes[c];
+	unsigned long us = HP_RELEASE_TAIL_MS * USEC_PER_MSEC;
 
 	mutex_lock(&hp_lock);
-	pm_qos_update_request(&k->q_cl1, 0);
-	pm_qos_update_request(&k->q_cl2, 0);
-	pm_qos_update_request(&k->q_gpu, 0);
-	pm_qos_update_request(&k->q_mif, 0);
-	emstune_boost(&k->ems_req, 0);
+	if (c == HP_LOCK) {
+		pm_qos_update_request(&k->q_cl1, 0);
+		pm_qos_update_request(&k->q_cl2, 0);
+		pm_qos_update_request(&k->q_gpu, 0);
+		pm_qos_update_request(&k->q_mif, 0);
+		emstune_boost(&k->ems_req, 0);
+	} else {
+		hp_tail(&k->q_cl1, k->cl1, us);
+		hp_tail(&k->q_cl2, k->cl2, us);
+		hp_tail(&k->q_gpu, k->gpu, us);
+		hp_tail(&k->q_mif, k->mif, us);
+		if (k->ems)
+			emstune_boost_timeout(&k->ems_req, us);
+		else
+			emstune_boost(&k->ems_req, 0);
+	}
 	mutex_unlock(&hp_lock);
 }
 
