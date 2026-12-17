@@ -23,7 +23,8 @@ the installer checks the model and refuses other devices.
 - A computer with Odin 3.14 or newer (Windows) or Heimdall (Linux, macOS; `odin4` is not
   recommended, it failed in our tests), Samsung USB drivers on Windows, `adb` (Android
   platform-tools) and a good USB cable.
-- The files posted with the release announcement (version 0.3.0, S20+ LTE only):
+- The files posted with the release announcement (version 0.3.0, S20+ LTE only); OrangeFox is also at
+  [this link](https://drive.google.com/file/d/1xBW7txkmoVJkYTCSU1t9ovKizOExB2vg/view?usp=sharing):
   - `OrangeFox_y2slte_recovery.tar` (OrangeFox recovery, the `vbmeta.img` with verification
     disabled and a small `cache.img` that boots the recovery after the flash, for Odin), or
     `OrangeFox_y2slte_recovery.img` alone for Heimdall;

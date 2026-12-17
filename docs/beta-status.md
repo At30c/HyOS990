@@ -6,7 +6,9 @@ Changes per version: [docs/changelog.md](changelog.md). Report bugs in the
 [Issues](https://github.com/At30c/HyOS990/issues).
 
 Downloads for a fresh install are posted with the release announcement (full ROM ZIP and the
-OrangeFox package). Check them against these SHA-256 values, not only a copy next to the files:
+OrangeFox package; OrangeFox also
+[here](https://drive.google.com/file/d/1xBW7txkmoVJkYTCSU1t9ovKizOExB2vg/view?usp=sharing)). Check
+them against these SHA-256 values, not only a copy next to the files:
 
 ```
 fb95ceb21fff296f2e280f8a589692cb175c07f5d4e8d2ed9491d6fe5be4aaaa  HyOS990_y2slte_0.3.0_20261214.zip
