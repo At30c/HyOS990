@@ -7971,3 +7971,15 @@ User request: continue the OTA project (ShitStockMod model).
 - `docs/install.md`: 0.3.0 files instead of the 0.2.2 folder (still listed), Heimdall instead of
   odin4, updates now also update the kernel (ShitBootloader slot kernels), keep the phone cool while
   updating, the loader logs folder for bug reports. README links the changelog.
+
+## 17/12/2026 — Kernel 0028: no TMU in the ShitBootloader loader kernel
+
+- The y2slte tests of 16-17/12 (devices/y2slte/AGENTS.md) showed the stuck thermal sensors only
+  happen when the real kernel is started by the ShitBootloader kexec. `patches/kernel/lineage/
+  0028-thermal-no-tmu-in-the-sbl-loader-kernel.patch`: with `CONFIG_HYOS_LOADER` the `exynos_tmu_v2`
+  driver returns -ENODEV at probe, so only the real kernel registers the thermal zones with the APM
+  firmware. Disabling the thermal options in `loader.config` instead broke the build (Samsung
+  `cpu_cooling` and `sec_bootstat` depend on the TMU symbols). Tested on the y2slte the same day: through the kexec, three forced deep suspends kept real readings (before:
+  stuck after the first one). Fixed.
+- 0026 (pushed in 110d233) did not fix it in either form (re-init on resume, TMU kept running across
+  suspend) and was removed from the series; 0028 applies without it.

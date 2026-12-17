@@ -9,7 +9,8 @@ a fresh install, from its full ZIP ([install guide](install.md)). What works tod
 
 - Overheating: the CPU temperature sensors stopped reading after the phone slept, so the system
   never slowed the CPU down and the phone could shut down by itself from heat ("random reboots").
-  Being tested on the device.
+  Fixed (the boot loader no longer touches the temperature sensors before starting the system) and
+  checked on the device.
 - Dolby Atmos: the audio service could crash in a loop after a reboot with Dolby on (videos did not
   play, Dolby looked off, the system stuttered). Fixed and checked on the device.
 - Smoothness: the CPU/GPU boost now lasts a little after the finger lifts and the GPU gets a higher

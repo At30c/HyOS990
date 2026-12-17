@@ -650,3 +650,25 @@ newest last.
   rewritten to keep the TMU running across suspend (no suspend IPC); test kernel #29 (`boot_slot`
   `188f629b...`) installed as `boot_a.img`, booted with `suspend_ipc=N`; the fixed Dolby wrapper was
   bind-mounted again after the reboot. Suspend test pending.
+
+## 17/12/2026 — The stuck thermal sensors come from the ShitBootloader kexec
+
+- Suspend test of kernel #29 (0026 keeping the TMU running, no suspend IPC): the zones still stuck at
+  10 C after the first deep suspend (22:17), G3D included. So 0026 does not help in any form.
+- Direct boot test (owner's approval): the loader was saved to prism (`boot_loader_before_direct.img`,
+  `65e6dada...`) and the 0.3.0 real kernel (`a780f5eb...`, #26, no 0026/0027) written to `boot`;
+  it booted without kexec (no `sbl.kexec`). Forced deep suspends (`echo mem > /sys/power/state` with an
+  RTC wake alarm, USB connected; one cycle, then three in a row): the resume read 10 C once, then every
+  zone came back to real values each time (73 -> 53, 55 -> 51, 51 -> 46 C), and 1h46 of uptime with
+  real sleeps logged no stuck reading. The same kernel through the kexec stays stuck after the first
+  suspend: the kexec is the cause.
+- Suspect: the loader kernel probes the TMU and registers the zones with the APM firmware before the
+  kexec. Kernel patch 0028 (root AGENTS.md) makes the TMU driver refuse to probe in the loader kernel;
+  loader image `c1f170cb...` built (out/diagnostics/loader-0028). Device test pending: restore
+  `boot_a.img` to the 0.3.0 kernel, flash this loader to `boot`, force suspends. Until then the phone
+  runs the 0.3.0 kernel directly from `boot` (no ShitBootloader), which keeps real thermal readings.
+- 17/12/2026, 0028 tested (owner's approval): `boot_a.img` back to the 0.3.0 kernel (`a780f5eb...`), the
+  loader with 0028 (`c1f170cb...`, also kept as prism `boot_loader_0028.img`) written to `boot`. Booted
+  through the kexec (`sbl.kexec=1`, kernel #26); three forced deep suspends: every zone kept real readings
+  after each resume (86 -> 63, 62 -> 49, 50 -> 46 C). Fixed. The phone keeps this loader; the fixed Dolby
+  wrapper is bind-mounted until the next image.
