@@ -232,6 +232,7 @@ struct wrap {
     struct biquad bq[GEQ_BANDS];
     float z[MAX_CH][GEQ_BANDS][2];
     int as_proxy;
+    int restore_pending;  // saved profile/enabled not applied yet (see lib_create)
 };
 
 static audio_effect_library_t *orig;
@@ -423,7 +424,14 @@ static int32_t w_command(effect_handle_t self, uint32_t cmd, uint32_t size, void
     } else if (cmd == CMD_RESET) {
         memset(w->z, 0, sizeof(w->z));
     }
-    return (*in)->command(in, cmd, size, data, reply_size, reply);
+    int32_t r = (*in)->command(in, cmd, size, data, reply_size, reply);
+    if (r == 0 && w->restore_pending && (cmd == CMD_SET_CONFIG || cmd == CMD_ENABLE)) {
+        w->restore_pending = 0;
+        if (g_profile_xm >= 0) sec_set(in, SEC_PROFILE, xm_to_sec(g_profile_xm));
+        if (g_enabled >= 0) sec_set(in, SEC_ENABLE, g_enabled);
+        LOGI("saved state applied after command %u (enabled %d, profile %d)", cmd, g_enabled, g_profile_xm);
+    }
+    return r;
 }
 
 static int32_t w_process(effect_handle_t self, void *i, void *o) {
@@ -565,8 +573,11 @@ static int32_t lib_create(const void *uuid, int32_t session, int32_t io, effect_
     w->itf_storage.process_reverse = (*in)->process_reverse ? w_process_reverse : NULL;
     w->itf = &w->itf_storage;
     *handle = (effect_handle_t)w;
-    if (g_profile_xm >= 0) sec_set(in, SEC_PROFILE, xm_to_sec(g_profile_xm));
-    if (g_enabled >= 0) sec_set(in, SEC_ENABLE, g_enabled);
+    // The saved profile and enabled state are applied once the effect is configured (w_command):
+    // set here, right after create_effect, the Samsung DAP could still have no processing instance
+    // and setProfile crashed audio.service in dap_cpdp_ieq_amount_set (null mutex, 16/12/2026),
+    // over and over (every new effect), so videos could not open an audio track.
+    w->restore_pending = g_profile_xm >= 0 || g_enabled >= 0;
     LOGI("effect created (session %d, io %d, enabled %d, profile %d)", session, io, g_enabled, g_profile_xm);
     return 0;
 }
