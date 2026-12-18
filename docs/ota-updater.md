@@ -285,6 +285,12 @@ Built on the incremental payload prototype (`docs/virtual-ab.md`).
   base build's images, `base.txt` (`version=`, `timestamp=`) and `SHA256SUMS` (checked first).
   `HYOS_OTA_DELTA_FULL` (default `system_dlkm`, ext4, modified by the device) lists the partitions
   sent full inside the incremental. `META-INF/com/android/metadata` gets `pre-build-incremental`.
+- **Size (18/12/2026):** the base and the new images must use the same EROFS compression (both
+  `lz4hc,9`, no `--fast`; `ota_payload.sh` checks the `compression` file `images.sh` writes and
+  `save-base` keeps), and payload_packer patch 0004 finds source blocks at any offset (a file that grows
+  moves every later file in an EROFS image). 0.3.1 from 0.3.0: 227 MB, against about 6 GB for 0.3.0
+  from 0.2.9; checked by rebuilding the 0.3.1 images from the 0.3.0 ones with payload_dumper 0.8.4
+  (`diff_ota`, `out/tools/ota/dumper`): identical.
 - **Manifest:** `ota_publish.sh prepare` adds every incremental found next to the full ZIP:
   `builds[0].incrementals = [{base_version, base_timestamp, filename, size, md5, parts, payload}]`,
   split like the full package (`HyOS990_<device>_<version>_from_<base>.zip.NNN`).

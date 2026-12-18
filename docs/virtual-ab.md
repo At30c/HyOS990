@@ -167,6 +167,12 @@ generator is therefore **rhythmcache/payload_packer** (Rust, Apache-2.0, author 
 - crates pinned by `patches/ota/payload_packer/Cargo.lock`;
 - built by `scripts/payload_packer.sh` with `CARGO_HOME` and the build tree in `out/tools/ota/`.
 
+Patch 0004 (18/12/2026, shift-aware deltas): the tool compared each 2 MiB target chunk only with the
+source chunk at the same offset; every 4 KiB source block is now indexed (fixed-seed ahash, checked byte
+for byte), a chunk found entirely becomes one SOURCE_COPY with the real source extents and a chunk found
+in part is diffed against the source window at the offset its found blocks agree on. Still without merge
+operations (VABC copies are written as COW data). Chunks found only in part still end up REPLACE.
+
 The HyOS990 patch `patches/ota/payload_packer/0001-hyos990-groups-vabc-signing.patch` changes
 the tool in nine ways:
 - **Group:** `--group-name`/`--group-size`. The tool used a fixed group `default`; the device
