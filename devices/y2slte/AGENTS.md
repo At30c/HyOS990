@@ -692,3 +692,24 @@ newest last.
   to cores 0-5 by the nezha `ro.miui.affinity.sfui`/`sfre` (A55 + A76 here) and waited 3.1 s for a CPU in 25 s.
 - Live `taskset -p f0` (reverts at reboot): owner felt it much smoother, janky frames 11.6% -> 7.3%. Permanent fix:
   module `product/SurfaceFlinger core affinity` (root AGENTS.md), not built yet.
+
+## 18/12/2026 — Memory pressure: UMMS spins, zram falls back to lzo-rle (live test)
+
+- After 12 h: 1.2 GB available, 2.6 GB in zram, kswapd ~6 s per 25 s, 35.9 M major faults, 71 M direct reclaim scans,
+  compact_stall 1.1 M. Logs in `out/diagnostics/lag-20261218/mem1.txt`.
+- UMMS (`com.android.server.am.UnifiedMemoryManagementService`, miui-services.jar, enabled by the nezha
+  `persist.sys.umms.v2=true`) aims to keep free memory above the kernel high watermark plus a margin (123 MB here; it
+  followed the watermark to 193 MB when `watermark_scale_factor` was raised live to 100, which made things worse and was
+  reverted). Every reclaim path writes Xiaomi kernel nodes that do not exist on this kernel (`/sys/kernel/mi_reclaim/event`,
+  `/sys/kernel/mi_mtmr/{nomap,readahead}/reclaim`, `memcg .../uid_N/memory.xswapd.reclaim`), so nothing is freed and it
+  retries every ~12 ms: 200-480 `umms_stat` runs per minute during use, ~100/s in the worst minute.
+- Live test (owner's approval): `setprop persist.sys.umms.v2 false` + reboot; logcat "UnifiedMemoryManagementService
+  disabled", no `umms_stat` lines. Right after boot there is no pressure (4.4 GB available), so the comparison needs hours
+  of use; pending. Undo: `setprop persist.sys.umms.v2 true` and reboot.
+- `drop_caches` is written often (`drop_pagecache` 60877 in 12 h; 12/min idle, up to 22/s during heavy use; 1112 during
+  the boot after the UMMS change, none after). Not UMMS. SELinux allows only init, vold, installd (and KernelSU root);
+  the kernel's "drop_caches:" message is suppressed (someone wrote bit 4) and early boot messages were already overwritten;
+  no function tracer in this kernel. Writer still unknown; candidates: vold (Xiaomi ExtM flush has "Before/After
+  drop_caches") and init property triggers (`sys.camera.mind.dropcache`, unset).
+- zram: the vendor writes `lz4` to `comp_algorithm`, but the kernel has no `CONFIG_CRYPTO_LZ4`, so zram uses lzo-rle
+  (slower decompression on every swap-in). Fix planned: `CONFIG_CRYPTO_LZ4=y` in the LineageOS kernel config.
