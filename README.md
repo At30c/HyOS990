@@ -161,7 +161,8 @@ bash scripts/ota_payload.sh y2slte --vendor-base lineage   # out/ota/y2slte-line
 ```
 
 The generator is rhythmcache/payload_packer at a pinned commit, with the HyOS990 patches (0001 groups,
-VABC and signing; 0002 mixed delta; 0003 postinstall; 0004 shift-aware deltas) and `Cargo.lock` in
+VABC and signing; 0002 mixed delta; 0003 postinstall; 0004 shift-aware deltas; 0005 split chunks and
+BSDF2 patches) and `Cargo.lock` in
 `patches/ota/payload_packer/`. Release images must be built **without `--fast`**: `scripts/images.sh`
 records the EROFS compression (`out/images/<device>/compression`), and `ota_payload.sh` refuses `--fast`
 (lz4) images (`HYOS_OTA_ALLOW_FAST=1` for tests) and an incremental base with another compression. The payload covers the eight `super` partitions,

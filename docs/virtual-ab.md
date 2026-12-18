@@ -171,7 +171,14 @@ Patch 0004 (18/12/2026, shift-aware deltas): the tool compared each 2 MiB target
 source chunk at the same offset; every 4 KiB source block is now indexed (fixed-seed ahash, checked byte
 for byte), a chunk found entirely becomes one SOURCE_COPY with the real source extents and a chunk found
 in part is diffed against the source window at the offset its found blocks agree on. Still without merge
-operations (VABC copies are written as COW data). Chunks found only in part still end up REPLACE.
+operations (VABC copies are written as COW data).
+
+Patch 0005 (18/12/2026): a chunk found only in part is split into runs, copies for the runs found in
+the source and, for each missing run, a diff against the shifted source window or a REPLACE, whichever
+is smaller. The diffs are BSDF2 with brotli streams in `BROTLI_BSDIFF` operations (as the AOSP
+generator emits for minor version 4): the original `bsdiff_android::diff` call wrote a raw patch
+without the `BSDIFF40` header, so the tool never produced a valid `SOURCE_BSDIFF` (it was only never
+chosen). 0.3.0 to 0.3.1: about 6 GB before 0004, 227 MB with 0004, 13 MB with 0005.
 
 The HyOS990 patch `patches/ota/payload_packer/0001-hyos990-groups-vabc-signing.patch` changes
 the tool in nine ways:

@@ -7,7 +7,8 @@
 # patches/ota/payload_packer/0001-hyos990-groups-vabc-signing.patch: device dynamic partition
 # group, optional VABC, optional partial update, payload signing with openssl and ZERO operations
 # for all-zero chunks of full payloads (sparse); 0002 mixed delta, 0003 postinstall, 0004 shift-aware
-# deltas (source blocks at any offset, 18/12/2026). The crate
+# deltas (source blocks at any offset), 0005 partly matched chunks split into copies and BSDF2
+# brotli patches (18/12/2026). The crate
 # versions are pinned by patches/ota/payload_packer/Cargo.lock (cargo --locked).
 #
 # Everything stays in out/tools/ota/: the checkout, CARGO_HOME (crate downloads), the build tree

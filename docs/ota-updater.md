@@ -291,6 +291,8 @@ Built on the incremental payload prototype (`docs/virtual-ab.md`).
   moves every later file in an EROFS image). 0.3.1 from 0.3.0: 227 MB, against about 6 GB for 0.3.0
   from 0.2.9; checked by rebuilding the 0.3.1 images from the 0.3.0 ones with payload_dumper 0.8.4
   (`diff_ota`, `out/tools/ota/dumper`): identical.
+  Patch 0005 (same day): partly matched chunks are split into copies and diffs, and the diffs are valid
+  BSDF2/brotli `BROTLI_BSDIFF` patches; the same 0.3.0 to 0.3.1 update is 13 MB (checked the same way).
 - **Manifest:** `ota_publish.sh prepare` adds every incremental found next to the full ZIP:
   `builds[0].incrementals = [{base_version, base_timestamp, filename, size, md5, parts, payload}]`,
   split like the full package (`HyOS990_<device>_<version>_from_<base>.zip.NNN`).

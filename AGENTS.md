@@ -8024,3 +8024,16 @@ User request: continue the OTA project (ShitStockMod model).
   The earlier note that KernelSU module scripts never run here is wrong for this kernel.
 - Next: chunks found in part still go REPLACE (bsdiff never won); copying their found blocks and replacing only the
   missing ones would bring the incremental near the ~65 MB of new data.
+
+## 18/12/2026 — payload_packer patch 0005: incrementals near the real change (13 MB)
+
+- `patches/ota/payload_packer/0005-hyos990-split-partial-chunks-and-bsdf2.patch` (own): a chunk found only in part
+  is split into runs (SOURCE_COPY for the found runs; each missing run diffed against the shifted source window or
+  replaced, whichever is smaller). The diffs are BSDF2 with brotli streams in `BROTLI_BSDIFF` operations (minor
+  version 4). The first run failed in payload_dumper ("Invalid BSDIFF/BSDF2 magic header"): `bsdiff_android::diff`
+  writes a raw patch without the `BSDIFF40` header, so the original SOURCE_BSDIFF path never made a valid patch.
+- Measured on the published 0.3.0 full OTA (downloaded and extracted with payload_dumper) against the 0.3.1 images:
+  0.3.0 to 0.3.1 is 13.4 MB (227 MB with 0004 alone), and payload_dumper 0.8.4 rebuilt all seven partitions
+  identical to the 0.3.1 images. A clean checkout with 0001-0005 reproduces the tested source; the packer was
+  reinstalled with `scripts/payload_packer.sh`. Not yet used for a published OTA or applied on the device:
+  `BROTLI_BSDIFF` is new for update_engine here (it shares the SOURCE_BSDIFF code path in AOSP).

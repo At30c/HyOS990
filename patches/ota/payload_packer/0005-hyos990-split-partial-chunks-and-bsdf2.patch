@@ -1,0 +1,138 @@
+From: HyOS990
+Subject: [PATCH] hyos990: split partly matched chunks, valid bsdiff patches
+
+A chunk found only in part in the source went to REPLACE whole (0004). It is now split into runs:
+runs found in the source become SOURCE_COPY with their source extents, and each missing run is
+diffed against the source window at the offset most found blocks of the chunk agree on, or
+replaced, whichever is smaller. The patches are BSDF2 with brotli streams in BROTLI_BSDIFF
+operations (minor version 4, as the AOSP generator emits): bsdiff_android::diff wrote a raw patch
+without the BSDIFF40 header, which update_engine and payload_dumper reject; the old SOURCE_BSDIFF
+path never produced a valid patch, it was only never chosen (18/12/2026). 0.3.0 to 0.3.1: 227 MB
+with 0004, 13 MB with this, all images rebuilt identical by payload_dumper 0.8.4.
+---
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -582,7 +582,9 @@
+                 operations.push((operation, PathBuf::new(), 0));
+                 copies += num_blocks;
+             } else {
+-                // Source window: the offset most found blocks agree on (same offset when none is found).
++                // HyOS990 patch 0005: a chunk found in part is split into runs. Runs found in the source
++                // become SOURCE_COPY; each missing run is diffed against the source window at the offset
++                // most found blocks of the chunk agree on, or replaced, whichever is smaller.
+                 let mut votes: AHashMap<i64, u32> = AHashMap::new();
+                 for (i, f) in found.iter().enumerate() {
+                     if let Some(s) = f {
+@@ -594,45 +596,73 @@
+                     .max_by_key(|&(d, c)| (c, -d.abs()))
+                     .map(|(d, _)| d)
+                     .unwrap_or(0);
+-                let mut win_start = (current_block as i64 + shift).max(0) as u64;
+-                let win_blocks = num_blocks.min(index.blocks);
+-                if win_start + win_blocks > index.blocks {
+-                    win_start = index.blocks - win_blocks;
+-                }
+-                let source_window = source_reader.read_chunk(win_start * block_size as u64,
+-                    (win_blocks * block_size as u64) as usize)?;
+-
+-                let mut patch_data = Vec::new();
+-                bsdiff_android::diff(&source_window, &target_chunk, &mut patch_data)
+-                    .context("Failed to generate bsdiff patch")?;
+-
+-                if patch_data.len() < (aligned_size as usize * 3 / 4) {
+-                    let patch_hash = calculate_hash_from_data(&patch_data);
+-                    let src_hash = calculate_hash_from_data(&source_window);
+-                    let temp_path = temp_manager.create_temp_file(&patch_data)?;
+-                    let operation = InstallOperation {
+-                        r#type: install_operation::Type::SourceBsdiff as i32,
+-                        data_offset: Some(0),
+-                        data_length: Some(patch_data.len() as u64),
+-                        src_extents: vec![Extent {
+-                            start_block: Some(win_start),
+-                            num_blocks: Some(win_blocks),
+-                        }],
+-                        src_length: Some(win_blocks * block_size as u64),
+-                        dst_extents: vec![Extent {
+-                            start_block: Some(current_block),
+-                            num_blocks: Some(num_blocks),
+-                        }],
+-                        dst_length: Some(aligned_size),
+-                        data_sha256_hash: Some(patch_hash),
+-                        src_sha256_hash: Some(src_hash),
+-                    };
+-                    operations.push((operation, temp_path, patch_data.len() as u64));
+-                    diffs += num_blocks;
+-                } else {
+-                    operations.push(replace_operation(&target_chunk, current_block, num_blocks,
+-                        aligned_size, compression_method, compression_level, temp_manager)?);
+-                    replaces += num_blocks;
++                let n = num_blocks as usize;
++                let mut i = 0usize;
++                while i < n {
++                    let is_found = found[i].is_some();
++                    let mut j = i + 1;
++                    while j < n && found[j].is_some() == is_found {
++                        j += 1;
++                    }
++                    let run_dst = current_block + i as u64;
++                    let run_blocks = (j - i) as u64;
++                    let run_size = run_blocks * block_size as u64;
++                    let run_data = &target_chunk[i * bs..j * bs];
++                    if is_found {
++                        let src_blocks: Vec<u32> = found[i..j].iter().map(|f| f.unwrap()).collect();
++                        let operation = InstallOperation {
++                            r#type: install_operation::Type::SourceCopy as i32,
++                            data_offset: None,
++                            data_length: None,
++                            src_extents: merge_extents(&src_blocks),
++                            src_length: Some(run_size),
++                            dst_extents: vec![Extent { start_block: Some(run_dst), num_blocks: Some(run_blocks) }],
++                            dst_length: Some(run_size),
++                            data_sha256_hash: None,
++                            src_sha256_hash: Some(calculate_hash_from_data(run_data)),
++                        };
++                        operations.push((operation, PathBuf::new(), 0));
++                        copies += run_blocks;
++                    } else {
++                        let replace = replace_operation(run_data, run_dst, run_blocks, run_size,
++                            compression_method, compression_level, temp_manager)?;
++                        let win_blocks = run_blocks.min(index.blocks);
++                        let mut win_start = (run_dst as i64 + shift).max(0) as u64;
++                        if win_start + win_blocks > index.blocks {
++                            win_start = index.blocks - win_blocks;
++                        }
++                        let source_window = source_reader.read_chunk(win_start * block_size as u64,
++                            (win_blocks * block_size as u64) as usize)?;
++                        let mut patch_data = Vec::new();
++                        // BSDF2 with brotli (update_engine minor version 4); bsdiff_android::diff writes a raw
++                        // patch without the BSDIFF40 header, which update_engine rejects.
++                        bsdiff_android::diff_bsdf2_uniform(&source_window, run_data, &mut patch_data,
++                            bsdiff_android::CompressionAlgorithm::Brotli)
++                            .context("Failed to generate bsdiff patch")?;
++                        if (patch_data.len() as u64) < replace.2 {
++                            let patch_hash = calculate_hash_from_data(&patch_data);
++                            let src_hash = calculate_hash_from_data(&source_window);
++                            let temp_path = temp_manager.create_temp_file(&patch_data)?;
++                            let operation = InstallOperation {
++                                r#type: install_operation::Type::BrotliBsdiff as i32,
++                                data_offset: Some(0),
++                                data_length: Some(patch_data.len() as u64),
++                                src_extents: vec![Extent { start_block: Some(win_start), num_blocks: Some(win_blocks) }],
++                                src_length: Some(win_blocks * block_size as u64),
++                                dst_extents: vec![Extent { start_block: Some(run_dst), num_blocks: Some(run_blocks) }],
++                                dst_length: Some(run_size),
++                                data_sha256_hash: Some(patch_hash),
++                                src_sha256_hash: Some(src_hash),
++                            };
++                            let _ = fs::remove_file(&replace.1);
++                            operations.push((operation, temp_path, patch_data.len() as u64));
++                            diffs += run_blocks;
++                        } else {
++                            operations.push(replace);
++                            replaces += run_blocks;
++                        }
++                    }
++                    i = j;
+                 }
+             }
+         }
