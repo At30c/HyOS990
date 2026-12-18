@@ -713,3 +713,18 @@ newest last.
   drop_caches") and init property triggers (`sys.camera.mind.dropcache`, unset).
 - zram: the vendor writes `lz4` to `comp_algorithm`, but the kernel has no `CONFIG_CRYPTO_LZ4`, so zram uses lzo-rle
   (slower decompression on every swap-in). Fix planned: `CONFIG_CRYPTO_LZ4=y` in the LineageOS kernel config.
+
+## 18/12/2026 — Correction: /proc/vmstat names are shifted (no drop_caches writer)
+
+- Test kernel #31 (0030 + a `drop_caches` diagnostics patch) installed as `boot_b.img` on prism (previous kept as
+  `boot_b_prev_0031.img`, `73a904f0...`; new `63f862f1...`), owner's approval: booted, zram on `lz4`. The diagnostics
+  logged no write while "drop_pagecache" kept rising.
+- Cause: `vmstat_text` lacks the name of `NR_INDIRECTLY_RECLAIMABLE_BYTES` (still in `enum node_stat_item`), so every
+  `/proc/vmstat` line from `nr_kernel_misc_reclaimable` on shows the counter before it. Checked by the sums
+  (`compact_fail` + `compact_success` = 714 + 507 equals the value printed as `compact_daemon_wake`'s neighbour; the real
+  compact_stall is the 714 printed as "compact_fail"). Fix: kernel patch `0032` (root AGENTS.md).
+- What this corrects in the memory study above: there are no `drop_caches` writes ("drop_pagecache" was pgrotated);
+  swap-ins were ~1.4 M pages in 12 h (printed as "pswpout"), not 31 M; direct reclaim scans 5.3 M against 71 M by kswapd;
+  compaction stalls 714. The UMMS spinning comes from its own logs and stands. lmkd reads `pgscan_kswapd`/`pgscan_direct`
+  from this file, so it got swapped values until 0032.
+- `0031` (diagnostics) was dropped from the series; the zram `lz4` (0030) is confirmed on the device.

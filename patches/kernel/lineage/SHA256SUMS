@@ -27,3 +27,4 @@ d5a9d896af976487184d262df4050b0e704284c531839f7f55d21679da87d844  0027-hyperos_p
 9daec259eb0271bb72d7ac8bf611017b28db2cd799e7a5b094a6eca4a556669b  0028-thermal-no-tmu-in-the-sbl-loader-kernel.patch
 fda2400dc17e28ae28a87cc18b8792ae57451e136c9473a2db3d7b1f36c074da  0029-decon-keep-the-configuration-for-a-test-kernel.patch
 15a51de600a7556d2b95b170e646befd23ecd2354b2068abbb0ee458679046fe  0030-configs-lz4-for-zram.patch
+76c4b4c8755fb7545c2075cc9c67872f1d8fa2cba1edc2275cccec42c1ebd5c2  0032-vmstat-name-for-nr_indirectly_reclaimable.patch

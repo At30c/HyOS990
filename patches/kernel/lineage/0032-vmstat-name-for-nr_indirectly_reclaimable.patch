@@ -1,0 +1,24 @@
+From: At30c <At30c@users.noreply.github.com>
+Subject: [PATCH] mm: vmstat: restore the nr_indirectly_reclaimable name
+
+enum node_stat_item still has NR_INDIRECTLY_RECLAIMABLE_BYTES between the
+KZEROD counters and NR_KERNEL_MISC_RECLAIMABLE, but its name is missing from
+vmstat_text, so every /proc/vmstat line from nr_kernel_misc_reclaimable on
+shows the value of the counter before it ("drop_pagecache" printed pgrotated,
+"pgscan_direct" printed pgscan_kswapd, "compact_stall" printed
+compact_isolated) and the last counter is never printed. lmkd and the HyperOS
+memory service read these lines. Put the name back in enum order.
+
+Signed-off-by: At30c <At30c@users.noreply.github.com>
+---
+diff --git a/mm/vmstat.c b/mm/vmstat.c
+--- a/mm/vmstat.c
++++ b/mm/vmstat.c
+@@ -1170,6 +1170,7 @@
+ 	"zero_page_alloc_total",
+ 	"zero_page_alloc_prezero",
+ #endif
++	"nr_indirectly_reclaimable",
+ 	"nr_kernel_misc_reclaimable",
+ 	"nr_unreclaimable_pages",
+ 

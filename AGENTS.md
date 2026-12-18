@@ -8071,3 +8071,12 @@ User request: continue the OTA project (ShitStockMod model).
   lzo-rle (`comp_algorithm` reads `lzo [lzo-rle]`); HyperOS swaps heavily (31 M swap-ins in 12 h on y2slte). README table
   and SHA256SUMS updated; checked with `patch --dry-run` on the prepared fragment. Not built yet; the kernel repo
   (`At30c/HyOS990-kernel`, branch `lineage`) gets it with the next sync.
+
+## 18/12/2026 — Kernel 0032: /proc/vmstat names; 0031 dropped
+
+- `patches/kernel/lineage/0032-vmstat-name-for-nr_indirectly_reclaimable.patch`: `vmstat_text` gets the missing
+  `nr_indirectly_reclaimable` name (the enum still has `NR_INDIRECTLY_RECLAIMABLE_BYTES`), so the `/proc/vmstat` names
+  from `nr_kernel_misc_reclaimable` on match their values again; lmkd and the HyperOS memory service read them.
+- A `drop_caches` diagnostics patch (`0031`, one test kernel, not committed) showed nobody writes `drop_caches`; the
+  rising "drop_pagecache" was pgrotated under the shifted names. Removed from the series. Details in devices/y2slte/AGENTS.md.
+- Checked with `patch --dry-run`; kernel and slot image being built.
