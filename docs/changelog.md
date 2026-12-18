@@ -5,6 +5,11 @@ version is installed through the system Updater (Settings → About phone → ch
 a fresh install, from its full ZIP ([install guide](install.md)). What works today:
 [beta status](beta-status.md). Bugs: [Issues](https://github.com/At30c/HyOS990/issues).
 
+## Next version (not published)
+
+- Smoothness: the screen compositor (SurfaceFlinger) was limited to the slow CPU cores by a setting made
+  for the donor phone; it now uses the fast cores, with clearly fewer stutters (tested live).
+
 ## 0.3.1 (18/12/2026)
 
 - Smaller updates: the update from 0.3.0 is 227 MB (0.3.0 itself was almost 6 GB).

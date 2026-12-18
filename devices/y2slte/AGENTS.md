@@ -684,3 +684,11 @@ newest last.
   gesture (`LPM: pm resume is not handled`); needs a kernel log captured right after a real failure (connect
   the cable before waking the screen another way). Not done yet.
 - Before installing 0.3.1 the owner must flash `boot_loader_0028.img` back to `boot`.
+
+## 18/12/2026 — Stutter: SurfaceFlinger on cores 0-5
+
+- 0.3.1 installed (slot `_b`). Owner reported the old stutter (control center, leaving Spotify); same at FHD+ 120 Hz.
+- Perfetto trace and frame stats in `out/diagnostics/lag-20261218/`: the SurfaceFlinger main thread is limited
+  to cores 0-5 by the nezha `ro.miui.affinity.sfui`/`sfre` (A55 + A76 here) and waited 3.1 s for a CPU in 25 s.
+- Live `taskset -p f0` (reverts at reboot): owner felt it much smoother, janky frames 11.6% -> 7.3%. Permanent fix:
+  module `product/SurfaceFlinger core affinity` (root AGENTS.md), not built yet.

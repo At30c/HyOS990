@@ -8044,3 +8044,22 @@ User request: continue the OTA project (ShitStockMod model).
   hour, suspend statistics, the wakeup sources with the most active time during the period (from
   `/sys/kernel/debug/wakeup_sources` deltas), wakeup reasons from dmesg, batterystats tops; full dumps in `raw/`.
   Written while the phone was away (owner at work); syntax checked, not run on the device yet.
+
+## 18/12/2026 — SurfaceFlinger pinned to the slow cores (stutter)
+
+- Symptom (owner, y2slte on 0.3.1): stutter when pulling the control center and leaving Spotify,
+  also at FHD+ 120 Hz. GPU not the limit (10-14% busy during the gestures even at the 0027 floors).
+- Perfetto trace (25 s, `out/diagnostics/lag-20261218/`; analysed with the official
+  `trace_processor_shell` v60 downloaded by hand to `out/tools/perfetto/`, diagnostics only, not part of the
+  builder): the SurfaceFlinger main thread was runnable for 3.1 s and core 6 was idle half of that time;
+  SystemUI main + RenderThread waited 3.4 s for a CPU. The main thread had affinity `0-5`.
+- Cause: the nezha `product/etc/build.prop` sets `ro.miui.affinity.sfui=0-5` and `ro.miui.affinity.sfre=0-5`,
+  read by `MiSurfaceFlingerImpl::initAffinityLimits` in `libmisurfaceflinger.so`. On the Snapdragon 8 Elite 0-5
+  are the performance cores (6-7 prime); on the Exynos 990 0-3 are the A55, 4-5 the A76, 6-7 the M5.
+- Live test (`taskset -p f0` on the SurfaceFlinger pid, owner's approval): owner "muito melhor, mal engasga";
+  SurfaceFlinger timeline janky frames 11.6% -> 7.3%, SurfaceFlinger scheduling jank 4.2% -> 2.7%, SystemUI
+  99th percentile 101 -> 65 ms (stats reset before each round, 60 Hz WQHD+).
+- New module `platforms/exynos990/port/product/SurfaceFlinger core affinity` (priority 37): both props to `4-7`.
+  In the port plan of y2s and y2slte; not built yet (next OTA).
+- Also seen, not changed: Spotify used ~0.9 core during the trace and kswapd0 ~6 s in 25 s (memory pressure,
+  1.2 GB available, 2.6 GB in swap after 12 h).

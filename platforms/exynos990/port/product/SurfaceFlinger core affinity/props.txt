@@ -1,0 +1,9 @@
+# libmisurfaceflinger (MiSurfaceFlingerImpl::initAffinityLimits) pins the SurfaceFlinger
+# main thread (sfui) and RenderEngine (sfre) to these CPU lists. The nezha build.prop sets
+# 0-5: on the Snapdragon 8 Elite those are the performance cores and 6-7 the prime ones.
+# On the Exynos 990 cores 0-3 are the Cortex-A55, 4-5 the Cortex-A76 and 6-7 the Mongoose
+# M5, so 0-5 kept the compositor on the slowest cores and off the big ones. A Perfetto trace
+# on y2slte (18/12/2026) showed the main thread runnable for 3.1 s in 25 s while core 6 was
+# idle half of that time; with 4-7 set live the janky frames fell from 11.6% to 7.3%.
+ro.miui.affinity.sfui=4-7
+ro.miui.affinity.sfre=4-7
