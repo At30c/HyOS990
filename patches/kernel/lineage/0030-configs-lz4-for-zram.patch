@@ -1,0 +1,22 @@
+From: At30c <At30c@users.noreply.github.com>
+Subject: [PATCH] configs: LZ4 crypto for zram
+
+The LineageOS vendor writes lz4 to /sys/block/zram0/comp_algorithm
+(init.exynos990.rc), but the kernel only had the LZ4 library (EROFS) and not
+the crypto API algorithm zram looks up, so the write failed and zram kept
+lzo-rle. With HyperOS swapping heavily (31 M swap-ins in 12 h on y2slte,
+18/12/2026) every swap-in pays the slower lzo-rle decompression.
+
+Signed-off-by: At30c <At30c@users.noreply.github.com>
+---
+diff --git a/arch/arm64/configs/hyos990.config b/arch/arm64/configs/hyos990.config
+--- a/arch/arm64/configs/hyos990.config
++++ b/arch/arm64/configs/hyos990.config
+@@ -14,3 +14,7 @@
+ CONFIG_VSOCKETS=y
+ CONFIG_VIRTIO_MMIO=y
+ CONFIG_VIRTIO_VSOCKETS=y
++# LZ4 for zram: the vendor writes lz4 to /sys/block/zram0/comp_algorithm, which needs the crypto
++# API algorithm (the LZ4 library alone, used by EROFS, is not enough); without it zram stays on
++# lzo-rle, slower to decompress on every swap-in.
++CONFIG_CRYPTO_LZ4=y

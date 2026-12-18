@@ -8063,3 +8063,11 @@ User request: continue the OTA project (ShitStockMod model).
   In the port plan of y2s and y2slte; not built yet (next OTA).
 - Also seen, not changed: Spotify used ~0.9 core during the trace and kswapd0 ~6 s in 25 s (memory pressure,
   1.2 GB available, 2.6 GB in swap after 12 h).
+
+## 18/12/2026 — Kernel 0030: LZ4 for zram
+
+- `patches/kernel/lineage/0030-configs-lz4-for-zram.patch`: `CONFIG_CRYPTO_LZ4=y` in `hyos990.config`. The LineageOS vendor
+  writes `lz4` to `/sys/block/zram0/comp_algorithm`, but the kernel only had the LZ4 library (EROFS), so zram stayed on
+  lzo-rle (`comp_algorithm` reads `lzo [lzo-rle]`); HyperOS swaps heavily (31 M swap-ins in 12 h on y2slte). README table
+  and SHA256SUMS updated; checked with `patch --dry-run` on the prepared fragment. Not built yet; the kernel repo
+  (`At30c/HyOS990-kernel`, branch `lineage`) gets it with the next sync.
