@@ -1,0 +1,46 @@
+From: HyOS990 <hyos990@hyos990>
+Date: Thu, 17 Dec 2026 22:30:00 -0300
+Subject: [PATCH 29/29] decon: keep the DECON configuration before a ShitBootloader test kernel
+
+The loader kernel (CONFIG_HYOS_LOADER) stops the DECON and DPP DMA before every kexec and resets the
+DECON. With decon.kexec_keep_config=1, which ShitBootloader 0.3.3 writes only before a one-shot test
+kernel, the stop skips the software reset, so the display output, the DSIM interface and the DSC
+set-up stay for a kernel that only restarts the scan-out (the HyAndSSM 6.18 bring-up on the S20+).
+The kexec of a slot kernel keeps the reset; the real kernel is not built with CONFIG_HYOS_LOADER.
+
+--- a/drivers/video/fbdev/exynos/dpu30/decon_core.c
++++ b/drivers/video/fbdev/exynos/dpu30/decon_core.c
+@@ -5941,6 +5941,17 @@
+ 	return 0;
+ }
+ 
++#if IS_ENABLED(CONFIG_HYOS_LOADER)
++/*
++ * HyOS990 (17/12/2026): decon.kexec_keep_config=1 (written by the ShitBootloader before it kexecs a
++ * one-shot test kernel) stops the DECON without the software reset, so its output, interface and
++ * DSC set-up stay for a kernel that only restarts the scan-out (the HyAndSSM 6.18 bring-up). The
++ * normal kexec of a slot kernel keeps the reset.
++ */
++static bool hyos_kexec_keep_config;
++module_param_named(kexec_keep_config, hyos_kexec_keep_config, bool, 0644);
++#endif
++
+ static void decon_shutdown(struct platform_device *pdev)
+ {
+ 	struct decon_device *decon = platform_get_drvdata(pdev);
+@@ -5961,11 +5972,13 @@
+ 		decon_hiber_block_exit(decon);
+ 		if (IS_DECON_ON_STATE(decon)) {
+ 			decon_to_psr_info(decon, &psr);
+-			if (decon_reg_stop(decon->id, decon->dt.out_idx[0], &psr, true, decon->lcd_info->fps) < 0)
++			if (decon_reg_stop(decon->id, decon->dt.out_idx[0], &psr, !hyos_kexec_keep_config,
++					   decon->lcd_info->fps) < 0)
+ 				decon_warn("%s: DECON did not stop\n", __func__);
+ 			decon_dpp_stop(decon, false);
+ 		}
+-		decon_info("%s: kexec, DECON stopped, DSIM and panel kept on\n", __func__);
++		decon_info("%s: kexec, DECON stopped%s, DSIM and panel kept on\n", __func__,
++			   hyos_kexec_keep_config ? " (configuration kept)" : "");
+ 		return;
+ 	}
+ #endif

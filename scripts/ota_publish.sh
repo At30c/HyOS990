@@ -167,6 +167,7 @@ save_base() {
     printf -- '- Saving the %s images as the next incremental base...\n' "$version" >&2
     grep -E '^[0-9a-f]{64}  [a-z_]+\.img$' "$origin" > "$tmp/SHA256SUMS"
     while read -r _ img; do cp -- "$images/$img" "$tmp/$img"; done < "$tmp/SHA256SUMS"
+    [[ ! -f $images/compression ]] || cp -- "$images/compression" "$tmp/compression"
     (cd -- "$tmp" && sha256sum --quiet -c SHA256SUMS) || { rm -rf -- "$tmp"; fail "the images in $images changed since the OTA was built; rebuild the OTA."; }
     printf 'version=%s\ntimestamp=%s\ndevice=%s\nsource=%s\n' "$version" "$ts" "$device" "$images" > "$tmp/base.txt"
     rm -rf -- "$target"; mv -- "$tmp" "$target"

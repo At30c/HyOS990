@@ -25,3 +25,4 @@ f4fac8b9e4f09011a88d2eb63c31e0e6e4a953f3edb49891ecf13cd9805d40d6  0024-configs-A
 5f4d8c88723678871cb8d01bc40097b288e3ab63b381f60487ec0b84cd78eb9a  0025-sec_ts-low-power-sensitivity-on-every-entry.patch
 d5a9d896af976487184d262df4050b0e704284c531839f7f55d21679da87d844  0027-hyperos_perf-boost-tail-and-higher-gpu-floors.patch
 9daec259eb0271bb72d7ac8bf611017b28db2cd799e7a5b094a6eca4a556669b  0028-thermal-no-tmu-in-the-sbl-loader-kernel.patch
+fda2400dc17e28ae28a87cc18b8792ae57451e136c9473a2db3d7b1f36c074da  0029-decon-keep-the-configuration-for-a-test-kernel.patch

@@ -1,0 +1,293 @@
+From: HyOS990
+Subject: [PATCH] hyos990: shift-aware deltas (source blocks at any offset)
+
+create_delta_operations compared each 2 MiB target chunk only with the source chunk at the same
+offset. In an EROFS image a file that grows moves every later file, so almost the whole partition
+became REPLACE operations and incremental OTAs were nearly as big as full ones (18/12/2026). Every
+4 KiB source block is now indexed (fixed-seed ahash, checked byte for byte before use): a chunk found
+entirely in the source is one SOURCE_COPY with the real source extents, and a chunk found in part is
+diffed against the source window at the offset most of its found blocks agree on. The run prints how
+many blocks were copied, diffed and replaced.
+---
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -407,8 +407,83 @@
+     data.iter().all(|&b| b == 0)
+ }
+ 
+-fn blocks_equal(block1: &[u8], block2: &[u8]) -> bool {
+-    block1 == block2
++/*
++ * HyOS990 (patch 0004, 18/12/2026): shift-aware deltas. The original tool compared each target chunk
++ * only with the source chunk at the same offset, so a file that grew in an EROFS image moved every
++ * later file and turned the rest of the partition into REPLACE operations. Every 4 KiB source block
++ * is now indexed by a fixed-seed hash: a target chunk whose blocks all exist somewhere in the source
++ * becomes one SOURCE_COPY with those source extents (each block is compared byte for byte first),
++ * and a chunk only partly found is diffed (SOURCE_BSDIFF) against the source window at the offset
++ * most of its found blocks agree on. update_engine reads source extents at any position; without
++ * merge operations a VABC copy is written as data in the COW, as before.
++ */
++struct SourceIndex {
++    map: AHashMap<u64, u32>,
++    blocks: u64,
++}
++
++fn block_key(block: &[u8]) -> u64 {
++    ahash::RandomState::with_seeds(0x4859_4f53, 0x3939_3030, 0x7061_796c, 0x6f61_6421).hash_one(block)
++}
++
++fn build_source_index(reader: &mut FileReader, size: u64, block_size: u32) -> Result<SourceIndex> {
++    let bs = block_size as u64;
++    let blocks = size / bs;
++    let mut map = AHashMap::with_capacity(blocks as usize);
++    let mut b = 0u64;
++    while b < blocks {
++        let n = 2048u64.min(blocks - b);
++        let data = reader.read_chunk(b * bs, (n * bs) as usize)?;
++        for i in 0..(data.len() / bs as usize) {
++            let blk = &data[i * bs as usize..(i + 1) * bs as usize];
++            map.entry(block_key(blk)).or_insert((b + i as u64) as u32);
++        }
++        b += n;
++    }
++    Ok(SourceIndex { map, blocks })
++}
++
++fn merge_extents(blocks: &[u32]) -> Vec<Extent> {
++    let mut extents: Vec<Extent> = Vec::new();
++    let mut start = blocks[0] as u64;
++    let mut len = 1u64;
++    for &b in &blocks[1..] {
++        if b as u64 == start + len {
++            len += 1;
++        } else {
++            extents.push(Extent { start_block: Some(start), num_blocks: Some(len) });
++            start = b as u64;
++            len = 1;
++        }
++    }
++    extents.push(Extent { start_block: Some(start), num_blocks: Some(len) });
++    extents
++}
++
++fn replace_operation(
++    target_chunk: &[u8],
++    current_block: u64,
++    num_blocks: u64,
++    aligned_size: u64,
++    compression_method: &str,
++    compression_level: i32,
++    temp_manager: &TempFileManager,
++) -> Result<(InstallOperation, PathBuf, u64)> {
++    let compressed_target = compress_data(target_chunk, compression_method, compression_level)?;
++    let hash = calculate_hash_from_data(&compressed_target);
++    let temp_path = temp_manager.create_temp_file(&compressed_target)?;
++    let operation = InstallOperation {
++        r#type: get_operation_type(compression_method) as i32,
++        data_offset: Some(0),
++        data_length: Some(compressed_target.len() as u64),
++        src_extents: Vec::new(),
++        src_length: None,
++        dst_extents: vec![Extent { start_block: Some(current_block), num_blocks: Some(num_blocks) }],
++        dst_length: Some(aligned_size),
++        data_sha256_hash: Some(hash),
++        src_sha256_hash: None,
++    };
++    Ok((operation, temp_path, compressed_target.len() as u64))
+ }
+ 
+ fn create_delta_operations(
+@@ -425,12 +500,15 @@
+     mmap_threshold: u64,
+ ) -> Result<Vec<(InstallOperation, PathBuf, u64)>> {
+     let mut operations = Vec::new();
++    let bs = block_size as usize;
+ 
+     let chunk_size =
+         ((target_chunk_size + block_size as u64 - 1) / block_size as u64) * block_size as u64;
+ 
+     let mut source_reader = FileReader::new(source_path, mmap_threshold)?;
+     let mut target_reader = FileReader::new(target_path, mmap_threshold)?;
++    let index = build_source_index(&mut source_reader, source_size, block_size)?;
++    let (mut copies, mut diffs, mut replaces) = (0u64, 0u64, 0u64);
+ 
+     let mut target_offset = 0u64;
+     let mut current_block = 0u64;
+@@ -464,26 +542,33 @@
+                 data_sha256_hash: None,
+                 src_sha256_hash: None,
+             };
+-
+             operations.push((operation, PathBuf::new(), 0));
+-        } else if target_offset < source_size {
+-            let source_chunk_size = (source_size - target_offset).min(this_chunk_size);
+-            let mut source_chunk =
+-                source_reader.read_chunk(target_offset, source_chunk_size as usize)?;
+-
+-            source_chunk.resize(aligned_size as usize, 0);
+-
+-            if blocks_equal(&source_chunk, &target_chunk) {
+-                let src_hash = calculate_hash_from_data(&source_chunk);
++        } else if index.blocks == 0 {
++            operations.push(replace_operation(&target_chunk, current_block, num_blocks, aligned_size,
++                compression_method, compression_level, temp_manager)?);
++            replaces += num_blocks;
++        } else {
++            // Where each target block exists in the source (checked byte for byte).
++            let mut found: Vec<Option<u32>> = Vec::with_capacity(num_blocks as usize);
++            for i in 0..num_blocks as usize {
++                let blk = &target_chunk[i * bs..(i + 1) * bs];
++                let hit = match index.map.get(&block_key(blk)) {
++                    Some(&s) => {
++                        let src = source_reader.read_chunk(s as u64 * block_size as u64, bs)?;
++                        if src.as_slice() == blk { Some(s) } else { None }
++                    }
++                    None => None,
++                };
++                found.push(hit);
++            }
+ 
++            if found.iter().all(|f| f.is_some()) {
++                let src_blocks: Vec<u32> = found.iter().map(|f| f.unwrap()).collect();
+                 let operation = InstallOperation {
+                     r#type: install_operation::Type::SourceCopy as i32,
+                     data_offset: None,
+                     data_length: None,
+-                    src_extents: vec![Extent {
+-                        start_block: Some(current_block),
+-                        num_blocks: Some(num_blocks),
+-                    }],
++                    src_extents: merge_extents(&src_blocks),
+                     src_length: Some(aligned_size),
+                     dst_extents: vec![Extent {
+                         start_block: Some(current_block),
+@@ -491,31 +576,49 @@
+                     }],
+                     dst_length: Some(aligned_size),
+                     data_sha256_hash: None,
+-                    src_sha256_hash: Some(src_hash),
++                    // The source extents hold exactly the target data.
++                    src_sha256_hash: Some(calculate_hash_from_data(&target_chunk)),
+                 };
+-
+                 operations.push((operation, PathBuf::new(), 0));
++                copies += num_blocks;
+             } else {
++                // Source window: the offset most found blocks agree on (same offset when none is found).
++                let mut votes: AHashMap<i64, u32> = AHashMap::new();
++                for (i, f) in found.iter().enumerate() {
++                    if let Some(s) = f {
++                        *votes.entry(*s as i64 - (current_block as i64 + i as i64)).or_insert(0) += 1;
++                    }
++                }
++                let shift = votes
++                    .into_iter()
++                    .max_by_key(|&(d, c)| (c, -d.abs()))
++                    .map(|(d, _)| d)
++                    .unwrap_or(0);
++                let mut win_start = (current_block as i64 + shift).max(0) as u64;
++                let win_blocks = num_blocks.min(index.blocks);
++                if win_start + win_blocks > index.blocks {
++                    win_start = index.blocks - win_blocks;
++                }
++                let source_window = source_reader.read_chunk(win_start * block_size as u64,
++                    (win_blocks * block_size as u64) as usize)?;
++
+                 let mut patch_data = Vec::new();
+-                bsdiff_android::diff(&source_chunk, &target_chunk, &mut patch_data)
++                bsdiff_android::diff(&source_window, &target_chunk, &mut patch_data)
+                     .context("Failed to generate bsdiff patch")?;
+ 
+-                let use_bsdiff = patch_data.len() < (aligned_size as usize * 3 / 4);
+-
+-                if use_bsdiff {
++                if patch_data.len() < (aligned_size as usize * 3 / 4) {
+                     let patch_hash = calculate_hash_from_data(&patch_data);
+-                    let src_hash = calculate_hash_from_data(&source_chunk);
++                    let src_hash = calculate_hash_from_data(&source_window);
+                     let temp_path = temp_manager.create_temp_file(&patch_data)?;
+-
+                     let operation = InstallOperation {
+                         r#type: install_operation::Type::SourceBsdiff as i32,
+                         data_offset: Some(0),
+                         data_length: Some(patch_data.len() as u64),
+                         src_extents: vec![Extent {
+-                            start_block: Some(current_block),
+-                            num_blocks: Some(num_blocks),
++                            start_block: Some(win_start),
++                            num_blocks: Some(win_blocks),
+                         }],
+-                        src_length: Some(aligned_size),
++                        src_length: Some(win_blocks * block_size as u64),
+                         dst_extents: vec![Extent {
+                             start_block: Some(current_block),
+                             num_blocks: Some(num_blocks),
+@@ -524,60 +627,24 @@
+                         data_sha256_hash: Some(patch_hash),
+                         src_sha256_hash: Some(src_hash),
+                     };
+-
+                     operations.push((operation, temp_path, patch_data.len() as u64));
++                    diffs += num_blocks;
+                 } else {
+-                    let compressed_target =
+-                        compress_data(&target_chunk, compression_method, compression_level)?;
+-                    let hash = calculate_hash_from_data(&compressed_target);
+-                    let temp_path = temp_manager.create_temp_file(&compressed_target)?;
+-
+-                    let operation = InstallOperation {
+-                        r#type: get_operation_type(compression_method) as i32,
+-                        data_offset: Some(0),
+-                        data_length: Some(compressed_target.len() as u64),
+-                        src_extents: Vec::new(),
+-                        src_length: None,
+-                        dst_extents: vec![Extent {
+-                            start_block: Some(current_block),
+-                            num_blocks: Some(num_blocks),
+-                        }],
+-                        dst_length: Some(aligned_size),
+-                        data_sha256_hash: Some(hash),
+-                        src_sha256_hash: None,
+-                    };
+-
+-                    operations.push((operation, temp_path, compressed_target.len() as u64));
++                    operations.push(replace_operation(&target_chunk, current_block, num_blocks,
++                        aligned_size, compression_method, compression_level, temp_manager)?);
++                    replaces += num_blocks;
+                 }
+             }
+-        } else {
+-            let compressed_target =
+-                compress_data(&target_chunk, compression_method, compression_level)?;
+-            let hash = calculate_hash_from_data(&compressed_target);
+-            let temp_path = temp_manager.create_temp_file(&compressed_target)?;
+-
+-            let operation = InstallOperation {
+-                r#type: get_operation_type(compression_method) as i32,
+-                data_offset: Some(0),
+-                data_length: Some(compressed_target.len() as u64),
+-                src_extents: Vec::new(),
+-                src_length: None,
+-                dst_extents: vec![Extent {
+-                    start_block: Some(current_block),
+-                    num_blocks: Some(num_blocks),
+-                }],
+-                dst_length: Some(aligned_size),
+-                data_sha256_hash: Some(hash),
+-                src_sha256_hash: None,
+-            };
+-
+-            operations.push((operation, temp_path, compressed_target.len() as u64));
+         }
+ 
+         target_offset += this_chunk_size;
+         current_block += num_blocks;
+     }
+ 
++    println!(
++        "  delta: {} blocks copied, {} diffed, {} replaced",
++        copies, diffs, replaces
++    );
+     Ok(operations)
+ }
+ 

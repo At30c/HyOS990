@@ -7983,3 +7983,44 @@ User request: continue the OTA project (ShitStockMod model).
   stuck after the first one). Fixed.
 - 0026 (pushed in 110d233) did not fix it in either form (re-init on resume, TMU kept running across
   suspend) and was removed from the series; 0028 applies without it.
+
+## 17/12/2026 — Lineage kernel patch 0029 (loader kernel: keep the DECON configuration for a test kernel)
+
+- `patches/kernel/lineage/0029-decon-keep-the-configuration-for-a-test-kernel.patch` (README, SHA256SUMS): in the
+  ShitBootloader loader kernel (`CONFIG_HYOS_LOADER`), `decon.kexec_keep_config=1` makes the kexec shutdown stop the
+  DECON without its software reset. ShitBootloader 0.3.3 sets it only before a one-shot test kernel (HyAndSSM 6.18
+  display bring-up); slot kexecs keep the reset, and the real kernel is not built with `CONFIG_HYOS_LOADER`.
+- Loader kernel rebuilt (`scripts/lineage_kernel.sh y2slte --loader`, `out/logs/loader-kernel-0029.log`,
+  Image 608898bf…); on the device in ShitBootloader 0.3.3, normal boots unchanged. The system's
+  `system/etc/hyos990/loader.img` (0.3.1 OTA) still carries the 0028 loader; the next system build carries 0029.
+
+## 18/12/2026 — Small incremental OTAs; 0.3.1 published
+
+- Cause of the near-full incrementals (owner report): the 0.3.1 images were built with `--fast` (EROFS plain lz4)
+  and the 0.3.0 base without it (lz4hc,9). The 238 odm files were identical byte for byte, yet the same file took
+  589,824 bytes in 0.3.0 and 651,264 in 0.3.1, so every compressed block differed (block reuse 0-7%). With the same
+  compression, product, system_ext, vendor, odm and mi_ext reuse 99.6-100% of the 0.3.0 blocks at the same offset,
+  but system only 35% (94% at any offset: files moved). The payload_packer compared each 2 MiB target chunk only
+  with the source chunk at the same offset, so moved data became REPLACE.
+- `patches/ota/payload_packer/0004-hyos990-shift-aware-delta.patch` (own): every 4 KiB source block indexed
+  (fixed-seed ahash, checked byte for byte); a chunk found entirely becomes one SOURCE_COPY with the real source
+  extents, a chunk found in part is diffed against the source window at the offset most of its blocks agree on; the
+  run prints copied/diffed/replaced blocks. No merge operations, as before (VABC copies written as COW data).
+- `scripts/images.sh` writes `compression` (lz4hc,9 or lz4) next to the images, `ota_publish.sh save-base` keeps it,
+  and `scripts/ota_payload.sh` refuses `--fast` images (HYOS_OTA_ALLOW_FAST=1 for tests) and a base with another
+  compression. `out/ota/base/0.3.0/compression` was written by hand (lz4hc,9, checked by the block comparison).
+- cargo/rustc were missing from the WSL distribution (group `ota-payload`); installed with
+  `scripts/dependencies.sh install ota-payload`.
+- 0.3.1 rebuilt from the images stage without `--fast` (`out/logs/local-build-20261218/`; the previous `--fast` OTA
+  run died when the PC was shut down): full 6.11 GB, incremental from 0.3.0 **227 MB** (about 6 GB before). Checked
+  off the device: payload_dumper 0.8.4 with `diff_ota` (built in `out/tools/ota/dumper`) applied the incremental to
+  the 0.3.0 images and all eight results are identical to the 0.3.1 images. Published as the latest release of
+  At30c/HyOS990-OTA (timestamp 1797583964; the live manifest answers 0.3.1 with the 0.3.0 incremental); the 0.3.1
+  images are the new base (lz4hc,9). Contents: kernel 0027 and 0028, the Dolby wrapper fix (lib and lib64), and the
+  system loader is ShitBootloader 0.3.3 on the 0029 loader kernel (the images stage builds it from the
+  ShitBootloader working tree). Not installed on the device yet.
+- Dolby: the KernelSU module (v2) did run on this kernel and bind-mounted the fixed 32-bit wrapper, but the crash
+  came from the 64-bit one (`/vendor/lib64/soundfx/libswdap_hyos.so`); both mounted live on 18/12, audio stable.
+  The earlier note that KernelSU module scripts never run here is wrong for this kernel.
+- Next: chunks found in part still go REPLACE (bsdiff never won); copying their found blocks and replacing only the
+  missing ones would bring the incremental near the ~65 MB of new data.

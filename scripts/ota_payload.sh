@@ -111,6 +111,10 @@ version=$(sed -n 's/^version=//p' "$info"); ts=$(sed -n 's/^timestamp=//p' "$inf
 info_device=$(sed -n 's/^device=//p' "$info")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $ts =~ ^[0-9]+$ && $info_device == "$device" ]] || \
     { echo "Error: unexpected $info for $device." >&2; exit 1; }
+# Release images use the default compression: --fast (lz4) images are bigger and break the next incremental.
+if [[ $(cat -- "$images/compression" 2>/dev/null || true) == lz4 && -z ${HYOS_OTA_ALLOW_FAST:-} ]]; then
+    echo "Error: $images was built with --fast; rebuild the images without it (HYOS_OTA_ALLOW_FAST=1 for tests)." >&2; exit 1
+fi
 # The images must be the ones of this port (same build stamp inside system.img).
 img_ts=$(dump.erofs --cat --path=/system/etc/hyos_build_info.txt "$images/system.img" 2>/dev/null | sed -n 's/^timestamp=//p')
 [[ -z $img_ts || $img_ts == "$ts" ]] || { echo "Error: $images/system.img ($img_ts) is not the build of $port_fs ($ts)." >&2; exit 1; }
@@ -123,6 +127,13 @@ if [[ -n $base_dir ]]; then
     (( base_ts < ts )) || { echo "Error: the base ($base_ts) is not older than this build ($ts)." >&2; exit 1; }
     [[ ! -f $base_dir/SHA256SUMS ]] || (cd -- "$base_dir" && sha256sum --quiet -c SHA256SUMS) || \
         { echo "Error: the base images in $base_dir do not match their SHA256SUMS." >&2; exit 1; }
+    # Same EROFS compression on both sides (scripts/images.sh writes it): lz4 images (--fast) against an
+    # lz4hc base made every compressed block differ and the 0.3.1 incremental nearly a full image.
+    base_comp=$(cat -- "$base_dir/compression" 2>/dev/null || true)
+    img_comp=$(cat -- "$images/compression" 2>/dev/null || true)
+    if [[ -n $base_comp && -n $img_comp && $base_comp != "$img_comp" ]]; then
+        echo "Error: the base images use $base_comp and these use $img_comp (rebuild the images without --fast)." >&2; exit 1
+    fi
     raw_images "$base_dir" "$work/source" "${delta_full[@]}" > /dev/null
 fi
 

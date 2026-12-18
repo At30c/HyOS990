@@ -180,6 +180,9 @@ for part in $(printf '%s\n' "${!BASE[@]}" | LC_ALL=C sort); do
     printf '%s\t%s\t%s\n' "$part" "$fs" "$(stat -c %s -- "$img")" >> "$output/images.txt.tmp"
 done
 mv -- "$output/images.txt.tmp" "$output/images.txt"
+# EROFS compression of these images (lz4hc,9, or lz4 with --fast): scripts/ota_payload.sh refuses an incremental
+# whose base used another one, since every compressed block then differs (0.3.1, 18/12/2026).
+printf '%s\n' "$level" > "$output/compression"
 info "Images in $output:"
 while IFS=$'\t' read -r p f s; do info "  $p ($f): $(hyos_human_bytes "$s")"; done < "$output/images.txt"
 printf '%s\n' "$output"

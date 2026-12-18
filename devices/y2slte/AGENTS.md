@@ -672,3 +672,15 @@ newest last.
   through the kexec (`sbl.kexec=1`, kernel #26); three forced deep suspends: every zone kept real readings
   after each resume (86 -> 63, 62 -> 49, 50 -> 46 C). Fixed. The phone keeps this loader; the fixed Dolby
   wrapper is bind-mounted until the next image.
+
+## 17/12/2026 — D2TW: direct boot without the ShitBootloader rules the loader out
+
+- Hypothesis tested: the loader kernel probes the `sec_ts` touch chip before the kexec (as it did with the
+  TMU, fixed by `0028`), leaving it in a bad state after long idle periods.
+- The owner flashed `boot_direct_0.3.0.img` (the 0.3.0 kernel straight in `boot`, no loader, no kexec) and
+  used it with long idle periods: double tap to wake still fails after hours idle and is slow to wake, the
+  owner felt it was even worse. The loader is not the cause.
+- Remaining hypothesis: the `sec_ts` LPM path waits up to 500 ms for the system to resume and drops the
+  gesture (`LPM: pm resume is not handled`); needs a kernel log captured right after a real failure (connect
+  the cable before waking the screen another way). Not done yet.
+- Before installing 0.3.1 the owner must flash `boot_loader_0028.img` back to `boot`.
