@@ -1147,3 +1147,11 @@ patches are GPL-2.0, and the Android sources and patches are Apache-2.0. `securi
 public AOSP test keys; release builds are signed with private keys that are not in this repository.
 Own source files carry `SPDX-License-Identifier: GPL-3.0-or-later`; files without that line and with no
 other license header are covered by the same license.
+
+### Battery drain report
+
+`scripts/battery_report.sh start` (resets batterystats and saves the kernel counters) and, after a
+period of use or a night idle, `scripts/battery_report.sh report`: `out/battery-report/<UTC time>/`
+with `summary.txt` (drain per hour, suspend count, the wakeup sources that kept the phone awake
+longest, the most frequent wakeup reasons, batterystats tops) and `raw/` with the full dumps. Root
+(KernelSU) is needed for the kernel counters. Group `device-check`.

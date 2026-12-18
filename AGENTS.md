@@ -8037,3 +8037,10 @@ User request: continue the OTA project (ShitStockMod model).
   identical to the 0.3.1 images. A clean checkout with 0001-0005 reproduces the tested source; the packer was
   reinstalled with `scripts/payload_packer.sh`. Not yet used for a published OTA or applied on the device:
   `BROTLI_BSDIFF` is new for update_engine here (it shares the SOURCE_BSDIFF code path in AOSP).
+
+## 18/12/2026 — scripts/battery_report.sh
+
+- New read-only battery drain report over ADB (start/report around a period of use or a night idle): drain per
+  hour, suspend statistics, the wakeup sources with the most active time during the period (from
+  `/sys/kernel/debug/wakeup_sources` deltas), wakeup reasons from dmesg, batterystats tops; full dumps in `raw/`.
+  Written while the phone was away (owner at work); syntax checked, not run on the device yet.
