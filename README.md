@@ -373,6 +373,11 @@ downloads. `out/` is ignored by Git.
    `bash scripts/lineage_kernel.sh y2slte --loader` builds the ShitBootloader loader kernel instead
    (`configs/kernel/lineage/loader.config`, no secure world; `out/kernel/out-lineage/y2slte-loader/Image`),
    which only shows the SBL menu and starts the real kernel with kexec. It is not part of the stages.
+   Both variants skip the build when nothing changed: `out-lineage/<variant>/inputs.sha256` keeps a key
+   of the pinned commit, the series, the defconfig and fragment names, the loader fragment, the DTB/DTBO
+   tables, the compiler, the make arguments and the script; with the same key and intact outputs the
+   script prints "Kernel unchanged" and exits. A local edit inside the kernel checkout is not part of
+   the key: delete that file to force a build.
 5. `base`: copies each partition base (`scripts/port.conf`) to the work_dir
    `out/port/<device>-lineage/`; it only copies again the partition whose extraction changed.
 6. `patches`: applies the modules from `port/<partition>/<module>/` by priority and

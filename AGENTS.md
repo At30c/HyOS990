@@ -8080,3 +8080,14 @@ User request: continue the OTA project (ShitStockMod model).
 - A `drop_caches` diagnostics patch (`0031`, one test kernel, not committed) showed nobody writes `drop_caches`; the
   rising "drop_pagecache" was pgrotated under the shifted names. Removed from the series. Details in devices/y2slte/AGENTS.md.
 - Checked with `patch --dry-run`; kernel and slot image being built.
+
+## 18/12/2026 — lineage_kernel.sh skips unchanged builds
+
+- Owner's request: `scripts/kernel_slot.sh` rebuilt the loader kernel (LTO link, ~1.5 min or more) on every call.
+  `scripts/lineage_kernel.sh` now hashes its inputs (pinned commit, platform and device series, variant, defconfig and
+  fragment names, `loader.config` for the loader, the DTB/DTBO tables otherwise, `clang --version`, the make arguments
+  and the script itself) into `out/kernel/out-lineage/<variant>/inputs.sha256`, written after a successful build. With
+  the same key, the outputs present and `SHA256SUMS` matching, it prints "Kernel unchanged (<variant>), build skipped"
+  and exits. Edits made by hand inside the checkout are not in the key (delete `inputs.sha256` to force). Side effect:
+  the Image (and its `#N` build counter) no longer changes between identical builds, which keeps OTA deltas small.
+- Test on y2slte: normal 84 s then skipped in 0 s; loader 94 s then skipped in 1 s. README stage 4 updated.

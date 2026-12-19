@@ -113,6 +113,33 @@ make_args=(-C "$src" O="$build" ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache $C/clang
 # imported legacy commit e5f5ec998de8: code 30401 (30000 + commit count + 289, as the ExtremeKRNL
 # build of the same commit reported) and the closest upstream tag, v3.4.0-legacy (01/12/2026).
 make_args+=(KSU_VERSION_OVERRIDE=30401 KSU_VERSION_TAG_OVERRIDE=v3.4.0-legacy)
+# Skip an unchanged build (18/12/2026, owner's request: kernel_slot.sh rebuilt the loader kernel on
+# every call). The key covers what the build reads from outside the patched tree: the pinned commit,
+# the platform and device series (both already in $series), the variant, the defconfig and fragment
+# names, the loader fragment, the DTB/DTBO tables, the compiler, the make arguments and this script.
+# The defconfig and fragments themselves live in the tree, which only changes through the series.
+# A local edit inside the checkout is not seen: delete out-lineage/<variant>/inputs.sha256 to force.
+inputs=$( {
+    printf '%s\n' "$kernel_commit" "$series" "$variant" "$HYOS_PLAT_KERNEL_DEFCONFIG" \
+        "$HYOS_DEV_KERNEL_DEVICE_FRAGMENT" "${HYOS_PLAT_KERNEL_FRAGMENT:-}" "${make_args[*]}"
+    "$C/clang" --version | sed -n 1p
+    if (( loader )); then
+        cat -- "$root/${HYOS_PLAT_KERNEL_LOADER_CONFIG:?the platform has no KERNEL_LOADER_CONFIG}"
+    else
+        cat -- "$root/$HYOS_PLAT_KERNEL_DTB_TABLE" "$root/$HYOS_DEV_KERNEL_DTBO_TABLE"
+    fi
+    cat -- "${BASH_SOURCE[0]}"
+} | sha256sum | cut -c1-64)
+outputs=(Image origin.txt)
+(( loader )) || outputs+=(dtb.img dtbo.img)
+unchanged=1
+for f in "${outputs[@]}"; do [[ -s $out/$f ]] || unchanged=0; done
+if (( unchanged )) && [[ $(cat "$out/inputs.sha256" 2>/dev/null) == "$inputs" ]] &&
+    (cd "$out" && sha256sum --quiet -c SHA256SUMS 2>/dev/null); then
+    printf 'Kernel unchanged (%s), build skipped: %s\n' "$variant" "$out"
+    exit 0
+fi
+rm -f -- "$out/inputs.sha256"
 make "${make_args[@]}" "$HYOS_PLAT_KERNEL_DEFCONFIG" "$HYOS_DEV_KERNEL_DEVICE_FRAGMENT" ${HYOS_PLAT_KERNEL_FRAGMENT:-}
 if (( loader )); then
     # The loader fragment goes on top; olddefconfig drops whatever depended on the removed parts.
@@ -129,6 +156,7 @@ if (( loader )); then
         strings -n 8 "$out/Image" | awk "/Linux version/ && !found { print; found = 1 }"
     } > "$out/origin.txt"
     (cd "$out" && sha256sum Image > SHA256SUMS)
+    printf '%s\n' "$inputs" > "$out/inputs.sha256"
     printf "Loader kernel built: %s\n" "$out"
     exit 0
 fi
@@ -150,4 +178,5 @@ cp -- "$build/arch/arm64/boot/Image" "$out/Image"
     strings -n 8 "$out/Image" | awk '/Linux version/ && !found { print; found = 1 }'
 } > "$out/origin.txt"
 (cd "$out" && sha256sum Image dtb.img dtbo.img > SHA256SUMS)
+printf '%s\n' "$inputs" > "$out/inputs.sha256"
 printf 'LineageOS kernel built: %s\n' "$out"
