@@ -8127,3 +8127,9 @@ User request: continue the OTA project (ShitStockMod model).
   default. The module (checked in isolation, refuses a second run) and the new defaults are not on the device yet.
 - The owner preferred the kernel over a replacement `libxqos` (kept out of the tree, `out/analysis/xqos-library`).
 - `scripts/kernel_slot.sh --slot-only`: only `boot_slot.img`, without rebuilding the loader kernel, for test kernels.
+
+## 19/12/2026 — Kernel 0034 (backlight uevent) and level 10 in 0033
+
+- `0034`: a brightness written through sysfs no longer sends a uevent. `0033`: SurfaceFlinger may mark its own threads
+  with the composition level; a higher level preempts a lower one. Tested on y2slte as slot kernel #35
+  (devices/y2slte/AGENTS.md, `docs/hyperos-perf/thread-qos.md`).

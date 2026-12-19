@@ -14,6 +14,8 @@ a fresh install, from its full ZIP ([install guide](install.md)). What works tod
 - App launch: the system threads that start an app no longer wait on the slow CPU cores.
 - Animations: the HyperOS boost for the app that draws an animation (control center, recents, opening and
   closing apps) now works on this kernel; control center frames are about 20% to 35% faster in our test.
+- Apps: the screen compositor no longer waits for a free CPU core, and the automatic brightness no longer
+  wakes a system service at every step; far fewer stutters in the Spotify player in our test.
 
 ## 0.3.1 (18/12/2026)
 

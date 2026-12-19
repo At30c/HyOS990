@@ -1,3 +1,4 @@
+| `0034` | backlight: no uevent for a brightness written by userspace. The Composer HAL writes it on every step of the automatic brightness and ueventd spends about 7 ms of cpu on each one (`devices/y2slte/AGENTS.md`, 19/12/2026) | own |
 | `0033` | `/dev/xr_fbt`, the HyperOS thread QoS device, on the Samsung EMS scheduler: the threads `SchedBoostService` marks while an animation runs prefer the fast cores, get a 60% util and frequency margin and preempt the others. Live tunables in `/sys/module/xr_fbt/parameters`. Needs `vendor/Xiaomi thread QoS device` for the node. See `docs/hyperos-perf/thread-qos.md` | own |
 # HyOS990 series for the LineageOS kernel
 

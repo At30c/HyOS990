@@ -28,4 +28,5 @@ d5a9d896af976487184d262df4050b0e704284c531839f7f55d21679da87d844  0027-hyperos_p
 fda2400dc17e28ae28a87cc18b8792ae57451e136c9473a2db3d7b1f36c074da  0029-decon-keep-the-configuration-for-a-test-kernel.patch
 15a51de600a7556d2b95b170e646befd23ecd2354b2068abbb0ee458679046fe  0030-configs-lz4-for-zram.patch
 76c4b4c8755fb7545c2075cc9c67872f1d8fa2cba1edc2275cccec42c1ebd5c2  0032-vmstat-name-for-nr_indirectly_reclaimable.patch
-44a5c40e2ed4a51970ff001f306fb1837ddc3de70243015184aa8fa268574b46  0033-xr_fbt-thread-qos-on-the-exynos-scheduler.patch
+06cb7004c21cbb5cfd9d1680b89c883c336e44c6521093e03097a7e8a4b23fd5  0033-xr_fbt-thread-qos-on-the-exynos-scheduler.patch
+63e1677331b38c8cc5b5871ec8d1818655250630964f9cba2c2fbfc28e7bf523  0034-backlight-no-uevent-for-sysfs-brightness.patch

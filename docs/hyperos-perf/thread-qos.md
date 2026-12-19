@@ -28,16 +28,20 @@ Levels: 0 normal, 3-5 high, 6 draw without focus, 7 input, 8 animation, 9 draw w
 ## Driver
 
 Kernel patch `0033` (`drivers/xiaomi/xr_fbt`, our own code). The driver stores the level in the task;
-from level 8 up the scheduler hooks (`include/linux/hyos_qos.h`) act on it:
+from level 8 up the EMS hooks (`include/linux/hyos_qos.h`) act on it:
 
 - the thread takes the fast cores (capacity above the lowest) while one of them has room, with the
   EMS PERF policy; otherwise the normal choice stands;
 - a util margin (`task_boost`) and a frequency margin on the core where it is queued (`freq_boost`);
-- it preempts unmarked threads on wakeup. It stays CFS, so a thread that never sleeps cannot
+- it preempts threads of a lower level on wakeup. It stays CFS, so a thread that never sleeps cannot
   starve the others.
 
-A request for another process needs `CAP_SYS_NICE`. Threads that mark themselves (libhwui, libgui,
-SurfaceFlinger) are accepted and ignored: they never release the level and would hold the fast cores.
+Level 10 (composition) only gets the fast cores and the preemption, no margins: it runs on every frame.
+
+A request for another process needs `CAP_SYS_NICE`. Threads that mark themselves (libhwui, libgui) are
+accepted and ignored: they never release the level and would hold the fast cores. The exception is
+level 10 with `CAP_SYS_NICE`, which SurfaceFlinger sets on its own threads: every app waits for it to
+give a buffer back.
 
 `/sys/module/xr_fbt/parameters` (root): `enabled`, `task_boost`, `freq_boost` (0-100, default 60),
 `prefer_fast`, `preempt`, and the read-only counter `boosts`. The node gets 0666 and the HyperOS type
@@ -62,3 +66,16 @@ The janky frame percentage barely moves (1.26% to 1.22% idle, 1.99% to 1.81% bus
 test is nearly the same in every run. A replacement `libxqos` that only set the affinity and
 `SCHED_FIFO` from userspace was tried first: p95 51 to 44 ms idle, and worse than nothing when busy
 (66 to 74 ms). Battery cost not measured.
+
+Spotify player, 35 s of the same gestures recorded by hand before and after (Perfetto), y2slte. Four
+things changed together (level 10 for SurfaceFlinger, patch `0034`, Spotify compiled with
+`-m speed`, a fresh boot), so this shows the total and not the share of each:
+
+| | Before | After |
+|---|---|---|
+| Main thread frames over 16 ms | 293 of 1,239 | 54 of 1,419 |
+| Over 50 ms / over 100 ms | 40 / 14 | 5 / 1 |
+| Longest frame | 352 ms | 133 ms |
+| SurfaceFlinger waiting for a cpu | 6,490 ms | 378 ms |
+| Render thread waiting for a buffer | 8,356 ms, 340 ms at worst | 350 ms, 17 ms at worst |
+| ueventd cpu | 5,639 ms | below the top 16 |

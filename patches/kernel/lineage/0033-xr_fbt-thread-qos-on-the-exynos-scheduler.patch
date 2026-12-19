@@ -7,7 +7,8 @@ animation (control center, island, recents, app start) through libxqos, one ioct
 /dev/xr_fbt. The device only exists in Xiaomi kernels, so every request was dropped ("QoS device not
 available"). The driver stores the level in the task and the EMS hooks act on it: fast cpus first
 while they have room, the PERF policy, a util margin, a higher frequency on the cpu where the thread
-is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunables in
+is queued and wakeup preemption over lower levels. SurfaceFlinger may mark its own threads with the
+composition level, which only gives the fast cpus and the preemption. Threads stay CFS. Tunables in
 /sys/module/xr_fbt/parameters. Interface read from the ioctls of libxqos.so; no Xiaomi code.
 
 --- a/drivers/xiaomi/Kconfig
@@ -46,7 +47,7 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
 +obj-$(CONFIG_HYOS_XR_FBT) += xr_fbt.o
 --- /dev/null
 +++ b/drivers/xiaomi/xr_fbt/xr_fbt.c
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,168 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HyOS990: /dev/xr_fbt, the thread QoS device of HyperOS, on the Samsung EMS scheduler.
@@ -57,8 +58,9 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
 + * android.urm.QosLevelV2; this is not Xiaomi code.
 + *
 + * The driver only stores the level in the task. The scheduler hooks (include/linux/hyos_qos.h) give
-+ * a marked thread the fast cores when they have room, a util margin, a higher frequency on the core
-+ * where it is queued and wakeup preemption over unmarked threads. It stays a normal CFS thread: one
++ * a marked thread the fast cores when they have room and wakeup preemption over lower levels; the
++ * drawing levels (8 and 9) also get a util margin and a higher frequency on the core where they are
++ * queued. It stays a normal CFS thread: one
 + * that never sleeps cannot starve the others.
 + */
 +#include <linux/arch_topology.h>
@@ -139,11 +141,13 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
 +	if (!p)
 +		return -ESRCH;
 +	/*
-+	 * Threads that mark themselves (libhwui, libgui, SurfaceFlinger) do it once and never release
-+	 * the level; they would keep the big cores busy for good. The requests for other processes come
-+	 * from SchedBoostService, with a timeout each, and need the same right as sched_setscheduler().
++	 * Threads that mark themselves (libhwui, libgui) do it once and never release the level; they
++	 * would keep the big cores busy for good. The requests for other processes come from
++	 * SchedBoostService, with a timeout each. The exception is the composition level: SurfaceFlinger
++	 * sets it on its own threads, and every app waits for them to give a buffer back. Both need the
++	 * same right as sched_setscheduler().
 +	 */
-+	if (same_thread_group(p, current))
++	if (same_thread_group(p, current) && level != HYOS_QOS_COMP_LEVEL)
 +		goto out;
 +	if (!capable(CAP_SYS_NICE)) {
 +		ret = -EPERM;
@@ -214,7 +218,7 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
 +late_initcall(xr_fbt_init);
 --- /dev/null
 +++ b/include/linux/hyos_qos.h
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,55 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +/*
 + * HyOS990: per-thread boost behind the Xiaomi QoS device (drivers/xiaomi/xr_fbt). HyperOS marks the
@@ -228,6 +232,7 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
 +
 +/* android.urm.QosLevelV2: 8 CRITICAL_ANIM, 9 CRITICAL_DRAW_FOCUS, 10 CRITICAL_COMP */
 +#define HYOS_QOS_BOOST_LEVEL	8
++#define HYOS_QOS_COMP_LEVEL	10
 +
 +#ifdef CONFIG_HYOS_XR_FBT
 +extern bool hyos_qos_enabled;
@@ -237,9 +242,25 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
 +extern bool hyos_qos_preempt;
 +extern struct cpumask hyos_qos_fast_cpus;
 +
++/* 0 for a thread that is not boosted; a higher level goes first. */
++static inline unsigned int hyos_qos_level(struct task_struct *p)
++{
++	unsigned int level = READ_ONCE(p->hyos_qos);
++
++	return unlikely(level >= HYOS_QOS_BOOST_LEVEL) && READ_ONCE(hyos_qos_enabled) ? level : 0;
++}
++
 +static inline bool hyos_qos_boosted(struct task_struct *p)
 +{
-+	return unlikely(READ_ONCE(p->hyos_qos) >= HYOS_QOS_BOOST_LEVEL) && READ_ONCE(hyos_qos_enabled);
++	return hyos_qos_level(p) != 0;
++}
++
++/* Threads that draw: not the compositor, which runs on every frame of everything. */
++static inline bool hyos_qos_drawing(struct task_struct *p)
++{
++	unsigned int level = hyos_qos_level(p);
++
++	return level && level < HYOS_QOS_COMP_LEVEL;
 +}
 +#else
 +#define hyos_qos_task_boost	0
@@ -247,7 +268,9 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
 +#define hyos_qos_prefer_fast	false
 +#define hyos_qos_preempt	false
 +#define hyos_qos_fast_cpus	(*cpu_possible_mask)
++static inline unsigned int hyos_qos_level(struct task_struct *p) { return 0; }
 +static inline bool hyos_qos_boosted(struct task_struct *p) { return false; }
++static inline bool hyos_qos_drawing(struct task_struct *p) { return false; }
 +#endif
 +
 +#endif
@@ -280,11 +303,11 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
  static inline void init_uclamp(void) { }
  #endif /* CONFIG_UCLAMP_TASK */
  
-+/* HyOS990: counts the queued threads boosted through /dev/xr_fbt. Called with the rq locked. */
++/* HyOS990: counts the queued drawing threads of /dev/xr_fbt. Called with the rq locked. */
 +static inline void hyos_qos_enqueue(struct rq *rq, struct task_struct *p)
 +{
 +#ifdef CONFIG_HYOS_XR_FBT
-+	if (hyos_qos_boosted(p) && !p->hyos_qos_queued) {
++	if (hyos_qos_drawing(p) && !p->hyos_qos_queued) {
 +		p->hyos_qos_queued = 1;
 +		WRITE_ONCE(rq->hyos_qos_nr, rq->hyos_qos_nr + 1);
 +	}
@@ -368,7 +391,7 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
  	if (unlikely(!emstune_initialized))
  		return 0;
  
-+	if (hyos_qos_boosted(p) && hyos_qos_prefer_fast)
++	if (hyos_qos_drawing(p) && hyos_qos_prefer_fast)
 +		return SCHED_POLICY_PERF;
 +
  	st_idx = schedtune_task_group_idx(p);
@@ -402,16 +425,16 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
  	update_curr(cfs_rq_of(se));
  	BUG_ON(!pse);
 +
-+	/* HyOS990: a thread boosted through /dev/xr_fbt preempts the others and not the other way. */
++	/* HyOS990: a higher /dev/xr_fbt level preempts a lower one, and not the other way. */
 +	if (hyos_qos_preempt) {
-+		bool boosted = hyos_qos_boosted(p), curr_boosted = hyos_qos_boosted(curr);
++		unsigned int level = hyos_qos_level(p), curr_level = hyos_qos_level(curr);
 +
-+		if (boosted && !curr_boosted) {
++		if (level > curr_level) {
 +			if (!next_buddy_marked)
 +				set_next_buddy(pse);
 +			goto preempt;
 +		}
-+		if (curr_boosted && !boosted)
++		if (level < curr_level)
 +			return;
 +	}
 +
@@ -445,7 +468,7 @@ is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunable
  	task_boost = st->boost;
  	rcu_read_unlock();
  
-+	if (hyos_qos_boosted(p))
++	if (hyos_qos_drawing(p))
 +		task_boost = max(task_boost, hyos_qos_task_boost);
 +
  	return task_boost;

@@ -728,3 +728,18 @@ newest last.
   compaction stalls 714. The UMMS spinning comes from its own logs and stands. lmkd reads `pgscan_kswapd`/`pgscan_direct`
   from this file, so it got swapped values until 0032.
 - `0031` (diagnostics) was dropped from the series; the zram `lz4` (0030) is confirmed on the device.
+
+## 19/12/2026 — App stutter (Spotify player, TikTok after a while)
+
+- Owner's report with the `0033` test kernel: control center better, Spotify's full-screen player and TikTok (after a
+  long time) still stutter hard. Recorded with Perfetto and simpleperf (`out/diagnostics/app-lag-20261219`).
+- SurfaceFlinger was runnable without a core for 6.5 s of 35 s and the app waited up to 340 ms for a buffer. HyperOS
+  marks its main thread with level 10 through `/dev/xr_fbt`, which the first driver ignored (self mark): `0033` updated.
+- ueventd used 5.6 s of cpu: every automatic brightness step sent a uevent. Kernel patch `0034`; the same 40
+  brightness changes went from 77 uevents to 0.
+- The Spotify main thread spent much of its time in the ART interpreter (`speed-profile` from the store profile);
+  compiled with `cmd package compile -m speed` for the test (undo with `--reset`).
+- Result with all of it (slot kernel #35, one boot): frames over 16 ms 293 of 1,239 to 54 of 1,419; table in
+  `docs/hyperos-perf/thread-qos.md`. TikTok not recorded yet. Not in a release.
+- Open: half of the system_server cpu is SensorService all the time; direct reclaim (1.8 s in 35 s before, 0.3 s after,
+  on a fresh boot).
