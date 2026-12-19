@@ -9,6 +9,8 @@ a fresh install, from its full ZIP ([install guide](install.md)). What works tod
 
 - Smoothness: the screen compositor (SurfaceFlinger) was limited to the slow CPU cores by a setting made
   for the donor phone; it now uses the fast cores, with clearly fewer stutters (tested live).
+- Memory: the HyperOS memory service, which kept retrying a reclaim this kernel cannot do, is off;
+  swap uses the faster lz4 compression.
 
 ## 0.3.1 (18/12/2026)
 

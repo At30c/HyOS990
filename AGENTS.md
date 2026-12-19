@@ -8091,3 +8091,14 @@ User request: continue the OTA project (ShitStockMod model).
   and exits. Edits made by hand inside the checkout are not in the key (delete `inputs.sha256` to force). Side effect:
   the Image (and its `#N` build counter) no longer changes between identical builds, which keeps OTA deltas small.
 - Test on y2slte: normal 84 s then skipped in 0 s; loader 94 s then skipped in 1 s. README stage 4 updated.
+
+## 18/12/2026 — Module: no Xiaomi memory service (UMMS)
+
+- New module `platforms/exynos990/port/product/No Xiaomi memory service` (priority 37): `persist.sys.umms.v2=false`
+  over the nezha `true`. UMMS (`UnifiedMemoryManagementService`, miui-services.jar) reclaims through Xiaomi kernel
+  nodes this kernel lacks (`mi_reclaim`, `mi_mtmr`, `memory.xswapd.reclaim`), so it freed nothing and retried every
+  ~12 ms in system_server (200-480 runs a minute during use). Live test on y2slte (setprop + reboot): service
+  disabled, no `umms_stat` runs, lmkd/kswapd take over; long-use comparison still pending. In the port plan of y2s
+  and y2slte; not built yet.
+- Note: a value set at runtime (`setprop persist...`) is kept in `/data/property` and wins over build.prop; the
+  y2slte already carries `false` from the live test.

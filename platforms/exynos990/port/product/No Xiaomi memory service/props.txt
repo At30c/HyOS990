@@ -1,0 +1,9 @@
+# UnifiedMemoryManagementService (miui-services.jar) keeps free memory above the kernel high
+# watermark plus a margin. Every reclaim path writes Xiaomi kernel nodes that the Exynos 990
+# kernel does not have (/sys/kernel/mi_reclaim/event, /sys/kernel/mi_mtmr/{nomap,readahead}/reclaim,
+# memcg uid_N/memory.xswapd.reclaim), so nothing is freed and it retries every ~12 ms inside
+# system_server: 200-480 runs a minute during use on y2slte (18/12/2026), up to ~100 a second.
+# With persist.sys.umms.v2=false (and persist.sys.umms unset) the service starts disabled and
+# lmkd and kswapd handle memory as on AOSP. Tested live: "UnifiedMemoryManagementService
+# disabled", no umms_stat runs.
+persist.sys.umms.v2=false
