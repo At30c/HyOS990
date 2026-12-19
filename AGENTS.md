@@ -8102,3 +8102,16 @@ User request: continue the OTA project (ShitStockMod model).
   and y2slte; not built yet.
 - Note: a value set at runtime (`setprop persist...`) is kept in `/data/property` and wins over build.prop; the
   y2slte already carries `false` from the live test.
+
+## 19/12/2026 — Module: app launch core affinity
+
+- Search for other nezha core lists like `ro.miui.affinity.*` (props, RC files, framework jars, live affinity of every
+  thread). New module `platforms/exynos990/port/product/App launch core affinity` (priority 37):
+  `persist.sys.dexpreload.other_cores=4-7` over the nezha `0-5`. `ActivityManagerService.attachApplicationExt` pins its
+  binder thread to that list for each new process and `ActivityThreadImpl.doDexPreload` would pin the app; without the
+  property HyperOS itself uses 4-7 (`MIDDLE_AND_BIG_CORES_INDEX`). A `sched_setaffinity` trace on y2slte counted 20
+  system_server sections in one minute, 5 to 215 ms each; `doDexPreload` did not run. Not built or tested on the device.
+- Not a problem: the cpusets (set by the LineageOS init.exynos990.rc) and the load average of 15 (TEEGRIS kernel threads
+  that always wait in D state; the CPU was 96% idle).
+- Found: the HyperOS animation boost (`SchedBoostService` -> `QosController` -> `libxqos.so`) needs the Xiaomi
+  `/dev/xr_perf_actuator` or `/dev/xr_fbt` driver, so every request is dropped ("QoS device not available"). Under study.

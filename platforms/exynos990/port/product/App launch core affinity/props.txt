@@ -1,0 +1,9 @@
+# persist.sys.dexpreload.other_cores is the CPU list for the threads that are not preloading
+# dex files while an app starts: the system_server binder thread in attachApplicationExt
+# (ActivityManagerService) and the threads of the new app (ActivityThreadImpl.doDexPreload).
+# The nezha value is 0-5, its performance cores; on the Exynos 990 cores 0-3 are the
+# Cortex-A55. Without the property HyperOS itself falls back to 4-7
+# (ActivityManagerServiceImpl.MIDDLE_AND_BIG_CORES_INDEX). An affinity trace on y2slte
+# (19/12/2026) showed 20 such system_server sections in one minute, 5 to 215 ms each, some of
+# them on the A55 cores.
+persist.sys.dexpreload.other_cores=4-7

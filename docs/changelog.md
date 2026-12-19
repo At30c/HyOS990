@@ -11,6 +11,7 @@ a fresh install, from its full ZIP ([install guide](install.md)). What works tod
   for the donor phone; it now uses the fast cores, with clearly fewer stutters (tested live).
 - Memory: the HyperOS memory service, which kept retrying a reclaim this kernel cannot do, is off;
   swap uses the faster lz4 compression.
+- App launch: the system threads that start an app no longer wait on the slow CPU cores.
 
 ## 0.3.1 (18/12/2026)
 
