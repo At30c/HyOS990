@@ -10,6 +10,7 @@ Documents:
 - `README.md` — this file: goal, design, target device, kernels and vendors.
 - `interfaces.md` — the binder interfaces HyperOS calls (methods, from the donor proxies).
 - `mapping.md` — what HyperOS asks for, when, and the Exynos action for each (to be written).
+- `thread-qos.md` — the per-thread animation boost (`/dev/xr_fbt`, kernel patch `0033`).
 
 ## Design (decided with the user, 27/11/2026)
 

@@ -12,6 +12,8 @@ a fresh install, from its full ZIP ([install guide](install.md)). What works tod
 - Memory: the HyperOS memory service, which kept retrying a reclaim this kernel cannot do, is off;
   swap uses the faster lz4 compression.
 - App launch: the system threads that start an app no longer wait on the slow CPU cores.
+- Animations: the HyperOS boost for the app that draws an animation (control center, recents, opening and
+  closing apps) now works on this kernel; control center frames are about 20% to 35% faster in our test.
 
 ## 0.3.1 (18/12/2026)
 

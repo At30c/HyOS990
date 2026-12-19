@@ -1,3 +1,4 @@
+| `0033` | `/dev/xr_fbt`, the HyperOS thread QoS device, on the Samsung EMS scheduler: the threads `SchedBoostService` marks while an animation runs prefer the fast cores, get a 60% util and frequency margin and preempt the others. Live tunables in `/sys/module/xr_fbt/parameters`. Needs `vendor/Xiaomi thread QoS device` for the node. See `docs/hyperos-perf/thread-qos.md` | own |
 # HyOS990 series for the LineageOS kernel
 
 Own and imported patches applied in order by `scripts/lineage_kernel.sh` (`git apply`) on top of

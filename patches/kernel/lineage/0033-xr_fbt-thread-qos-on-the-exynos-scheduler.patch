@@ -1,0 +1,453 @@
+From: HyOS990 <hyos990@hyos990>
+Date: Sat, 19 Dec 2026 12:30:00 -0300
+Subject: [PATCH 33/33] xr_fbt: the HyperOS thread QoS device on the Exynos Mobile Scheduler
+
+SchedBoostService (HyperOS system_server) marks the main and render threads of the app that draws an
+animation (control center, island, recents, app start) through libxqos, one ioctl per thread on
+/dev/xr_fbt. The device only exists in Xiaomi kernels, so every request was dropped ("QoS device not
+available"). The driver stores the level in the task and the EMS hooks act on it: fast cpus first
+while they have room, the PERF policy, a util margin, a higher frequency on the cpu where the thread
+is queued and wakeup preemption over unmarked threads. Threads stay CFS. Tunables in
+/sys/module/xr_fbt/parameters. Interface read from the ioctls of libxqos.so; no Xiaomi code.
+
+--- a/drivers/xiaomi/Kconfig
++++ b/drivers/xiaomi/Kconfig
+@@ -4,5 +4,6 @@
+ 
+ source "drivers/xiaomi/hypsys_netlink/Kconfig"
+ source "drivers/xiaomi/millet/Kconfig"
++source "drivers/xiaomi/xr_fbt/Kconfig"
+ 
+ endmenu
+--- a/drivers/xiaomi/Makefile
++++ b/drivers/xiaomi/Makefile
+@@ -1,3 +1,4 @@
+ # SPDX-License-Identifier: GPL-2.0
+ obj-y += hypsys_netlink/
+ obj-y += millet/
++obj-y += xr_fbt/
+--- /dev/null
++++ b/drivers/xiaomi/xr_fbt/Kconfig
+@@ -0,0 +1,10 @@
++# SPDX-License-Identifier: GPL-2.0
++config HYOS_XR_FBT
++	bool "Xiaomi thread QoS device (/dev/xr_fbt) on the Exynos Mobile Scheduler"
++	depends on SCHED_EMS && SCHED_TUNE && SMP
++	default y
++	help
++	  HyperOS (libxqos) marks the threads that draw an animation through
++	  /dev/xr_fbt. This driver implements its requests on the Samsung EMS
++	  scheduler: the marked threads prefer the fast cores, wake up first
++	  and raise the frequency of the core they run on.
+--- /dev/null
++++ b/drivers/xiaomi/xr_fbt/Makefile
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0
++obj-$(CONFIG_HYOS_XR_FBT) += xr_fbt.o
+--- /dev/null
++++ b/drivers/xiaomi/xr_fbt/xr_fbt.c
+@@ -0,0 +1,165 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HyOS990: /dev/xr_fbt, the thread QoS device of HyperOS, on the Samsung EMS scheduler.
++ *
++ * SchedBoostService (system_server) marks the threads that draw an animation through libxqos, which
++ * sends one ioctl per thread. Without the device the library drops every request. The interface was
++ * read from the ioctl numbers and arguments of libxqos.so and from the constants of
++ * android.urm.QosLevelV2; this is not Xiaomi code.
++ *
++ * The driver only stores the level in the task. The scheduler hooks (include/linux/hyos_qos.h) give
++ * a marked thread the fast cores when they have room, a util margin, a higher frequency on the core
++ * where it is queued and wakeup preemption over unmarked threads. It stays a normal CFS thread: one
++ * that never sleeps cannot starve the others.
++ */
++#include <linux/arch_topology.h>
++#include <linux/capability.h>
++#include <linux/hyos_qos.h>
++#include <linux/ioctl.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/rcupdate.h>
++#include <linux/sched/signal.h>
++#include <linux/uaccess.h>
++
++#define XR_FBT_LEVEL_MASK	0xf
++#define XR_FBT_LEVEL_MAX	10
++
++struct xr_fbt_qos {
++	__u32 mask;	/* level in bits 0-3, scheduling type in 4-5, thread group in 6-7 */
++	__s32 tid;
++};
++
++struct xr_fbt_flag {
++	__u32 enable;
++	__s32 tid;
++};
++
++#define XR_FBT_SET_QOS		_IOW('x', 7, struct xr_fbt_qos)
++#define XR_FBT_GET_QOS		_IOWR('x', 9, struct xr_fbt_qos)
++#define XR_FBT_ASYNC_BINDER	_IOW('x', 11, struct xr_fbt_flag)
++
++bool hyos_qos_enabled __read_mostly = true;
++int hyos_qos_task_boost __read_mostly = 60;
++int hyos_qos_freq_boost __read_mostly = 60;
++bool hyos_qos_prefer_fast __read_mostly = true;
++bool hyos_qos_preempt __read_mostly = true;
++struct cpumask hyos_qos_fast_cpus __read_mostly;
++static atomic_t boosts = ATOMIC_INIT(0);
++
++static int percent_set(const char *val, const struct kernel_param *kp)
++{
++	return param_set_uint_minmax(val, kp, 0, 100);
++}
++
++static const struct kernel_param_ops percent_ops = {
++	.set = percent_set,
++	.get = param_get_int,
++};
++
++module_param_named(enabled, hyos_qos_enabled, bool, 0644);
++module_param_cb(task_boost, &percent_ops, &hyos_qos_task_boost, 0644);
++module_param_cb(freq_boost, &percent_ops, &hyos_qos_freq_boost, 0644);
++module_param_named(prefer_fast, hyos_qos_prefer_fast, bool, 0644);
++module_param_named(preempt, hyos_qos_preempt, bool, 0644);
++module_param_named(boosts, boosts.counter, int, 0444);
++
++static struct task_struct *get_thread(pid_t tid)
++{
++	struct task_struct *p;
++
++	if (tid <= 0)
++		return NULL;
++	rcu_read_lock();
++	p = find_task_by_vpid(tid);
++	if (p)
++		get_task_struct(p);
++	rcu_read_unlock();
++	return p;
++}
++
++static int set_qos(const struct xr_fbt_qos *req)
++{
++	u32 level = req->mask & XR_FBT_LEVEL_MASK;
++	struct task_struct *p;
++	int ret = 0;
++
++	if (level > XR_FBT_LEVEL_MAX)
++		return -EINVAL;
++	p = get_thread(req->tid);
++	if (!p)
++		return -ESRCH;
++	/*
++	 * Threads that mark themselves (libhwui, libgui, SurfaceFlinger) do it once and never release
++	 * the level; they would keep the big cores busy for good. The requests for other processes come
++	 * from SchedBoostService, with a timeout each, and need the same right as sched_setscheduler().
++	 */
++	if (same_thread_group(p, current))
++		goto out;
++	if (!capable(CAP_SYS_NICE)) {
++		ret = -EPERM;
++		goto out;
++	}
++	WRITE_ONCE(p->hyos_qos, level);
++	if (level >= HYOS_QOS_BOOST_LEVEL)
++		atomic_inc(&boosts);
++out:
++	put_task_struct(p);
++	return ret;
++}
++
++static long xr_fbt_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct xr_fbt_qos req;
++	struct task_struct *p;
++
++	switch (cmd) {
++	case XR_FBT_SET_QOS:
++		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
++			return -EFAULT;
++		return set_qos(&req);
++	case XR_FBT_GET_QOS:
++		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
++			return -EFAULT;
++		p = get_thread(req.tid);
++		if (!p)
++			return -ESRCH;
++		req.mask = READ_ONCE(p->hyos_qos);
++		put_task_struct(p);
++		return copy_to_user((void __user *)arg, &req, sizeof(req)) ? -EFAULT : 0;
++	case XR_FBT_ASYNC_BINDER:
++		/* Priority inheritance of async binder calls: not implemented, harmless to accept. */
++		return 0;
++	default:
++		return -ENOTTY;
++	}
++}
++
++static const struct file_operations xr_fbt_fops = {
++	.owner = THIS_MODULE,
++	.unlocked_ioctl = xr_fbt_ioctl,
++	.compat_ioctl = xr_fbt_ioctl,
++	.llseek = noop_llseek,
++};
++
++static struct miscdevice xr_fbt_dev = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "xr_fbt",
++	.fops = &xr_fbt_fops,
++	.mode = 0666,
++};
++
++static int __init xr_fbt_init(void)
++{
++	unsigned long lowest = ULONG_MAX;
++	int cpu;
++
++	for_each_possible_cpu(cpu)
++		lowest = min(lowest, topology_get_cpu_scale(NULL, cpu));
++	for_each_possible_cpu(cpu)
++		if (topology_get_cpu_scale(NULL, cpu) > lowest)
++			cpumask_set_cpu(cpu, &hyos_qos_fast_cpus);
++	pr_info("xr_fbt: fast cpus %*pbl\n", cpumask_pr_args(&hyos_qos_fast_cpus));
++	return misc_register(&xr_fbt_dev);
++}
++late_initcall(xr_fbt_init);
+--- /dev/null
++++ b/include/linux/hyos_qos.h
+@@ -0,0 +1,36 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * HyOS990: per-thread boost behind the Xiaomi QoS device (drivers/xiaomi/xr_fbt). HyperOS marks the
++ * threads that draw an animation; the Exynos Mobile Scheduler hooks below act on the mark.
++ */
++#ifndef _LINUX_HYOS_QOS_H
++#define _LINUX_HYOS_QOS_H
++
++#include <linux/cpumask.h>
++#include <linux/sched.h>
++
++/* android.urm.QosLevelV2: 8 CRITICAL_ANIM, 9 CRITICAL_DRAW_FOCUS, 10 CRITICAL_COMP */
++#define HYOS_QOS_BOOST_LEVEL	8
++
++#ifdef CONFIG_HYOS_XR_FBT
++extern bool hyos_qos_enabled;
++extern int hyos_qos_task_boost;
++extern int hyos_qos_freq_boost;
++extern bool hyos_qos_prefer_fast;
++extern bool hyos_qos_preempt;
++extern struct cpumask hyos_qos_fast_cpus;
++
++static inline bool hyos_qos_boosted(struct task_struct *p)
++{
++	return unlikely(READ_ONCE(p->hyos_qos) >= HYOS_QOS_BOOST_LEVEL) && READ_ONCE(hyos_qos_enabled);
++}
++#else
++#define hyos_qos_task_boost	0
++#define hyos_qos_freq_boost	0
++#define hyos_qos_prefer_fast	false
++#define hyos_qos_preempt	false
++#define hyos_qos_fast_cpus	(*cpu_possible_mask)
++static inline bool hyos_qos_boosted(struct task_struct *p) { return false; }
++#endif
++
++#endif
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -811,6 +811,11 @@
+ 	int				nr_cpus_allowed;
+ 	cpumask_t			cpus_allowed;
+ 	cpumask_t			aug_cpus_allowed;
++#ifdef CONFIG_HYOS_XR_FBT
++	/* HyOS990: level set through /dev/xr_fbt, and whether this task is in rq->hyos_qos_nr */
++	unsigned int			hyos_qos;
++	unsigned int			hyos_qos_queued;
++#endif
+ 	cpumask_t			cpus_requested;
+ 
+ #ifdef CONFIG_PREEMPT_RCU
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -7,6 +7,8 @@
+  */
+ #include "sched.h"
+ 
++#include <linux/hyos_qos.h>
++
+ #include <linux/nospec.h>
+ 
+ #include <linux/kcov.h>
+@@ -1402,6 +1404,28 @@
+ static inline void init_uclamp(void) { }
+ #endif /* CONFIG_UCLAMP_TASK */
+ 
++/* HyOS990: counts the queued threads boosted through /dev/xr_fbt. Called with the rq locked. */
++static inline void hyos_qos_enqueue(struct rq *rq, struct task_struct *p)
++{
++#ifdef CONFIG_HYOS_XR_FBT
++	if (hyos_qos_boosted(p) && !p->hyos_qos_queued) {
++		p->hyos_qos_queued = 1;
++		WRITE_ONCE(rq->hyos_qos_nr, rq->hyos_qos_nr + 1);
++	}
++#endif
++}
++
++static inline void hyos_qos_dequeue(struct rq *rq, struct task_struct *p)
++{
++#ifdef CONFIG_HYOS_XR_FBT
++	/* the level may have changed meanwhile: only the mark of the enqueue counts */
++	if (p->hyos_qos_queued) {
++		p->hyos_qos_queued = 0;
++		WRITE_ONCE(rq->hyos_qos_nr, rq->hyos_qos_nr - 1);
++	}
++#endif
++}
++
+ static inline void enqueue_task(struct rq *rq, struct task_struct *p, int flags)
+ {
+ 	if (!(flags & ENQUEUE_NOCLOCK))
+@@ -1415,6 +1439,7 @@
+ 	update_cpu_active_ratio(rq, p, EMS_PART_ENQUEUE);
+ 
+ 	uclamp_rq_inc(rq, p);
++	hyos_qos_enqueue(rq, p);
+ 	p->sched_class->enqueue_task(rq, p, flags);
+ }
+ 
+@@ -1431,6 +1456,7 @@
+ 	update_cpu_active_ratio(rq, p, EMS_PART_DEQUEUE);
+ 
+ 	uclamp_rq_dec(rq, p);
++	hyos_qos_dequeue(rq, p);
+ 	p->sched_class->dequeue_task(rq, p, flags);
+ }
+ 
+@@ -2846,6 +2872,10 @@
+  */
+ static void __sched_fork(unsigned long clone_flags, struct task_struct *p)
+ {
++#ifdef CONFIG_HYOS_XR_FBT
++	p->hyos_qos			= 0;
++	p->hyos_qos_queued		= 0;
++#endif
+ 	p->on_rq			= 0;
+ 
+ 	p->se.on_rq			= 0;
+--- a/kernel/sched/ems/core.c
++++ b/kernel/sched/ems/core.c
+@@ -9,6 +9,7 @@
+ 
+ #include "../sched.h"
+ #include "ems.h"
++#include <linux/hyos_qos.h>
+ 
+ #define CREATE_TRACE_POINTS
+ #include <trace/events/ems.h>
+@@ -115,6 +116,11 @@
+ 	cpumask_and(&fit_cpus, &cpus_allowed, &ontime_fit_cpus);
+ 	cpumask_andnot(&fit_cpus, &fit_cpus, &overcap_cpus);
+ 
++	/* HyOS990: a thread boosted through /dev/xr_fbt uses the fast cpus that still have room. */
++	if (hyos_qos_boosted(p) && hyos_qos_prefer_fast &&
++			cpumask_intersects(&fit_cpus, &hyos_qos_fast_cpus))
++		cpumask_and(&fit_cpus, &fit_cpus, &hyos_qos_fast_cpus);
++
+ 	/*
+ 	 * Case: task migration
+ 	 *
+--- a/kernel/sched/ems/tune.c
++++ b/kernel/sched/ems/tune.c
+@@ -20,6 +20,7 @@
+ 
+ #include "../sched.h"
+ #include "ems.h"
++#include <linux/hyos_qos.h>
+ 
+ static char *stune_group_name[] = {
+ 	"root",
+@@ -365,6 +366,9 @@
+ 	if (unlikely(!emstune_initialized))
+ 		return 0;
+ 
++	if (hyos_qos_boosted(p) && hyos_qos_prefer_fast)
++		return SCHED_POLICY_PERF;
++
+ 	st_idx = schedtune_task_group_idx(p);
+ 
+ 	return cur_set.sched_policy.policy[st_idx];
+@@ -480,6 +484,11 @@
+ 	unsigned long boosted_util = 0;
+ 	long long margin = 0;
+ 
++#ifdef CONFIG_HYOS_XR_FBT
++	if (READ_ONCE(cpu_rq(cpu)->hyos_qos_nr))
++		boost = max(boost, hyos_qos_freq_boost);
++#endif
++
+ 	if (!boost)
+ 		return util;
+ 
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -22,6 +22,8 @@
+  */
+ #include "sched.h"
+ 
++#include <linux/hyos_qos.h>
++
+ #include <trace/events/sched.h>
+ #include <trace/events/ems_debug.h>
+ 
+@@ -7638,6 +7640,20 @@
+ 	find_matching_se(&se, &pse);
+ 	update_curr(cfs_rq_of(se));
+ 	BUG_ON(!pse);
++
++	/* HyOS990: a thread boosted through /dev/xr_fbt preempts the others and not the other way. */
++	if (hyos_qos_preempt) {
++		bool boosted = hyos_qos_boosted(p), curr_boosted = hyos_qos_boosted(curr);
++
++		if (boosted && !curr_boosted) {
++			if (!next_buddy_marked)
++				set_next_buddy(pse);
++			goto preempt;
++		}
++		if (curr_boosted && !boosted)
++			return;
++	}
++
+ 	if (wakeup_preempt_entity(se, pse) == 1) {
+ 		/*
+ 		 * Bias pick_next to pick the sched entity that is
+--- a/kernel/sched/sched.h
++++ b/kernel/sched/sched.h
+@@ -982,6 +982,9 @@
+ 
+ 	unsigned long		cpu_capacity;
+ 	unsigned long		cpu_capacity_orig;
++#ifdef CONFIG_HYOS_XR_FBT
++	unsigned int		hyos_qos_nr;	/* queued threads boosted through /dev/xr_fbt */
++#endif
+ 
+ 	struct callback_head	*balance_callback;
+ 
+--- a/kernel/sched/tune.c
++++ b/kernel/sched/tune.c
+@@ -11,6 +11,8 @@
+ 
+ #include "sched.h"
+ 
++#include <linux/hyos_qos.h>
++
+ bool schedtune_initialized = false;
+ extern struct reciprocal_value schedtune_spc_rdiv;
+ 
+@@ -539,6 +541,9 @@
+ 	task_boost = st->boost;
+ 	rcu_read_unlock();
+ 
++	if (hyos_qos_boosted(p))
++		task_boost = max(task_boost, hyos_qos_task_boost);
++
+ 	return task_boost;
+ }
+ 

@@ -8115,3 +8115,15 @@ User request: continue the OTA project (ShitStockMod model).
   that always wait in D state; the CPU was 96% idle).
 - Found: the HyperOS animation boost (`SchedBoostService` -> `QosController` -> `libxqos.so`) needs the Xiaomi
   `/dev/xr_perf_actuator` or `/dev/xr_fbt` driver, so every request is dropped ("QoS device not available"). Under study.
+
+## 19/12/2026 — Kernel 0033: /dev/xr_fbt, the HyperOS animation boost
+
+- `patches/kernel/lineage/0033-xr_fbt-thread-qos-on-the-exynos-scheduler.patch` and the module
+  `platforms/exynos990/port/vendor/Xiaomi thread QoS device` (node mode and `migt_dev` label). HyperOS marks the threads
+  that draw an animation through `libxqos` and this device; without it every request was dropped. Design, interface and
+  measurements in `docs/hyperos-perf/thread-qos.md`.
+- Tested on y2slte with a one-boot slot kernel (#33), the node opened by hand: 90 requests right after the framework
+  restart, no kernel error; SystemUI p95 from 51 to 41 ms idle and from 83 to 59 ms busy with the 60% margins, now the
+  default. The module (checked in isolation, refuses a second run) and the new defaults are not on the device yet.
+- The owner preferred the kernel over a replacement `libxqos` (kept out of the tree, `out/analysis/xqos-library`).
+- `scripts/kernel_slot.sh --slot-only`: only `boot_slot.img`, without rebuilding the loader kernel, for test kernels.

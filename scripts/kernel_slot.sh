@@ -15,12 +15,13 @@
 # and, with --install, puts boot_slot.img and loader.img over the placeholders of port/system/Kernel slots for the
 # ShitBootloader (system/etc/hyos990/boot_slot.img, loader.img), before the images stage builds system.img.
 #
-# Usage: bash scripts/kernel_slot.sh DEVICE --port DIR --kernel DIR --boot-base IMG --output DIR [--install]
+# Usage: bash scripts/kernel_slot.sh DEVICE --port DIR --kernel DIR --boot-base IMG --output DIR [--install|--slot-only]
+#   --slot-only builds only boot_slot.img (a test kernel for the slot): no loader kernel, no loader.img
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
 fail() { echo "Error: $*" >&2; exit 1; }
-device='' port='' kernel='' boot_base='' output='' install=false
+device='' port='' kernel='' boot_base='' output='' install=false slot_only=false
 while (( $# )); do
     case $1 in
         [a-z0-9]*) device=$1; shift ;;
@@ -29,10 +30,12 @@ while (( $# )); do
             case $1 in --port) port=$2 ;; --kernel) kernel=$2 ;; --boot-base) boot_base=$2 ;; --output) output=$2 ;; esac
             shift 2 ;;
         --install) install=true; shift ;;
+        --slot-only) slot_only=true; shift ;;
         *) fail "unknown option: $1" ;;
     esac
 done
 [[ -n $device && -d $port && -d $kernel && -f $boot_base && -n $output ]] || fail 'missing device, --port, --kernel, --boot-base or --output.'
+! { $install && $slot_only; } || fail '--install needs the loader too: not with --slot-only.'
 placeholder="$port/fs/system/system/etc/hyos990/boot_slot.img"
 loader_placeholder="$port/fs/system/system/etc/hyos990/loader.img"
 [[ -e $placeholder ]] || fail "the port has no kernel slot placeholder ($placeholder); module disabled?"
@@ -49,9 +52,11 @@ work=$(mktemp -d "$dest/.work.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
 # 1. Loader kernel (incremental, own objects).
-bash "$root/scripts/lineage_kernel.sh" "$device" --loader
-loader_image="$HYOS_OUT_DIR/kernel/out-lineage/$device-loader/Image"
-[[ -f $loader_image ]] || fail "loader kernel missing: $loader_image"
+if ! $slot_only; then
+    bash "$root/scripts/lineage_kernel.sh" "$device" --loader
+    loader_image="$HYOS_OUT_DIR/kernel/out-lineage/$device-loader/Image"
+    [[ -f $loader_image ]] || fail "loader kernel missing: $loader_image"
+fi
 
 # 2. Real kernel boot.img, exactly as the packages build it (kernel ZIP format, own output).
 bash "$root/scripts/package.sh" build --device "$device" --port "$port" --kernel "$kernel" \
@@ -64,10 +69,10 @@ unzip -q -o -- "$zip" boot.img -d "$work"
 export SBL_NDK_DIR="${SBL_NDK_DIR:-$HYOS_TOOLS_DIR/audio/ndk-r25c}"
 fwargs=(--firmware "$fw/cs40l25a.wmfw" --firmware "$fw/cs40l20.bin" --firmware "$fw/cs40l25a_exc.bin")
 bash "$sbl/scripts/build.sh" --base "$work/boot.img" --out "$work/slot" "${fwargs[@]}" >&2
-bash "$sbl/scripts/build.sh" --base "$work/boot.img" --out "$work/loader" --loader-kernel "$loader_image" "${fwargs[@]}" >&2
+$slot_only || bash "$sbl/scripts/build.sh" --base "$work/boot.img" --out "$work/loader" --loader-kernel "$loader_image" "${fwargs[@]}" >&2
 slot_img=$(ls "$work"/slot/ShitBootloader_*.img | head -1)
-loader_img=$(ls "$work"/loader/ShitBootloader_loader_*.img | head -1)
-[[ -f $slot_img && -f $loader_img ]] || fail 'ShitBootloader build output missing.'
+loader_img=$($slot_only || ls "$work"/loader/ShitBootloader_loader_*.img | head -1)
+[[ -f $slot_img ]] && { $slot_only || [[ -f $loader_img ]]; } || fail 'ShitBootloader build output missing.'
 
 # 4. The slot image only needs its sections (boot.img header v2): header page, kernel, ramdisk,
 #    second, recovery DTBO and DTB, each padded to the page size. The AVB padding to the partition
@@ -80,6 +85,11 @@ size=$(( page + $(pad "$(u32 "$slot_img" 8)") + $(pad "$(u32 "$slot_img" 16)") +
     + $(pad "$(u32 "$slot_img" 1632)") + $(pad "$(u32 "$slot_img" 1648)") ))
 head -c "$size" -- "$slot_img" > "$work/boot_slot.img"
 mv -f -- "$work/boot_slot.img" "$dest/boot_slot.img"
+if $slot_only; then
+    (cd -- "$dest" && sha256sum boot_slot.img > SHA256SUMS)
+    printf -- '- kernel slot image: %s (%s bytes)\n' "$dest/boot_slot.img" "$size" >&2
+    exit 0
+fi
 cp -f -- "$loader_img" "$dest/loader.img"
 (cd -- "$dest" && sha256sum boot_slot.img loader.img > SHA256SUMS)
 printf -- '- kernel slot image: %s (%s bytes)\n- loader boot.img:   %s\n' "$dest/boot_slot.img" "$size" "$dest/loader.img" >&2
