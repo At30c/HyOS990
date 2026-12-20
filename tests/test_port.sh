@@ -136,7 +136,7 @@ grep -qx 'ro.test.density=588' "$p/fs/system/system/build.prop"
 grep -qx 'ro.test.model=SM-G986B-prism' "$p/fs/system/system/build.prop"
 sandbox="$work/root"
 mkdir -p "$sandbox"
-cp -a "$ROOT/scripts" "$ROOT/devices" "$ROOT/platforms" "$sandbox/"
+cp -a "$ROOT/scripts" "$ROOT/configs" "$ROOT/devices" "$ROOT/platforms" "$sandbox/"
 sed -i 's/^PANEL_DENSITY=.*/PANEL_DENSITY=600/' "$sandbox/devices/y2s/device.conf"
 "$sandbox/scripts/port.sh" build --base "$work/port.conf" --modules "$m" > /dev/null 2> "$work/inc.err" || { cat "$work/inc.err" >&2; exit 1; }
 grep -qx 'ro.test.density=600' "$p/fs/system/system/build.prop"

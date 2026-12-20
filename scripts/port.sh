@@ -34,7 +34,7 @@ Stages (incremental; the work_dir out/port/<device>/ is reused):
 
 Options:
   --modules DIRECTORY  Modules root (default: port/)
-  --base FILE          Source of each partition (default: scripts/port.conf)
+  --base FILE          Source of each partition (default: PORT_CONFIG of the platform, or scripts/port.conf)
   --extract DIRECTORY  Extractions base (default: out/extract/)
   --output DIRECTORY   Destination (default: out/port/<device>/)
   --device DEVICE      a device of devices/ (default y2s); filters modules with DEVICES=
@@ -110,7 +110,7 @@ hyos_check_dependencies port "$action"
 hyos_load_device "$device" || fail "Invalid device: $device"
 [[ -d $modules ]] || fail "Modules root not found: $modules"
 modules=$(readlink -f -- "$modules")
-base_conf=${base_conf:-"$ROOT/scripts/port.conf"}
+base_conf=${base_conf:-"$ROOT/$HYOS_PLAT_PORT_CONFIG"}
 output=${output:-"$HYOS_OUT_DIR/port/$device"}
 # apply.sh runs from each module's directory. Normalize the destination
 # before exporting HYOS_PORT_DIR/HYOS_PARTITION_DIR so that a relative --output
@@ -340,7 +340,8 @@ pick() { # pick PATTERN DESCRIPTION
 declare -A SRC_DIR=()
 for part in "${!BASE[@]}"; do
     case ${BASE[$part]} in
-        hyperos) SRC_DIR[hyperos]=${SRC_DIR[hyperos]:-$(pick "$extract/hyperos/nezha/*" 'HyperOS CN (nezha)')} ;;
+        # HyperOS donor of the platform (HYPEROS_CONFIG in platform.conf).
+        hyperos) [[ -n ${SRC_DIR[hyperos]:-} ]] || SRC_DIR[hyperos]=$(hyos_donor_dir "$extract") || exit 1 ;;
         # LineageOS vendor base (scripts/lineage_vendor.sh).
         lineage) vv=$(hyos_catalog VENDOR_VERSION) || exit 1
             SRC_DIR[lineage]=${SRC_DIR[lineage]:-$(pick "$extract/lineage/$HYOS_DEV_VENDOR_CODENAME/$vv" "LineageOS $vv (scripts/lineage_vendor.sh)")} ;;

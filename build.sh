@@ -48,7 +48,8 @@ apt (may ask for the sudo password); yq comes from a pinned download and lpunpac
 are built from the pinned android-tools. If nothing is missing, nothing changes.
 
 Stage download (scripts/downloader.sh): the HyperOS donor.
-  --hyperos-config FILE    Default: configs/hyperos.conf
+  --hyperos-config FILE    Default: HYPEROS_CONFIG of the platform, or configs/hyperos.conf; another
+                           file must name the same donor (DEVICE and REGION)
   --hyperos-version VER    Pin the HyperOS version OS… (overrides the configuration)
   --hyperos-latest         Select the latest HyperOS version
   --output DIRECTORY       Downloads base directory (default: out/downloads/)
@@ -120,7 +121,7 @@ select_device() {
 }
 pkg_fast=false pkg_no_kernel=false pkg_format='' pkg_avb_flags='' pkg_userdata_size=''
 modules=() from_stage='' to_stage=''
-hyperos_config="$ROOT/configs/hyperos.conf" hyperos_version='' hyperos_latest=false
+hyperos_config='' hyperos_version='' hyperos_latest=false
 while [[ $# -gt 0 ]]; do
     option=$1
     shift
@@ -235,11 +236,21 @@ stage_download() {
 vb_out=${HYOS_OUT_DIR:-"$ROOT/out"} vb_dev=${device:-y2s}
 # Device and platform (devices/<device>/device.conf, platforms/<platform>/platform.conf).
 hyos_load_device "$vb_dev" || fail "device $vb_dev could not be loaded."
+# HyperOS donor of the platform (HYPEROS_CONFIG). The later stages look for that donor, so another
+# configuration file may change the version or the channel, not the donor.
+if [[ -z $hyperos_config ]]; then
+    hyperos_config="$ROOT/$HYOS_PLAT_HYPEROS_CONFIG"
+elif [[ -f $hyperos_config ]]; then
+    for k in DEVICE REGION; do
+        v=$(sed -n "s/^[[:space:]]*$k=[[:space:]]*\([^[:space:]]*\).*/\1/p" "$hyperos_config" | tail -1)
+        [[ $v == "$(hyos_donor_value "$k")" ]] || fail "$hyperos_config: $k=$v is not the donor of platform $HYOS_DEV_PLATFORM ($HYOS_PLAT_HYPEROS_CONFIG)."
+    done
+fi
 vb_ver=$(sed -n "s/^${HYOS_DEV_VENDOR_CATALOG}_VERSION=//p" "$ROOT/scripts/dependencies.sh")
 [[ -n $vb_ver ]] || fail "${HYOS_DEV_VENDOR_CATALOG}_VERSION missing from scripts/dependencies.sh."
 vb_vendor="$vb_out/extract/lineage/$HYOS_DEV_VENDOR_CODENAME/$vb_ver"
-VB_PORT=(--base "$ROOT/scripts/port.conf" --output "$vb_out/port/$vb_dev-lineage")
-VB_IMAGES=(--base "$ROOT/scripts/port.conf" --port "$vb_out/port/$vb_dev-lineage"
+VB_PORT=(--base "$ROOT/$HYOS_PLAT_PORT_CONFIG" --output "$vb_out/port/$vb_dev-lineage")
+VB_IMAGES=(--base "$ROOT/$HYOS_PLAT_PORT_CONFIG" --port "$vb_out/port/$vb_dev-lineage"
     --output "$vb_out/images/$vb_dev-lineage")
 # Boot header and ramdisk from the official LineageOS boot.img (its first-stage init matches
 # the vendor); Image, DTB and DTBO from scripts/lineage_kernel.sh.
@@ -251,7 +262,8 @@ stage_extract() {
     local commands=()
     [[ -x $EXTRACTOR ]] || fail "Extractor not found or not executable: $EXTRACTOR"
     "$EXTRACTOR" hyperos check-deps
-    commands=("$EXTRACTOR" hyperos extract)
+    commands=("$EXTRACTOR" hyperos extract --config "$hyperos_config")
+    [[ -z $hyperos_version ]] || commands+=(--version "$hyperos_version")
     [[ -z $output ]] || commands+=(--downloads "$output")
     [[ $keep_intermediate == false ]] || commands+=(--keep-intermediate)
     [[ $reextract == false ]] || commands+=(--force)

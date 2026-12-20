@@ -761,3 +761,13 @@ newest last.
   loader closes the trial at the next boot.
 - Known: `com.android.se` still crashes twice at framework start. Some apps (GMS, Bluetooth, radio, NFC, Updater) are
   denied `/dev/xr_fbt` by SELinux when they open it themselves.
+
+## 20/12/2026 — 0.3.3 (one ROM) installed from the recovery over 0.3.2
+
+- `HyOS990_S20Plus_20261219.zip` (SHA-256 `ebd8a166…ef63f`) installed by the owner in OrangeFox without Format Data: the first
+  recovery ZIP that installs since 01/12/2026, and the first one with the DTBO chosen by model.
+- Read back after the boot: `dtbo` equal to `dtbo_y2slte.img`, `boot` and `vbmeta` equal to the ZIP, slot `_a`, `Update
+  state: none`, `/data` encrypted and kept, SELinux enforcing, kernel #35, loader failure counter 0.
+  `ro.hyos.device=y2slte` and `ro.hyos.model=SM-G985F` set by init; the OTA manifest URL keeps `{device}`.
+- zram `lz4`, `/dev/xr_fbt` and the SurfaceFlinger cores as in 0.3.2. Known: `com.android.se` crashes twice at start.
+- Pending: an Updater query on 0.3.3, a clean install (Format Data) with this ZIP, and the publication.

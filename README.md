@@ -359,7 +359,7 @@ downloads. `out/` is ignored by Git.
 
 1. `deps`: installs the missing dependencies (see [Dependencies](#dependencies)); it may ask for
    the sudo password. In a dry run (`--dry-run`), it only shows the plan.
-2. `download`: calls `scripts/downloader.sh` for the HyperOS donor (`configs/hyperos.conf`). The
+2. `download`: calls `scripts/downloader.sh` for the HyperOS donor (`configs/hyperos.conf`, or the platform's own `HYPEROS_CONFIG`, docs/porting.md). The
    Samsung firmware is no longer downloaded since 29/11/2026.
 3. `extract`: calls `scripts/extractor.sh` for HyperOS (package, super and partition contents,
    without root) and `scripts/lineage_vendor.sh` for the pinned LineageOS 24.0 y2s vendor, into

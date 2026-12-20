@@ -83,6 +83,31 @@ The kernel patch series follows the same idea:
 | `VENDOR_FSTAB` | First-stage fstab of the vendor, `fstab.<ro.hardware>` (`fstab.exynos990`): rewritten by the port modules, copied into the boot ramdisk |
 | `RESCUE_PARTITION`, `RESCUE_BLOCK_TYPE` | Spare partition used as the Xiaomi `/mnt/rescue` (logs, ShitBootloader kernel slots) and its SELinux type (`prism`, `prism_block_device`) |
 
+| `HYPEROS_CONFIG` | (optional) HyperOS donor of the platform; default `configs/hyperos.conf`. See "Firmware per platform" |
+| `PORT_CONFIG` | (optional) Source of each partition (`hyperos` or `lineage`); default `scripts/port.conf` |
+
+### Firmware per platform
+
+By default every platform is built from the same HyperOS donor (nezha, `configs/hyperos.conf`). A platform can
+have its own, for example a lighter ROM for a phone with a smaller `super` or a weaker GPU:
+
+```
+# platforms/<platform>/platform.conf
+HYPEROS_CONFIG=platforms/<platform>/hyperos.conf
+PORT_CONFIG=platforms/<platform>/port.conf
+```
+
+- `hyperos.conf` has the keys of `configs/hyperos.conf` (`DEVICE`, `REGION`, `METHOD`, `VERSION`...). With
+  `VERSION=latest` there must be only one extraction of that donor and region; pin the version to keep more.
+- `port.conf` only lists the partitions the platform builds; each one must be in `PARTITIONS` of the device.
+- The LineageOS vendor was already chosen per device (`VENDOR_CATALOG`, `VENDOR_CODENAME`).
+- Several donors can be downloaded and extracted side by side. The extractor, the port, the images and the
+  boot ramdisk only look at the donor of the platform; `--hyperos-config` may change the version or the
+  channel but not the donor.
+- The modules of `port/` were written for nezha. A different donor may not have the same files or smali:
+  a module then stops the build. Give the platform its own version of it (same `partition/name`
+  in `platforms/<platform>/port/`), or limit the base one with `PLATFORMS=`.
+
 ### `device.conf`
 
 | Key | Meaning |
@@ -221,6 +246,7 @@ platform; if any HyperOS port would, it is base.
 
 ## Current state (03/12/2026)
 
+- Done (20/12/2026): firmware per platform (`HYPEROS_CONFIG`, `PORT_CONFIG`).
 - Done (20/12/2026): `SHARED_DEVICES`, one ROM for the S20+ LTE and 5G.
 - Done (phase 1, 01/12/2026): `platform.conf`/`device.conf` for exynos990, y2s and y2slte. The
   scripts read them instead of fixed `y2s|y2slte` lists. `./build.sh --list-devices` exists.

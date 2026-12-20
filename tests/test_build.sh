@@ -83,7 +83,7 @@ diff <(cat "$TEST_BUILD_LOG") <(printf '%s\n' \
     "hyperos check-deps $H" \
     "hyperos download $H --latest --output $work/out" \
     "extract: hyperos check-deps" \
-    "extract: hyperos extract --downloads $work/out" \
+    "extract: hyperos extract $H --downloads $work/out" \
     "lineage_vendor: y2s" \
     "lineage_kernel: y2s" \
     "port: base $(vb_port y2s)" "port: patches $(vb_port y2s)" "port: apps $(vb_port y2s)" \
@@ -150,7 +150,7 @@ echo 'OK: failures stop the build'
 reset
 "$BUILD" extract --keep-intermediate --reextract
 diff <(cat "$TEST_BUILD_LOG") <(printf '%s\n' "extract: hyperos check-deps" \
-    "extract: hyperos extract --keep-intermediate --force" "lineage_vendor: y2s --reextract")
+    "extract: hyperos extract $H --keep-intermediate --force" "lineage_vendor: y2s --reextract")
 reset
 "$BUILD" extract --dry-run > "$work/dry-extract.log" 2>&1
 diff <(cat "$TEST_BUILD_LOG") <(printf '%s\n' "extract: hyperos check-deps")

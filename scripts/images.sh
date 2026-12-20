@@ -34,7 +34,7 @@ some partition or the version changes; it is kept in <output>/.stamps/rom.
 Options:
   --device DEVICE     a device of devices/ (default y2s)
   --port DIRECTORY    port work_dir (default: out/port/<device>)
-  --base FILE         Partition sources (default: scripts/port.conf)
+  --base FILE         Partition sources (default: PORT_CONFIG of the platform, or scripts/port.conf)
   --output DIRECTORY  Destination (default: out/images/<device>)
   --fast              Plain LZ4 instead of lz4hc,9 (quick tests; bigger images)
   --force             Rebuild all images
@@ -44,7 +44,7 @@ big_pcluster; an image with another required feature is refused.
 EOF
 }
 
-action=build device=y2s port='' base_conf="$ROOT/scripts/port.conf" output='' fast=false force=false
+action=build device=y2s port='' base_conf='' output='' fast=false force=false
 if [[ $# -gt 0 && ( $1 == build || $1 == check-deps ) ]]; then action=$1; shift; fi
 while [[ $# -gt 0 ]]; do
     option=$1; shift
@@ -69,6 +69,7 @@ hyos_check_dependencies images "$action"
 hyos_load_device "$device" || fail "Invalid device: $device"
 port=${port:-"$HYOS_OUT_DIR/port/$device"}
 output=${output:-"$HYOS_OUT_DIR/images/$device"}
+base_conf=${base_conf:-"$ROOT/$HYOS_PLAT_PORT_CONFIG"}
 state="$port/state"
 [[ -f $state/applied && ! -e $state/incomplete && ! -e $state/full ]] || \
     fail "Incomplete or outdated port in $port; run the base and patches stages first."
@@ -81,9 +82,10 @@ while IFS= read -r line || [[ -n $line ]]; do
     BASE[$(trim "${line%%=*}")]=$(trim "${line#*=}")
 done < "$base_conf"
 pick() { local -a f=(); shopt -s nullglob; f=($1); shopt -u nullglob; (( ${#f[@]} == 1 )) || fail "One extraction expected in $1."; printf '%s' "${f[0]}"; }
-# HyperOS donor and the LineageOS 24.0 vendor of the device (scripts/lineage_vendor.sh, VENDOR_CODENAME
+donor=$(hyos_donor_dir) || exit 1
+# HyperOS donor of the platform and the LineageOS 24.0 vendor of the device (scripts/lineage_vendor.sh, VENDOR_CODENAME
 # in devices/<device>/device.conf; y2s and y2slte share it and only differ by the DTBO in packaging).
-declare -A SRC=([hyperos]="$(pick "$HYOS_OUT_DIR/extract/hyperos/nezha/*")"
+declare -A SRC=([hyperos]="$donor"
     [lineage]="$(pick "$HYOS_OUT_DIR/extract/lineage/$HYOS_DEV_VENDOR_CODENAME/$(hyos_catalog VENDOR_VERSION)")")
 
 # AVB metadata of the original image, kept by the extractor (HyperOS A/B: <p>_a.toml;

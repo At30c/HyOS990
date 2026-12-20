@@ -31,8 +31,15 @@
 #                            last layer that has it (device, inherited device, platform, base)
 #   hyos_shared_models       ro.bootloader models the packages of the loaded device accept, one per line
 #   hyos_package_name        PACKAGE_NAME of the loaded device, or its codename (package file names)
+#   hyos_donor_value KEY     KEY (DEVICE, REGION, VERSION...) of the platform's HyperOS donor configuration
+#   hyos_donor_dir [DIR]     the donor's extraction under DIR (default: out/extract): the pinned VERSION,
+#                            or the only one of DEVICE and REGION
 #   hyos_catalog KEY         value of <catalog>_<KEY> from scripts/dependencies.sh, for
 #                            KERNEL_* (platform KERNEL_CATALOG) or VENDOR_* (device VENDOR_CATALOG)
+#
+# Firmware per platform (20/12/2026): HYPEROS_CONFIG and PORT_CONFIG in platform.conf choose the HyperOS
+# donor and the source of each partition; without them the platform uses configs/hyperos.conf
+# and scripts/port.conf. They end up in HYOS_PLAT_HYPEROS_CONFIG and HYOS_PLAT_PORT_CONFIG.
 [[ -n ${HYOS_DEVICE_LIB:-} ]] && return 0
 HYOS_DEVICE_LIB=1
 # Exported: module apply.sh/compile.sh find the repository with it, at any layer depth.
@@ -99,6 +106,15 @@ hyos_load_device() {
         VENDOR_FSTAB || return 1
     [[ $HYOS_PLAT_PLATFORM == "$HYOS_DEV_PLATFORM" ]] || { echo "Error: platform.conf of $HYOS_DEV_PLATFORM says PLATFORM=$HYOS_PLAT_PLATFORM." >&2; return 1; }
     [[ $HYOS_PLAT_VENDOR_FSTAB =~ ^fstab\.[A-Za-z0-9_.-]+$ ]] || { echo "Error: platform.conf of $HYOS_DEV_PLATFORM: VENDOR_FSTAB=$HYOS_PLAT_VENDOR_FSTAB is not a fstab.<name> file name." >&2; return 1; }
+    # Firmware of the platform: its own donor and partition sources, or the default ones.
+    for v in HYPEROS_CONFIG PORT_CONFIG; do
+        local key="HYOS_PLAT_$v"
+        [[ -n ${!key:-} ]] || continue
+        [[ ${!key} =~ ^[A-Za-z0-9._/-]+$ && ${!key} != /* && /${!key}/ != */../* && -f $HYOS_ROOT_DIR/${!key} ]] || {
+            echo "Error: platform.conf of $HYOS_DEV_PLATFORM: $v=${!key} is not a file of the repository." >&2; return 1; }
+    done
+    export HYOS_PLAT_HYPEROS_CONFIG=${HYOS_PLAT_HYPEROS_CONFIG:-configs/hyperos.conf} \
+        HYOS_PLAT_PORT_CONFIG=${HYOS_PLAT_PORT_CONFIG:-scripts/port.conf}
     # Partition layout: the builder only builds dynamic partitions with virtual A/B today; legacy
     # (system and vendor only) and single-slot devices are base changes (AGENTS.md, owner only).
     case $HYOS_DEV_PARTITION_SCHEME in
@@ -117,6 +133,32 @@ hyos_load_device() {
     export HYOS_DEVICE_DIR="$HYOS_ROOT_DIR/devices/$d" HYOS_PLATFORM_DIR="$HYOS_ROOT_DIR/platforms/$HYOS_DEV_PLATFORM" \
         HYOS_DEVICE_LAYERS=$layers
     _hyos_shared_table "$d"
+}
+
+hyos_donor_value() {
+    local conf="$HYOS_ROOT_DIR/${HYOS_PLAT_HYPEROS_CONFIG:?load a device first}"
+    [[ -f $conf ]] || { echo "Error: HyperOS donor configuration missing: $conf" >&2; return 1; }
+    sed -n "s/^[[:space:]]*$1=[[:space:]]*\([^[:space:]]*\).*/\1/p" "$conf" | tail -1
+}
+
+# The extraction directory is named after the catalog codename, which has a region suffix outside
+# China (nezha_global); the version ends with the region (OS4.0.5.0.XPACNXM).
+hyos_donor_dir() {
+    local base=${1:-"${HYOS_OUT_DIR:?}/extract"} dev region version d
+    local -a found=()
+    dev=$(hyos_donor_value DEVICE) && region=$(hyos_donor_value REGION) && version=$(hyos_donor_value VERSION) || return 1
+    [[ $dev =~ ^[a-z0-9_]+$ ]] || { echo "Error: $HYOS_PLAT_HYPEROS_CONFIG: DEVICE missing or invalid." >&2; return 1; }
+    for d in "$base/hyperos/$dev"/* "$base/hyperos/${dev}_"*/*; do
+        [[ -d $d/fs ]] || continue
+        case ${version:-latest} in
+            latest) [[ ${d##*/} == *"$region" ]] || continue ;;
+            *) [[ ${d##*/} == "$version" ]] || continue ;;
+        esac
+        found+=("$d")
+    done
+    (( ${#found[@]} == 1 )) || {
+        echo "Error: expected one HyperOS extraction of $dev ${region:-any region} ${version:-latest} in $base/hyperos ($HYOS_PLAT_HYPEROS_CONFIG); found: ${#found[@]}${found[*]:+ (${found[*]##*/})}." >&2; return 1; }
+    printf '%s' "${found[0]}"
 }
 
 # Keys that may differ between devices that share one ROM; everything else goes into the images.

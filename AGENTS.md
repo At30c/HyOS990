@@ -8163,3 +8163,21 @@ User request: continue the OTA project (ShitStockMod model).
   `HyOS990_y2slte_0.3.0_20261214.zip`. OTAs are not affected. Fixed; `check_edify` in `package.sh` now refuses a script
   the updater cannot parse, with a test for that case.
 - Pending: install the new ZIP from the recovery, boot on y2slte, then a tester for the 5G. Nothing published.
+
+## 20/12/2026 — HyperOS firmware per platform
+
+- Request (owner): other platforms, first a possible Exynos 9611 (Galaxy M21s/F41), may need their own firmware. The
+  nezha images of y2slte take 7.63 GB; the `super` of that family has 6.83 GB.
+- `platform.conf` gained `HYPEROS_CONFIG` (donor) and `PORT_CONFIG` (source of each partition), both optional;
+  exynos990 keeps `configs/hyperos.conf` and `scripts/port.conf`. `scripts/device.sh` has `hyos_donor_value` and
+  `hyos_donor_dir` (pinned version, or the only extraction of the donor and region), now used by `port.sh`, `images.sh`,
+  `package.sh` (boot ramdisk) and `gatekeeper_build.sh` instead of the fixed `nezha` path.
+- `scripts/extractor.sh` gained `--config` and `--version`. Bug fixed with it: with only the rodin package downloaded
+  (camera blobs), the extract stage took it as the donor. `build.sh` refuses a `--hyperos-config` with another donor.
+- Checks: new `tests/test_platform_firmware.sh` (a second, made-up platform); build, port, extractor, package and
+  shared device suites pass. On y2slte 82 of 82 modules and 22 apps were kept and the rebuilt images (same
+  timestamp) are byte-identical to the 8 partitions and the slot kernel of the installed 0.3.3 ZIP.
+- Not done: no `exynos9611` platform yet. It also needs a kernel 4.14 series, single slot (`AB=none`) or `dm-user` and
+  `kexec` in that kernel, and modules adapted to its donor. Sources: the LineageOS 24.0 trees and builds of Parbindar7
+  (`android_device_samsung_f41`, `android_device_samsung_universal9611-common`, `android_kernel_samsung_universal9611`),
+  whose `6.12-wip` branch is also a reference for the 6.18 kernel.

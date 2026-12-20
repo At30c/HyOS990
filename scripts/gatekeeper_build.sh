@@ -86,7 +86,8 @@ done
 # until 29/11/2026; the imported symbols and versions were checked identical).
 hyos_load_device "$device" || exit 1
 lineage=("$HYOS_OUT_DIR"/extract/lineage/"$HYOS_DEV_VENDOR_CODENAME"/*/fs/vendor/lib64)
-system=("$HYOS_OUT_DIR"/extract/hyperos/nezha/*/fs/system/system/lib64)
+donor=$(hyos_donor_dir) || exit 1
+system=("$donor"/fs/system/system/lib64)
 ((  ${#lineage[@]} == 1 && ${#system[@]} == 1 )) || fail "need one LineageOS $HYOS_DEV_VENDOR_CODENAME vendor and one HyperOS system extraction."
 link="$out_dir/link-input"
 rm -rf -- "$link"; mkdir -p "$link"

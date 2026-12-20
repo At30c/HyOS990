@@ -177,7 +177,8 @@ if $with_kernel; then
         # Android 17 first-stage init, snapuserd, toolbox_ramdisk (with links) and snapuserd.rc
         # are added with the generic ramdisk mount points; the Xiaomi ramdisk build.prop is not
         # (bootimage identity).
-        hyperos_rd=$(bash "$ROOT/scripts/hyperos_ramdisk.sh") || fail 'HyperOS first-stage ramdisk unavailable.'
+        donor=$(hyos_donor_dir) || exit 1
+        hyperos_rd=$(bash "$ROOT/scripts/hyperos_ramdisk.sh" --extract "$donor") || fail 'HyperOS first-stage ramdisk unavailable.'
         # The whole generic ramdisk, empty mount points included (second_stage_resources, metadata):
         # without them the first-stage init aborts.
         cp -a -- "$hyperos_rd/." "$rd/"

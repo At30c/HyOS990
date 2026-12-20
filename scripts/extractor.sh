@@ -24,6 +24,9 @@ Options:
   --input FILE         Downloaded package. Default: the only package in <downloads>/<source>/
   --downloads DIR      Base where the default package is searched (default: out/downloads/)
                        (HyperOS requires the .json manifest written by the downloader)
+  --config FILE        HyperOS donor configuration (DEVICE, REGION, VERSION): only its package is
+                       considered, when others are downloaded too
+  --version VER        Only this version (overrides the configuration)
   --output DIRECTORY   Extraction base (default: out/extract/)
   --keep-intermediate  Keep super.img, the package content and the
                        partition images (by default, everything is deleted at the end)
@@ -48,7 +51,7 @@ shift
 [[ $provider == hyperos ]] || fail 'Invalid source; use hyperos.'
 action=extract
 if [[ $# -gt 0 && ( $1 == extract || $1 == check-deps ) ]]; then action=$1; shift; fi
-input='' output="$HYOS_OUT_DIR/extract" downloads="$HYOS_OUT_DIR/downloads" keep=false force=false skip_fs=false
+input='' config='' want_version='' output="$HYOS_OUT_DIR/extract" downloads="$HYOS_OUT_DIR/downloads" keep=false force=false skip_fs=false
 while [[ $# -gt 0 ]]; do
     option=$1
     shift
@@ -57,7 +60,7 @@ while [[ $# -gt 0 ]]; do
         --keep-intermediate) keep=true; continue ;;
         --force) force=true; continue ;;
         --skip-filesystems) skip_fs=true; continue ;;
-        --input|--output|--downloads) ;;
+        --input|--output|--downloads|--config|--version) ;;
         *) fail "Unknown option: $option" ;;
     esac
     [[ $# -gt 0 && -n $1 && $1 != --* ]] || fail "Provide a value for $option."
@@ -65,6 +68,8 @@ while [[ $# -gt 0 ]]; do
         --input) input=$1 ;;
         --output) output=$1 ;;
         --downloads) downloads=$1 ;;
+        --config) config=$1 ;;
+        --version) want_version=$1 ;;
     esac
     shift
 done
@@ -72,15 +77,37 @@ done
 hyos_check_dependencies "extract-$provider" "$action"
 [[ $action != check-deps ]] || exit 0
 
+# Donor of the configuration: file names are <codename>[_<region>]_images_OS<version>_..., and the
+# version ends with the region (CNXM, MIXM).
+wanted() { # wanted PACKAGE
+    local n=${1##*/}
+    [[ -n $config || -n $want_version ]] || return 0
+    [[ $n =~ ^([a-z0-9]+(_[a-z0-9]+)*)_images_(OS[A-Za-z0-9.]+)_ ]] || return 1
+    local code=${BASH_REMATCH[1]} ver=${BASH_REMATCH[3]}
+    [[ -z $c_device || $code == "$c_device" || $code == "$c_device"_* ]] || return 1
+    case ${want_version:-latest} in
+        latest) [[ $ver == *"$c_region" ]] ;;
+        *) [[ $ver == "$want_version" ]] ;;
+    esac
+}
+c_device='' c_region=''
+if [[ -n $config ]]; then
+    [[ -f $config && -r $config ]] || fail "HyperOS configuration not found or unreadable: $config"
+    conf_value() { sed -n "s/^[[:space:]]*$1=[[:space:]]*\([^[:space:]]*\).*/\1/p" "$config" | tail -1; }
+    c_device=$(conf_value DEVICE) c_region=$(conf_value REGION)
+    [[ -n $c_device ]] || fail "DEVICE missing from $config."
+    want_version=${want_version:-$(conf_value VERSION)}
+fi
+
 # Finds the default package: exactly one candidate in out/downloads/<source>/.
 if [[ -z $input ]]; then
     shopt -s nullglob globstar
     candidates=()
     for file in "$downloads"/hyperos/**/*.tgz; do
-        [[ -f $file.json ]] && candidates+=("$file")
+        [[ -f $file.json ]] && wanted "$file" && candidates+=("$file")
     done
     shopt -u nullglob globstar
-    [[ ${#candidates[@]} -gt 0 ]] || fail "No $provider package downloaded in $downloads/$provider/. Run the download first."
+    [[ ${#candidates[@]} -gt 0 ]] || fail "No $provider package ${config:+of $c_device ${c_region:-any region} ${want_version:-latest} }downloaded in $downloads/$provider/. Run the download first."
     [[ ${#candidates[@]} -eq 1 ]] || fail "More than one $provider package found; choose with --input: ${candidates[*]}"
     input=${candidates[0]}
 fi
