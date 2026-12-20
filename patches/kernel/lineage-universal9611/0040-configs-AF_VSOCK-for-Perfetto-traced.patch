@@ -1,0 +1,18 @@
+From: At30c <At30c@users.noreply.github.com>
+Subject: [PATCH] configs: AF_VSOCK for the Android 17 Perfetto traced
+
+Same as patch 0024 of the Exynos 990 series.
+---
+diff --git a/arch/arm64/configs/hyos990.config b/arch/arm64/configs/hyos990.config
+index e2974ac22..82a72f8e6 100644
+--- a/arch/arm64/configs/hyos990.config
++++ b/arch/arm64/configs/hyos990.config
+@@ -10,3 +10,8 @@ CONFIG_KEXEC=y
+ CONFIG_NET_ACT_BPF=y
+ CONFIG_XDP_SOCKETS=y
+ CONFIG_BPF_JIT_ALWAYS_ON=y
++# AF_VSOCK for the Android 17 Perfetto traced (Exynos 990 patch 0024): without the address family it
++# exits and init restarts it every ~5 s. The virtio transport registers it without a device.
++CONFIG_VSOCKETS=y
++CONFIG_VIRTIO_MMIO=y
++CONFIG_VIRTIO_VSOCKETS=y

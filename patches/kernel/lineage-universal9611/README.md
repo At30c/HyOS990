@@ -7,4 +7,5 @@ and credits of each number. `0035` holds the hunks rewritten for this tree and `
 GPL-2.0 like the files they change; KernelSU-Next keeps its own license.
 
 Left out for now: the performance parts (`0012`-`0014`, `0027`, `0033`) and what belongs to S20 hardware (`0020`, `0025`,
-`0029`). **Nothing here was run on a device yet.**
+`0029`). On the M21s since 20/12/2026 (OrangeFox and the first HyperOS boots). `0039` (zram with a
+backing device that is not a loop) comes from a panic of those boots.
