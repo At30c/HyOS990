@@ -1,0 +1,34 @@
+From: HyOS990 <hyos990@hyos990>
+Subject: [PATCH] kbuild: expand the exported shell results once (GNU make 4.4)
+
+GNU make 4.4 exports the variables to $(shell) too, so recursive ones that call $(shell) were evaluated inside each
+other and the build never left the configuration.
+---
+diff --git a/Makefile b/Makefile
+index 01eba04b4..b61397d40 100644
+--- a/Makefile
++++ b/Makefile
+@@ -418,7 +418,7 @@ export READELF
+ 
+ CHECKFLAGS     := -D__linux__ -Dlinux -D__STDC__ -Dunix -D__unix__ \
+ 		  -Wbitwise -Wno-return-void $(CF)
+-NOSTDINC_FLAGS  =
++NOSTDINC_FLAGS  :=
+ CFLAGS_MODULE   =
+ AFLAGS_MODULE   =
+ LDFLAGS_MODULE  =
+@@ -514,10 +514,10 @@ PLATFORM_VERSION ?= 13.0
+ export PLATFORM_VERSION
+ 
+ ifneq ($(PLATFORM_VERSION), )
+-PLATFORM_VERSION_NUMBER=$(shell $(CONFIG_SHELL) $(srctree)/scripts/android-version.sh $(PLATFORM_VERSION))
+-MAJOR_VERSION=$(shell $(CONFIG_SHELL) $(srctree)/scripts/android-major-version.sh $(PLATFORM_VERSION))
+-export ANDROID_VERSION=$(PLATFORM_VERSION_NUMBER)
+-export ANDROID_MAJOR_VERSION=$(MAJOR_VERSION)
++PLATFORM_VERSION_NUMBER:=$(shell $(CONFIG_SHELL) $(srctree)/scripts/android-version.sh $(PLATFORM_VERSION))
++MAJOR_VERSION:=$(shell $(CONFIG_SHELL) $(srctree)/scripts/android-major-version.sh $(PLATFORM_VERSION))
++export ANDROID_VERSION:=$(PLATFORM_VERSION_NUMBER)
++export ANDROID_MAJOR_VERSION:=$(MAJOR_VERSION)
+ KBUILD_CFLAGS += -DANDROID_VERSION=$(PLATFORM_VERSION_NUMBER)
+ KBUILD_CFLAGS += -DANDROID_MAJOR_VERSION=$(MAJOR_VERSION)
+ endif

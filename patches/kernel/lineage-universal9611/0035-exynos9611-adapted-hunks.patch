@@ -1,0 +1,177 @@
+From: HyOS990 <hyos990@hyos990>
+Subject: [PATCH] exynos9611: adapt the rejected hunks of the HyOS990 series
+
+The hunks of 0006, 0008, 0015, 0021, 0022 and 0028 that did not apply, rewritten for this tree: KernelSU read
+hook in the read syscall, pstore sizes, kexec marks, GPIO EINT handler after its domains, and for the loader kernel the
+DECON stop of dpu20 and no TMU. CONFIG_KEXEC in the HyOS990 fragment. The loader parts were not tested on a device.
+---
+diff --git a/arch/arm64/configs/hyos990.config b/arch/arm64/configs/hyos990.config
+index 94c8d199c..305445981 100644
+--- a/arch/arm64/configs/hyos990.config
++++ b/arch/arm64/configs/hyos990.config
+@@ -4,3 +4,5 @@ CONFIG_KSU_MANUAL_HOOK=y
+ # CONFIG_KSU_KPROBES_HOOK is not set
+ CONFIG_KSU_ALLOWLIST_WORKAROUND=y
+ CONFIG_MI_HYPSYS_NETLINK=y
++# ShitBootloader: the loader kernel starts the real one with kexec
++CONFIG_KEXEC=y
+diff --git a/arch/arm64/kernel/machine_kexec.c b/arch/arm64/kernel/machine_kexec.c
+index f0cbf9150..70d6ad7af 100644
+--- a/arch/arm64/kernel/machine_kexec.c
++++ b/arch/arm64/kernel/machine_kexec.c
+@@ -267,10 +267,13 @@ void machine_kexec(struct kimage *kimage)
+ 	if ((kimage != kexec_crash_image) && (kimage->head & IND_DONE))
+ 		kexec_segment_flush(kimage);
+ 
++	hyos_kexec_mark(4);
+ 	pr_info("Bye!\n");
++	hyos_kexec_mark(5);
+ 
+ 	/* Disable all DAIF exceptions. */
+ 	asm volatile ("msr daifset, #0xf" : : : "memory");
++	hyos_kexec_mark(6);
+ 
+ 	/*
+ 	 * cpu_soft_restart will shutdown the MMU, disable data caches, then
+@@ -281,8 +284,22 @@ void machine_kexec(struct kimage *kimage)
+ 	 * relocation is complete.
+ 	 */
+ 
+-	cpu_soft_restart(kimage != kexec_crash_image,
+-		reboot_code_buffer_phys, kimage->head, kimage->start, 0);
++	/*
++	 * HyOS990: cpu_soft_restart() (cpu-reset.h) open-coded with two more marks: 7 (+0x10 when it asks
++	 * EL2 for the soft restart) before the identity map is installed, 8 right before the call to the
++	 * physical copy of __cpu_soft_restart.
++	 */
++	{
++		typeof(__cpu_soft_restart) *restart;
++		unsigned long el2_switch = kimage != kexec_crash_image && !is_kernel_in_hyp_mode() &&
++			is_hyp_mode_available();
++
++		restart = (void *)__pa_function(__cpu_soft_restart);
++		hyos_kexec_mark(7 | (el2_switch ? 0x10 : 0));
++		cpu_install_idmap();
++		hyos_kexec_mark(8);
++		restart(el2_switch, reboot_code_buffer_phys, kimage->head, kimage->start, 0);
++	}
+ 
+ 	BUG(); /* Should never get here. */
+ }
+diff --git a/drivers/pinctrl/samsung/pinctrl-exynos.c b/drivers/pinctrl/samsung/pinctrl-exynos.c
+index f4b2f7bef..d52f97ea4 100644
+--- a/drivers/pinctrl/samsung/pinctrl-exynos.c
++++ b/drivers/pinctrl/samsung/pinctrl-exynos.c
+@@ -328,13 +328,6 @@ int exynos_eint_gpio_init(struct samsung_pinctrl_drv_data *d)
+ 		return -EINVAL;
+ 	}
+ 
+-	ret = devm_request_irq(dev, d->irq, exynos_eint_gpio_irq,
+-					0, dev_name(dev), d);
+-	if (ret) {
+-		dev_err(dev, "irq request failed\n");
+-		return ret;
+-	}
+-
+ 	bank = d->pin_banks;
+ 	for (i = 0; i < d->nr_banks; ++i, ++bank) {
+ 		if (bank->eint_type != EINT_TYPE_GPIO)
+diff --git a/drivers/thermal/samsung/exynos_tmu.c b/drivers/thermal/samsung/exynos_tmu.c
+index b49d32c09..169a91b3d 100644
+--- a/drivers/thermal/samsung/exynos_tmu.c
++++ b/drivers/thermal/samsung/exynos_tmu.c
+@@ -1835,6 +1835,13 @@ static int exynos_tmu_probe(struct platform_device *pdev)
+ 	int ret;
+ 	struct kobject *kobj;
+ 
++	/*
++	 * HyOS990: the ShitBootloader loader kernel must not register the thermal zones with the APM
++	 * firmware; on the Exynos 990 the real kernel then read fixed temperatures after a deep suspend.
++	 */
++	if (IS_ENABLED(CONFIG_HYOS_LOADER))
++		return -ENODEV;
++
+ 	data = devm_kzalloc(&pdev->dev, sizeof(struct exynos_tmu_data),
+ 					GFP_KERNEL);
+ 	if (!data)
+diff --git a/drivers/video/fbdev/exynos/dpu20/decon_core.c b/drivers/video/fbdev/exynos/dpu20/decon_core.c
+index 0466bfc7d..9fb87227e 100644
+--- a/drivers/video/fbdev/exynos/dpu20/decon_core.c
++++ b/drivers/video/fbdev/exynos/dpu20/decon_core.c
+@@ -49,6 +49,7 @@
+ #include <dt-bindings/clock/exynos9610.h>
+ #endif
+ 
++#include <linux/kexec.h>
+ #include "decon.h"
+ #include "dsim.h"
+ #include "decon_notify.h"
+@@ -4302,6 +4303,28 @@ static void decon_shutdown(struct platform_device *pdev)
+ 	struct decon_device *decon = platform_get_drvdata(pdev);
+ 	struct fb_info *fbinfo = decon->win[decon->dt.dft_win]->fbinfo;
+ 
++#if IS_ENABLED(CONFIG_HYOS_LOADER)
++	/*
++	 * HyOS990 loader kernel (from the dpu30 change of the Exynos 990 series): stop the DECON and DPP
++	 * DMA, whose IOMMU tables kexec overwrites, and keep DSIM and the command mode panel on, so the
++	 * real kernel finds the panel as S-Boot leaves it. Not tested on a device.
++	 */
++	if (kexec_in_progress && decon->dt.out_type == DECON_OUT_DSI) {
++		struct decon_mode_info psr;
++
++		decon_hiber_block_exit(decon);
++		if (decon->state == DECON_STATE_ON) {
++			decon_to_psr_info(decon, &psr);
++			if (decon_reg_stop(decon->id, decon->dt.out_idx[0], &psr, true,
++					   decon->lcd_info->fps) < 0)
++				decon_warn("%s: DECON did not stop\n", __func__);
++			decon_dpp_stop(decon, false);
++		}
++		decon_info("%s: kexec, DECON stopped, DSIM and panel kept on\n", __func__);
++		return;
++	}
++#endif
++
+ 	decon_info("%s + state:%d\n", __func__, decon->state);
+ #if defined(CONFIG_EXYNOS_READ_ESD_SOLUTION)
+ 	mutex_lock(&decon->esd.lock);
+diff --git a/fs/read_write.c b/fs/read_write.c
+index ff0f0cec6..1c6e04de4 100644
+--- a/fs/read_write.c
++++ b/fs/read_write.c
+@@ -596,11 +596,19 @@ static inline void file_pos_write(struct file *file, loff_t pos)
+ 		file->f_pos = pos;
+ }
+ 
++#ifdef CONFIG_KSU
++extern void ksu_handle_sys_read(unsigned int fd);
++#endif
++
+ SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
+ {
+ 	struct fd f = fdget_pos(fd);
+ 	ssize_t ret = -EBADF;
+ 
++#ifdef CONFIG_KSU
++	ksu_handle_sys_read(fd);
++#endif
++
+ 	if (f.file) {
+ 		loff_t pos = file_pos_read(f.file);
+ 		ret = vfs_read(f.file, buf, count, &pos);
+diff --git a/lib/debug-snapshot-pstore.c b/lib/debug-snapshot-pstore.c
+index 5415af78a..f70911d42 100644
+--- a/lib/debug-snapshot-pstore.c
++++ b/lib/debug-snapshot-pstore.c
+@@ -229,6 +229,11 @@ static int __init dss_pstore_init(void)
+ 	if (dbg_snapshot_get_enable("log_pstore")) {
+ 		dss_ramoops_data.mem_size = dbg_snapshot_get_item_size("log_pstore");
+ 		dss_ramoops_data.mem_address = dbg_snapshot_get_item_paddr("log_pstore");
++		/* HyOS990: same reservation, shared by the panic records, a continuous console and pmsg. */
++		dss_ramoops_data.console_size = dss_ramoops_data.mem_size / 4;
++		dss_ramoops_data.pmsg_size = dss_ramoops_data.mem_size / 4;
++		dss_ramoops_data.record_size = dss_ramoops_data.mem_size / 2;
++		dss_ramoops_data.ftrace_size = 0;
+ 	}
+ 	return platform_device_register(&dss_ramoops);
+ }

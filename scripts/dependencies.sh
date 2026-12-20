@@ -288,6 +288,9 @@ HYOS_LINEAGE_VENDOR_URL=https://mirrorbits.lineageos.org/full/y2s/20261121/linea
 HYOS_LINEAGE_VENDOR_SHA256=78ec9eb7066612d0933ab8fa9d2cb5524b7214e5921c25203588c64db22365d8
 HYOS_LINEAGE_KERNEL_URL=https://github.com/LineageOS/android_kernel_samsung_universal9830.git
 HYOS_LINEAGE_KERNEL_COMMIT=97369af7bbd66581d3e993fea083f3eed02d3c20
+# Exynos 9611 (Galaxy F41/M21s) kernel 4.14, LineageOS 24.0 branch of Parbindar7 (scripts/exynos9611_kernel.sh).
+HYOS_EXYNOS9611_KERNEL_URL=https://github.com/Parbindar7/android_kernel_samsung_universal9611
+HYOS_EXYNOS9611_KERNEL_COMMIT=bfe8a25da774cfb87b26f67d6cdea66b81eecff1
 HYOS_EXTREMEKRNL_URL=https://github.com/At30c/SSM_990v2BYEXTREME.git
 HYOS_EXTREMEKRNL_COMMIT=50782bcd1df54149c72e2e75c48f0573885d7108
 HYOS_EXTREMEKRNL_KSU_GITLINK=a54e4fa46c6cc25bcaa055cf14d790194beffed8

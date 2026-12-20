@@ -1,0 +1,34 @@
+From: HyOS990 <hyos990@hyos990>
+Date: Sat, 19 Dec 2026 14:00:00 -0300
+Subject: [PATCH 34/34] backlight: no uevent for a brightness written by userspace
+
+In a 35 s Spotify recording ueventd was woken 529 times by the Composer HAL and used 5.6 s of cpu: the
+automatic brightness writes /sys/class/backlight/panel/brightness on every step, each write sent a
+"change" uevent and ueventd answers each one with a restorecon of the device. 40 brightness changes
+from the shell gave 77 uevents and 0.56 s of ueventd.
+
+
+Exynos 9611 (kernel 4.14): the parts of patches/kernel/lineage/0034-backlight-no-uevent-for-sysfs-brightness.patch that apply to this tree.
+---
+diff --git a/drivers/video/backlight/backlight.c b/drivers/video/backlight/backlight.c
+index 8049e7656..49f2c4b8a 100644
+--- a/drivers/video/backlight/backlight.c
++++ b/drivers/video/backlight/backlight.c
+@@ -105,6 +105,17 @@ static void backlight_generate_event(struct backlight_device *bd,
+ {
+ 	char *envp[2];
+ 
++	/*
++	 * HyOS990: no uevent for a brightness written by userspace. The Composer HAL writes it on every
++	 * step of an automatic brightness ramp, and for each uevent ueventd walks the SELinux contexts of
++	 * the device (about 7 ms of cpu). Nothing in Android listens to it; poll on actual_brightness
++	 * still works.
++	 */
++	if (reason == BACKLIGHT_UPDATE_SYSFS) {
++		sysfs_notify(&bd->dev.kobj, NULL, "actual_brightness");
++		return;
++	}
++
+ 	switch (reason) {
+ 	case BACKLIGHT_UPDATE_SYSFS:
+ 		envp[0] = "SOURCE=sysfs";

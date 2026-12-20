@@ -8205,3 +8205,14 @@ User request: continue the OTA project (ShitStockMod model).
   format by the package name and `METHOD`. Fastboot packages work as before. `perl`, `xz` and `bzip2` joined the extract group.
 - Checks: partitions read from our own 0.3.2 OTA are identical to the images it was made from; a synthetic Recovery
   package in `tests/test_extractor.sh`, with a wrong hash refused; the real mist package.
+
+## 20/12/2026 — Exynos 9611 kernel: first HyOS990 series and build on GitHub Actions
+
+- Request (owner): ShitBootloader and the 990 kernel patches (first the redirection of fastboot/bootloader reboots to
+  recovery) for the Galaxy M21s/F41, and the kernel compiled on GitHub Actions because the PC has little memory.
+- `patches/kernel/lineage-universal9611`: 22 patches on the 4.14 LineageOS 24.0 tree of Parbindar7 (README there). 14 of the
+  21 tried applied unchanged (slot selection, KernelSU, log collector and boot timer, reboot redirection); the rest
+  had hunks rewritten. The build needed a fix for GNU make 4.4, which evaluated nested `$(shell)` variables endlessly.
+- `scripts/exynos9611_kernel.sh` (pinned sources, also usable here) and `.github/workflows/kernel-9611.yml` (artifact only).
+- Checks: the series applied from scratch gives the same tree as the port branch. Not compiled to the end yet when
+  this was written, and never run on a device.

@@ -1,0 +1,68 @@
+# HyOS990: Exynos 9611 kernel (Galaxy F41/M21s, scripts/exynos9611_kernel.sh) on a GitHub runner. The
+# artifact holds Image, the device trees, the configuration and origin.txt; nothing is released.
+name: Kernel 9611
+run-name: kernel 9611 ${{ inputs.device }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: Device of exynos9611-<device>_defconfig
+        required: true
+        default: f41
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      DEVICE: ${{ inputs.device }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc; df -h /
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: out/.cache/ccache-kernel
+          key: ccache-9611-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-9611-
+
+      - name: Dependencies
+        run: bash scripts/dependencies.sh install kernel
+
+      - name: Build
+        run: |
+          set -o pipefail
+          bash scripts/exynos9611_kernel.sh build "$DEVICE" 2>&1 | tee kernel.log
+
+      - name: Errors
+        if: failure()
+        run: grep -nE "error:|undefined symbol|multiple definition|Error [0-9]" kernel.log | head -80 || true
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: out/.cache/ccache-kernel
+          key: ccache-9611-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-9611-log
+          path: kernel.log
+          retention-days: 14
+
+      - name: Kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-9611-${{ inputs.device }}
+          path: out/kernel/out-lineage/${{ inputs.device }}
+          retention-days: 14

@@ -1,0 +1,54 @@
+From: HyOS990
+Subject: [PATCH] HYOS_LOADER: loader kernel adjustments for the ShitBootloader
+
+The ShitBootloader loader kernel (configs/kernel/lineage/loader.config, 01/12/2026) only starts the
+real kernel of a slot with kexec.
+- No CACHE log collector or boot timer: its log slots would be judged as an Android boot that never
+  confirmed; the real kernel runs both.
+- ACPM reads the ABOX routing path only when the audio driver is built (the loader has no sound).
+- On kexec the DECON stops its DMA but leaves DSIM and the panel on, so the real kernel finds the
+  panel initialized as after S-Boot (without it the screen stayed black).
+
+Exynos 9611 (kernel 4.14): the parts of patches/kernel/lineage/0021-hyos-loader-kernel.patch that apply to this tree.
+---
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+index eab407b77..3e32ea193 100644
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -552,3 +552,10 @@ source "drivers/misc/tzdev/Kconfig"
+ source "drivers/misc/samsung/Kconfig"
+ source "drivers/misc/tui/Kconfig"
+ endmenu
++
++config HYOS_LOADER
++	bool "HyOS990 loader kernel for the ShitBootloader"
++	help
++	  Build for the boot partition loader that only starts the real kernel of a slot
++	  with kexec (configs/kernel/lineage/loader.config). The CACHE log collector and
++	  the boot timer do not start: the real kernel runs them for the Android boot.
+diff --git a/drivers/samsung/debug/sec_debug_last_kmsg.c b/drivers/samsung/debug/sec_debug_last_kmsg.c
+index 41ae7578f..a407ddc05 100644
+--- a/drivers/samsung/debug/sec_debug_last_kmsg.c
++++ b/drivers/samsung/debug/sec_debug_last_kmsg.c
+@@ -697,6 +697,10 @@ static int __init hyos_cachelog_init(void)
+ {
+ 	struct task_struct *thread;
+ 
++	/* The loader kernel only kexecs: its boot is not the one to record. */
++	if (IS_ENABLED(CONFIG_HYOS_LOADER))
++		return 0;
++
+ 	thread = kthread_run(hyos_cachelog_thread, NULL, "hyos-cachelog");
+ 	if (IS_ERR(thread))
+ 		pr_err("HyOS990 cachelog: não foi possível criar thread (%ld)\n",
+@@ -833,6 +837,10 @@ void __init hyos_boot_watchdog_start(void)
+ 	struct task_struct *thread;
+ 	struct proc_dir_entry *entry;
+ 
++	if (IS_ENABLED(CONFIG_HYOS_LOADER)) {
++		pr_info("HyOS990 boot timer: loader kernel, not armed\n");
++		return;
++	}
+ 	if (!hyos_boot_timeout || hyos_boot_skip(saved_command_line)) {
+ 		pr_info("HyOS990 boot timer: desativado neste boot\n");
+ 		return;
