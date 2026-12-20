@@ -36,4 +36,17 @@ awk -F= '
     { print }
 ' "$source_file" > "$temporary"
 grep -q '^ro\.odm\.build\.fingerprint=' "$temporary"
+# A donor whose ODM imports its identity per SKU (mist: import /odm/etc/${ro.boot.project_name}_build.prop,
+# a property the Xiaomi bootloader sets and S-Boot does not) is left with placeholders ("Redmi", "mist").
+# platform.conf DONOR_ODM_SKU names the SKU file whose identity is written here instead (20/12/2026).
+sku=${HYOS_PLAT_DONOR_ODM_SKU:-}
+if [[ -n $sku ]]; then
+    sku_file="$HYOS_EXTRACT_HYPEROS/fs/odm/etc/${sku}_build.prop"
+    [[ -f $sku_file ]] || { printf 'Error: ODM SKU file missing: %s\n' "$sku_file" >&2; exit 1; }
+    re='^ro\.product\.odm\.(brand|device|manufacturer|model|name|marketname)='
+    [[ $(grep -cE "$re" "$sku_file") == 6 ]] || { printf 'Error: %s lacks the six ODM identity fields.\n' "$sku_file" >&2; exit 1; }
+    grep -vE "$re" "$temporary" > "$temporary.sku"
+    { printf '# ODM identity of the donor SKU %s (platform.conf DONOR_ODM_SKU)\n' "$sku"; grep -E "$re" "$sku_file"; } >> "$temporary.sku"
+    mv -- "$temporary.sku" "$temporary"
+fi
 cat "$temporary" > "$target"

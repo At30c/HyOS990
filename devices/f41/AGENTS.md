@@ -46,3 +46,12 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   in onSystemReady because the Updater (`product/app`) lacks its privileged allowlist (privapp in log mode for now; to fix in the
   platform signature/updater modules). Many vendor_default_prop read denials (MediaTek `ro.vendor.mtk.*`, `ro.vendor.mi_*` asked
   by the mist framework): harmless, to clean up.
+- 20/12/2026 — Display calibration and identity, flashed into the installed product/odm and checked on the device: module
+  `devices/f41/port/product/Panel calibration` (LineageOS f41 overlay values kept in `configs/lineage-f41/values`: auto-brightness
+  8 levels with the panel nits, rounded corners 60/48 px, waterdrop cutout, 31 dp status bar, 1080x2340 display shape); the ODM of
+  mist imports its identity from `/odm/etc/${ro.boot.project_name}_build.prop`, which S-Boot never sets, so the phone showed
+  "Redmi"/"mist": `DONOR_ODM_SKU=p19cn` in platforms/exynos9611/platform.conf and the ODM module write that SKU (26021RN18C,
+  REDMI Note 17); property_source_order is odm,vendor,product,system_ext,system. The Updater already joins android.uid.updater
+  (the shared UID allowlist line is in the image) and has the platform signature; the privileged allowlist warnings remain, under
+  investigation (privapp in log mode). KernelSU-Next reports version 30401: its Makefile counts git commits and the CI tree has
+  none; to pin. A 4.9 GB `adb exec-in` write corrupted product: flash large images in pushed parts and compare the hash.
