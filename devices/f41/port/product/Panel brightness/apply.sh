@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Generates the DisplayDeviceConfig of the F41 panel from curve.txt. The Samsung HWC3 publishes the
-# panel with an ID derived from its built-in EDID, the same one on the Exynos 990 and 9611
-# (4633128672291735937); display_id_0.xml covers a composer that publishes 0. Without a matching
+# panel as 4633128631561747585 (read on LineageOS, 20/12/2026; the S20+ one is
+# 4633128672291735937, although both libraries carry the same EDID); display_id_0.xml covers a composer that publishes 0. Without a matching
 # file system_server takes the integer arrays of the vendor overlay and dies, as on the S20+
 # (docs/boot-loop-20261117-brightness.md).
 # The LineageOS light HAL multiplies the 0..255 level by max_brightness (365), so the float
@@ -27,7 +27,7 @@ perl -ne '
     END { $pb == 365 && $n > 100 or die "incomplete curve\n";
           print qq{    </screenBrightnessMap>\n</displayConfiguration>\n}; }
 ' "$HYOS_MODULE_DIR/curve.txt" > "$xml" || fail 'brightness curve not generated.'
-for id in 0 4633128672291735937; do
+for id in 0 4633128631561747585; do
     [[ ! -e $dir/display_id_$id.xml ]] || fail "display_id_$id.xml already exists."
     install -m 0644 -- "$xml" "$dir/display_id_$id.xml"
 done
