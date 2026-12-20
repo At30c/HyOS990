@@ -68,6 +68,13 @@ install -m 0644 -- "$build/arch/arm64/boot/Image" "$out/Image"
 install -m 0644 -- "$build/.config" "$out/config"
 mkdir -p -- "$out/dtb"
 find "$build/arch/arm64/boot/dts" \( -name 'exynos961*.dtb' -o -name "exynos9611-${device}_*.dtbo" \) -exec install -m 0644 -t "$out/dtb" -- {} +
+# DTB and DTBO images with the tables of the LineageOS device tree (Parbindar7, configs/kernel).
+tables="$root/configs/kernel/lineage-universal9611"
+if [[ -f $tables/dtbo-$device.cfg ]]; then
+    mkdtimg=$(command -v extreme-mkdtimg) || fail "extreme-mkdtimg missing: scripts/dependencies.sh install kernel"
+    "$mkdtimg" cfg_create "$out/dtb.img" "$tables/dtb.cfg" -d "$out/dtb"
+    "$mkdtimg" cfg_create "$out/dtbo.img" "$tables/dtbo-$device.cfg" -d "$out/dtb"
+fi
 printf 'source=%s\ncommit=%s\nseries=%s\ndevice=%s\ncompiler=%s\n' "$HYOS_EXYNOS9611_KERNEL_URL" \
     "$HYOS_EXYNOS9611_KERNEL_COMMIT" "$series" "$device" "$("$C/clang" --version | sed -n 1p)" > "$out/origin.txt"
 (cd -- "$out" && find . -type f ! -name SHA256SUMS | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
