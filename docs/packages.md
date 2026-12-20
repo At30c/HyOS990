@@ -23,7 +23,11 @@ Created on 14/11/2026. Nothing was flashed to the device.
 |---|---|
 | `AP_HyOS990_<device>_<date>.tar.md5` | Default Odin/TWRP: sparse F2FS `userdata.img` with ZIP at `/data/media/0/HyOS990.zip`, sparse ext4 `cache.img` with OpenRecoveryScript, `boot`, `dtbo` and `vbmeta`, in LZ4 |
 | `HyOS990_<device>_<date>.zip` | Recovery: AOSP updater, `dynamic_partitions_op_list`, `<p>.new.dat.br` + `.transfer.list`, `vbmeta`, `boot` and `dtbo`; checks the model |
-| `HyOS990_kernel_<device>_<date>.zip` | Only `boot` and `dtbo` of one device; aborts on another model (`MODEL` of `device.conf`) |
+| `HyOS990_kernel_<device>_<date>.zip` | Only `boot` and `dtbo`; aborts on another model (`MODEL` of `device.conf`) |
+
+A ROM that serves several models (`SHARED_DEVICES`, the S20+ LTE and 5G) uses `PACKAGE_NAME` (`S20Plus`) in the
+file names; its ZIPs carry `dtbo_<device>.img` for each model and flash the one that matches `ro.bootloader`
+(E1003 if none does). The TWRP AP then has no `dtbo`: the ZIP inside flashes it.
 
 - **Odin:** format copied from the G986B factory AP: GNU tar (`ustar  `), images
   in frame LZ4 with 1 MB blocks and content size (`lz4 -B6

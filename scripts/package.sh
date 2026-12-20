@@ -70,7 +70,12 @@ done
 hyos_check_dependencies package "$action"
 [[ $action != check-deps ]] || exit 0
 hyos_load_device "$device" || fail "Invalid device: $device"
-model=$HYOS_DEV_MODEL
+# One ROM for several models (SHARED_DEVICES, scripts/device.sh): the ZIPs carry one DTBO per model and
+# flash the one of the phone. SHARED lists "<device> <model>", the device of this build first.
+mapfile -t SHARED < <(cut -d'|' -f1,3 --output-delimiter=' ' <<< "$HYOS_DEV_SHARED_TABLE")
+model=$(hyos_shared_models | paste -sd'/')
+dev_names=$(cut -d'|' -f2 <<< "$HYOS_DEV_SHARED_TABLE" | paste -sd'/' | sed 's,/, / ,g')
+pkg_name=$(hyos_package_name)
 # First-stage fstab of the vendor (platform.conf VENDOR_FSTAB, fstab.exynos990 on the Exynos 990).
 vendor_fstab=$HYOS_PLAT_VENDOR_FSTAB
 case $format in all|odin|odin-direct|zip|kernel) ;; *) fail "--format must be all, odin, odin-direct, zip or kernel." ;; esac
@@ -123,7 +128,7 @@ fi
 # --- Kernel: boot.img with the port fstab in the ramdisk, dtbo and vbmeta -------------
 if $with_kernel; then
     [[ ! -f $kernel/.hyos-kernel-incomplete ]] || fail "Incomplete kernel build in $kernel; run the kernel stage."
-    for f in Image dtb.img dtbo.img; do [[ -f $kernel/$f ]] || fail "Incomplete kernel in $kernel ($f missing); run the kernel stage."; done
+    for f in Image dtb.img dtbo.img $(for s in "${SHARED[@]:1}"; do printf 'dtbo-%s.img ' "${s% *}"; done); do [[ -f $kernel/$f ]] || fail "Incomplete kernel in $kernel ($f missing); run the kernel stage."; done
     [[ -f $boot_base ]] || fail "Boot base missing: $boot_base; run the kernel stage."
     fstab="$port/fs/vendor/etc/$vendor_fstab"
     [[ -f $fstab ]] || fail "Port fstab missing: $fstab"
@@ -206,10 +211,13 @@ if $with_kernel; then
         --kernel "$kernel/Image" --dtb "$kernel/dtb.img" --ramdisk "$work/ramdisk.new" "${fatal_args[@]}"
     # AVB footer (hash) signed with the project key, at the factory partition size.
     "$ROOT/scripts/avb.sh" sign "$work/boot.img" boot "$avb_dir/boot.toml" --fixed-size || fail 'AVB signing of boot failed.'
-    # The kernel stage builds one Image and one dtbo.img per device (the device fragment sets
-    # CONFIG_MODEL_*), so there is no shared multi-model DTBO any more.
+    # dtbo.img is the one of this device; a shared ROM also gets dtbo-<other>.img (the Image is the
+    # same for every model: the model option only selects the overlays).
     cp -- "$kernel/dtbo.img" "$work/dtbo.img"
-    "$ROOT/scripts/avb.sh" sign "$work/dtbo.img" dtbo "$avb_dir/dtbo.toml" --fixed-size || fail 'AVB signing of dtbo failed.'
+    for s in "${SHARED[@]:1}"; do cp -- "$kernel/dtbo-${s% *}.img" "$work/dtbo-${s% *}.img"; done
+    for f in "$work"/dtbo*.img; do
+        "$ROOT/scripts/avb.sh" sign "$f" dtbo "$avb_dir/dtbo.toml" --fixed-size || fail "AVB signing of ${f##*/} failed."
+    done
 fi
 # The Samsung/TWRP default keeps the original vbmeta and disables its verification.
 # The image signatures are still verified locally, without claiming that the
@@ -217,6 +225,8 @@ fi
 if [[ $avb_flags == 3 ]]; then
     "$ROOT/scripts/patch_vbmeta.sh" "$stock_vbmeta" "$work/vbmeta.img"
 else
+    (( ${#SHARED[@]} == 1 )) || ! $with_kernel ||
+        fail "a signed vbmeta covers one DTBO; this ROM serves ${#SHARED[@]} models. Use --avb-flags 3."
     info 'Warning: experimental signed AVB mode; bootloader acceptance not validated.'
     vbargs=(--stock "$stock_vbmeta" --images "$images" --parts "${PARTS[*]}" --output "$work/vbmeta.img" --flags "$avb_flags")
     $with_kernel && vbargs+=(--boot "$work/boot.img" --dtbo "$work/dtbo.img")
@@ -258,10 +268,16 @@ build_super() {
 
 # --- Odin: AP_*.tar.md5 ------------------------------------------------------------------
 build_odin() {
-    local name="AP_HyOS990_${device}_$(date +%Y%m%d)" f
+    local name="AP_HyOS990_${pkg_name}_$(date +%Y%m%d)" f
+    [[ $format != odin-direct ]] || name="AP_HyOS990_${device}_$(date +%Y%m%d)"
     local -a members=()
     local -a files=(boot.img dtbo.img vbmeta.img)
+    if (( ${#SHARED[@]} > 1 )) && [[ $format != odin-direct ]]; then
+        # Download mode cannot choose by model; the embedded ZIP flashes the right DTBO.
+        files=(boot.img vbmeta.img)
+    fi
     if [[ $format == odin-direct ]]; then
+        (( ${#SHARED[@]} == 1 )) || info "Warning: odin-direct carries only the DTBO of $device ($HYOS_DEV_MODEL); do not flash it on another model."
         build_super
         files+=(super.img)
     else
@@ -281,13 +297,62 @@ build_odin() {
     info "- Odin: $output/$name.tar.md5 (slot AP)"
 }
 
+# --- Model check and DTBO choice (recovery and kernel ZIPs) ------------------------------
+# model_check MESSAGE: edify that refuses any phone this package is not for, before any write.
+model_check() {
+    local s cond=''
+    for s in "${SHARED[@]}"; do cond+="${cond:+ && }!is_substring(\"${s#* }\", getprop(\"ro.bootloader\"))"; done
+    printf 'if %s then\n    abort("%s (ro.bootloader=" + getprop("ro.bootloader") + ").");\nendif;\n' "$cond" "$1"
+}
+# check_edify FILE: refuses a script the updater could not parse (its lexer: strings, words, operators
+# and comments). A double quote inside a string of package.sh ended that string, and every recovery ZIP
+# from 01/12 to 19/12/2026 was refused by the updater ("parse errors") before writing anything.
+check_edify() {
+    perl -0777 -ne '
+        my $depth = 0; my $prev = "";
+        until (/\G\z/gc) {
+            next if /\G(?:\s+|#[^\n]*)/gc;
+            my $t = /\G"(?:[^"\\\n]|\\.)*"/gc ? "word" : /\G[A-Za-z0-9_:\/.]+/gc ? "word"
+                : /\G(?:&&|\|\||==|!=|[(),;+!])/gc ? $& : do { my $l = 1 + (substr($_, 0, pos // 0) =~ tr/\n//); die "line $l: invalid character\n" };
+            my $w = $t eq "word" && $& !~ /^"/ ? $& : "";
+            my $kw = $w =~ /^(?:if|then|else|endif)$/;
+            if ($t eq "word" && !$kw && $prev eq "word") { my $l = 1 + (substr($_, 0, pos) =~ tr/\n//); die "line $l: missing operator (unescaped quote?)\n" }
+            $depth++ if $t eq "("; $depth-- if $t eq ")";
+            $prev = $kw ? $w : $t;
+        }
+        die "unbalanced parentheses\n" if $depth;
+        my $s = s/"(?:[^"\\\n]|\\.)*"//gr; my $i = () = $s =~ /\bif\b/g; my $e = () = $s =~ /\bendif\b/g;
+        die "unbalanced if/endif\n" if $i != $e;' "$1" || fail "invalid updater-script: $1"
+}
+# copy_dtbos DIRECTORY: dtbo.img, or dtbo_<device>.img for each model of a shared ROM.
+copy_dtbos() {
+    local s
+    [[ -f $work/dtbo.img ]] || return 0
+    if (( ${#SHARED[@]} == 1 )); then cp -- "$work/dtbo.img" "$1/dtbo.img"; return; fi
+    cp -- "$work/dtbo.img" "$1/dtbo_$device.img"
+    for s in "${SHARED[@]:1}"; do cp -- "$work/dtbo-${s% *}.img" "$1/dtbo_${s% *}.img"; done
+}
+# flash_dtbo: edify that flashes the DTBO of the phone's model (ro.bootloader).
+flash_dtbo() {
+    local s ends=''
+    if (( ${#SHARED[@]} == 1 )); then
+        printf 'assert(package_extract_file("dtbo.img", "/dev/block/by-name/dtbo"));\n'; return
+    fi
+    for s in "${SHARED[@]}"; do
+        printf 'if is_substring("%s", getprop("ro.bootloader")) then\n    ui_print("DTBO of the SM-%s...");\n    assert(package_extract_file("dtbo_%s.img", "/dev/block/by-name/dtbo"));\nelse\n' \
+            "${s#* }" "${s#* }" "${s% *}"
+        ends+='endif;'$'\n'
+    done
+    printf '    abort("E1003: no DTBO for this model.");\n%s' "$ends"
+}
+
 # --- Recovery zip ------------------------------------------------------------------------
 # transfer.list v4 of a full image: a single "new" command with all blocks.
 transfer_list() { # transfer_list BLOCKS
     printf '4\n%s\n0\n0\nnew 2,0,%s\n' "$1" "$1"
 }
 build_zip() {
-    local z="$work/zip" p size blocks name="HyOS990_${device}_$(date +%Y%m%d).zip"
+    local z="$work/zip" p size blocks name="HyOS990_${pkg_name}_$(date +%Y%m%d).zip"
     mkdir -p -- "$z/META-INF/com/google/android"
     # Build identity (version, timestamp) for scripts/ota_publish.sh, read from the system.img itself.
     if ! { dump.erofs --cat --path=/system/etc/hyos_build_info.txt "$images/system.img" > "$z/hyos_build_info.txt" 2>/dev/null \
@@ -316,7 +381,8 @@ build_zip() {
         hyos_progress "brotli $p" "$size" read "$images/$p.img" -- \
             brotli -q "$br_level" -c "$images/$p.img" > "$z/$p.new.dat.br"
     done
-    for f in boot.img dtbo.img vbmeta.img; do [[ -f $work/$f ]] && cp -- "$work/$f" "$z/$f"; done
+    for f in boot.img vbmeta.img; do [[ -f $work/$f ]] && cp -- "$work/$f" "$z/$f"; done
+    copy_dtbos "$z"
     # Kernel slots (platforms/exynos990/port/system/Kernel slots for the ShitBootloader, scripts/kernel_slot.sh): the boot
     # partition gets the ShitBootloader loader, and the real kernel of slot _a goes to CACHE (read on
     # the first boot) and to prism when it is already the hyos_rescue ext4 (the system copies it there
@@ -333,8 +399,8 @@ build_zip() {
         info "- boot: ShitBootloader loader, kernel slot image for CACHE and prism"
     fi
     {
-        printf 'ui_print(" ");\nui_print("HyOS990 for the %s (%s)");\nui_print(" ");\n' "$HYOS_DEV_NAME" "$model"
-        printf 'if !is_substring("%s", getprop("ro.bootloader")) then\n    abort("This package is for the %s (ro.bootloader=" + getprop("ro.bootloader") + ").");\nendif;\n' "$model" "$model"
+        printf 'ui_print(" ");\nui_print("HyOS990 for the %s (%s)");\nui_print(" ");\n' "$dev_names" "$model"
+        model_check "This package is for the $dev_names"
         # Result for the Updater (port/product/ROM updater): it reads /cache/recovery/last_status
         # after the reboot (INSTALL_SUCCESS, INSTALL_ERROR...), which the Xiaomi recovery writes and
         # TWRP does not. Error at the start, success only at the end, like ShitStockMod's fota.status.
@@ -361,12 +427,13 @@ build_zip() {
         done
         printf 'ui_print("Flashing vbmeta (flags=%s)...");\nassert(package_extract_file("vbmeta.img", "/dev/block/by-name/vbmeta"));\n' "$avb_flags"
         if [[ -f $z/boot.img ]]; then
-            printf 'ui_print("Flashing boot and dtbo...");\nassert(package_extract_file("boot.img", "/dev/block/by-name/boot"));\nassert(package_extract_file("dtbo.img", "/dev/block/by-name/dtbo"));\n'
+            printf 'ui_print("Flashing boot and dtbo...");\nassert(package_extract_file("boot.img", "/dev/block/by-name/boot"));\n'
+            flash_dtbo
             if $kslot; then
                 printf 'ui_print("Installing the kernel of slot _a for the ShitBootloader...");\n'
                 printf 'run_program("/sbin/sh", "-c", "mount /cache 2>/dev/null; mkdir -p /cache/shitbootloader; exit 0");\n'
                 printf 'assert(package_extract_file("boot_slot.img", "/cache/shitbootloader/boot_a.img"));\n'
-                printf 'run_program("/sbin/sh", "-c", "l=$(dd if=/dev/block/by-name/%s bs=1 skip=1144 count=11 2>/dev/null); [ \"$l\" = hyos_rescue ] || exit 0; mkdir -p /tmp/hyos_prism && mount -t ext4 /dev/block/by-name/%s /tmp/hyos_prism || exit 0; mkdir -p /tmp/hyos_prism/hyos990-boot && cp /cache/shitbootloader/boot_a.img /tmp/hyos_prism/hyos990-boot/boot_a.img; rm -f /tmp/hyos_prism/hyos990-boot/boot_b.img; sync; umount /tmp/hyos_prism; exit 0");\n' "${HYOS_PLAT_RESCUE_PARTITION:?RESCUE_PARTITION missing from platform.conf}" "$HYOS_PLAT_RESCUE_PARTITION"
+                printf 'run_program("/sbin/sh", "-c", "l=$(dd if=/dev/block/by-name/%s bs=1 skip=1144 count=11 2>/dev/null); [ x$l = xhyos_rescue ] || exit 0; mkdir -p /tmp/hyos_prism && mount -t ext4 /dev/block/by-name/%s /tmp/hyos_prism || exit 0; mkdir -p /tmp/hyos_prism/hyos990-boot && cp /cache/shitbootloader/boot_a.img /tmp/hyos_prism/hyos990-boot/boot_a.img; rm -f /tmp/hyos_prism/hyos990-boot/boot_b.img; sync; umount /tmp/hyos_prism; exit 0");\n' "${HYOS_PLAT_RESCUE_PARTITION:?RESCUE_PARTITION missing from platform.conf}" "$HYOS_PLAT_RESCUE_PARTITION"
             fi
         else
             printf 'ui_print("Package without kernel (--no-kernel): boot and dtbo not flashed.");\n'
@@ -374,28 +441,28 @@ build_zip() {
         last_status INSTALL_SUCCESS
         printf 'set_progress(1.000000);\nui_print("Done.");\n'
     } > "$z/META-INF/com/google/android/updater-script"
+    check_edify "$z/META-INF/com/google/android/updater-script"
     rm -f -- "$output/$name"
     (cd -- "$z" && zip -q -0 -r "$output/$name" META-INF dynamic_partitions_op_list ./*.transfer.list ./*.patch.dat ./*.new.dat.br $(ls *.img 2>/dev/null) $(ls hyos_build_info.txt 2>/dev/null))
     info "- Recovery zip: $output/$name"
     recovery_zip="$output/$name"
 }
-# Kernel-only zip: boot and dtbo of one device (each device has its own Image and DTBO).
+# Kernel-only zip: boot and the DTBO of the model (one or several, see SHARED).
 build_kernel_zip() {
-    local z="$work/kzip" name="HyOS990_kernel_${device}_$(date +%Y%m%d).zip"
+    local z="$work/kzip" name="HyOS990_kernel_${pkg_name}_$(date +%Y%m%d).zip"
     [[ -f $work/boot.img ]] || fail 'boot.img missing for the kernel ZIP.'
     mkdir -p -- "$z/META-INF/com/google/android"
     install -m 0755 -- "$(command -v updater)" "$z/META-INF/com/google/android/update-binary"
     cp -- "$work/boot.img" "$z/boot.img"
-    cp -- "$work/dtbo.img" "$z/dtbo.img"
-    cat > "$z/META-INF/com/google/android/updater-script" <<EOF
-# HyOS990: installation restricted to the model of devices/$device/device.conf.
-if !is_substring("$model", getprop("ro.bootloader")) then
-    abort("This kernel is for the $HYOS_DEV_NAME ($model); ro.bootloader=" + getprop("ro.bootloader") + ".");
-endif;
-ui_print("HyOS990 kernel for the $HYOS_DEV_NAME ($model)");
-assert(package_extract_file("boot.img", "/dev/block/by-name/boot"));
-assert(package_extract_file("dtbo.img", "/dev/block/by-name/dtbo"));
-EOF
+    copy_dtbos "$z"
+    {
+        printf '# HyOS990: installation restricted to the models of devices/%s/device.conf.\n' "$device"
+        model_check "This kernel is for the $dev_names"
+        printf 'ui_print("HyOS990 kernel for the %s (%s)");\n' "$dev_names" "$model"
+        printf 'assert(package_extract_file("boot.img", "/dev/block/by-name/boot"));\n'
+        flash_dtbo
+    } > "$z/META-INF/com/google/android/updater-script"
+    check_edify "$z/META-INF/com/google/android/updater-script"
     rm -f -- "$output/$name"
     (cd -- "$z" && zip -q -r "$output/$name" META-INF ./*.img)
     info "- Kernel zip: $output/$name"

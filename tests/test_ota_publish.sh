@@ -9,18 +9,21 @@ export HYOS_OUT_DIR="$work/out" HYOS_TOOLS_DIR="$ROOT/out/tools" HYOS_OTA_PART_S
 mkdir -p "$HYOS_OUT_DIR/package/y2slte" "$work/z"
 printf 'version=1.2.3\ndevice=y2slte\nmodel=SM-G985F\ntimestamp=1795000000\n' > "$work/z/hyos_build_info.txt"
 head -c 10000 /dev/urandom > "$work/z/data.bin"
-(cd "$work/z" && zip -q -0 "$HYOS_OUT_DIR/package/y2slte/HyOS990_y2slte_20261123.zip" hyos_build_info.txt data.bin)
+(cd "$work/z" && zip -q -0 "$HYOS_OUT_DIR/package/y2slte/HyOS990_S20Plus_20261123.zip" hyos_build_info.txt data.bin)
 printf 'First change\n\nSecond change  \n' > "$work/changelog.txt"
 bash "$ROOT/scripts/ota_publish.sh" prepare --device y2slte --changelog "$work/changelog.txt" 2>/dev/null
 d="$HYOS_OUT_DIR/ota/y2slte/1.2.3"
 m="$d/ota-y2slte.json"
 [[ -f $m && -L $HYOS_OUT_DIR/ota/y2slte/latest ]] || failed 'manifest or latest link missing'
-zip="$HYOS_OUT_DIR/package/y2slte/HyOS990_y2slte_20261123.zip"
+zip="$HYOS_OUT_DIR/package/y2slte/HyOS990_S20Plus_20261123.zip"
 [[ $(jq -r .device "$m") == y2slte ]] || failed device
+# One ROM for both models: the y2s manifest offers the same files.
+[[ $(jq -r .device "$d/ota-y2s.json") == y2s ]] || failed "y2s manifest"
+cmp <(jq -c .builds "$m") <(jq -c .builds "$d/ota-y2s.json") || failed "the manifests offer different builds"
 [[ $(jq -r '.builds[0].version' "$m") == 1.2.3 && $(jq -r '.builds[0].timestamp' "$m") == 1795000000 ]] || failed 'version/timestamp'
 [[ $(jq -r '.builds[0].size' "$m") == $(stat -c %s "$zip") ]] || failed size
 [[ $(jq -r '.builds[0].md5' "$m") == $(md5sum "$zip" | cut -c1-32) ]] || failed md5
-[[ $(jq -r '.builds[0].filename' "$m") == HyOS990_y2slte_1.2.3.zip ]] || failed filename
+[[ $(jq -r '.builds[0].filename' "$m") == HyOS990_S20Plus_1.2.3.zip ]] || failed filename
 [[ $(jq -c '.builds[0].changelog' "$m") == '["First change","Second change"]' ]] || failed changelog
 n=$(jq '.builds[0].parts | length' "$m"); (( n > 1 )) || failed 'parts'
 [[ $(jq '[.builds[0].parts[].size] | add' "$m") == $(stat -c %s "$zip") ]] || failed 'sum of parts'
@@ -47,7 +50,7 @@ off=$(jq -r '.builds[0].payload.offset' "$m")
 [[ $(tail -c +$((off + 1)) "$ab" | head -c 6004 | cmp - "$work/ab/payload.bin" && echo same) == same ]] || failed 'A/B payload offset'
 [[ $(jq -r '.builds[0].payload.file_size' "$m") == 6004 && $(jq -r '.builds[0].payload.metadata_size' "$m") == 100 ]] || failed 'A/B payload sizes'
 [[ $(jq -r '.builds[0].payload.file_hash' "$m") == $(sed -n 's/^FILE_HASH=//p' "$work/ab/payload_properties.txt") ]] || failed 'A/B payload hash'
-[[ $(jq -r '.builds[0].filename' "$m") == HyOS990_y2slte_1.2.4.zip ]] || failed 'A/B filename'
+[[ $(jq -r '.builds[0].filename' "$m") == HyOS990_S20Plus_1.2.4.zip ]] || failed 'A/B filename'
 echo 'OK: full A/B OTA entry'
 
 # Incremental next to the full A/B ZIP (scripts/ota_payload.sh --base): becomes builds[0].incrementals.
@@ -69,13 +72,13 @@ for p in system system_ext product vendor odm mi_ext system_dlkm vendor_dlkm; do
 { printf 'device=y2slte\nimages=%s\n' "$work/img"; (cd "$work/img" && sha256sum *.img); } > "$o/origin.txt"
 bash "$ROOT/scripts/ota_publish.sh" prepare --device y2slte 2>/dev/null || failed 'incremental prepare'
 m="$HYOS_OUT_DIR/ota/y2slte/1.2.5/ota-y2slte.json"
-[[ $(jq -r '.builds[0].filename' "$m") == HyOS990_y2slte_1.2.5.zip ]] || failed 'the full ZIP must stay the build entry'
+[[ $(jq -r '.builds[0].filename' "$m") == HyOS990_S20Plus_1.2.5.zip ]] || failed 'the full ZIP must stay the build entry'
 [[ $(jq -r '.builds[0].incrementals | length' "$m") == 1 ]] || failed 'incremental entry missing'
-[[ $(jq -r '.builds[0].incrementals[0] | "\(.base_version) \(.base_timestamp) \(.filename)"' "$m") == '1.2.4 1795000100 HyOS990_y2slte_1.2.5_from_1.2.4.zip' ]] || failed 'incremental base or name'
+[[ $(jq -r '.builds[0].incrementals[0] | "\(.base_version) \(.base_timestamp) \(.filename)"' "$m") == '1.2.4 1795000100 HyOS990_S20Plus_1.2.5_from_1.2.4.zip' ]] || failed 'incremental base or name'
 [[ $(jq -r '.builds[0].incrementals[0].md5' "$m") != $(jq -r '.builds[0].md5' "$m") ]] || failed 'incremental and full share the MD5'
 ioff=$(jq -r '.builds[0].incrementals[0].payload.offset' "$m")
 [[ $(tail -c +$((ioff + 1)) "$o/HyOS990_y2slte_1.2.5_from_1.2.4_ota.zip" | head -c 3004 | cmp - "$work/inc/payload.bin" && echo same) == same ]] || failed 'incremental payload offset'
-ls "$HYOS_OUT_DIR/ota/y2slte/1.2.5/HyOS990_y2slte_1.2.5_from_1.2.4.zip.001" >/dev/null || failed 'incremental parts'
+ls "$HYOS_OUT_DIR/ota/y2slte/1.2.5/HyOS990_S20Plus_1.2.5_from_1.2.4.zip.001" >/dev/null || failed 'incremental parts'
 echo 'OK: incremental entry (base, name, MD5, parts and payload)'
 
 # save-base: the images of the OTA become out/ota/base/<version>, the older base is deleted.

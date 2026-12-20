@@ -55,6 +55,16 @@ while [[ $# -gt 0 ]]; do
     shift 2 || fail "Provide a value for $1."
 done
 hyos_device_valid "$device" || fail "Invalid device: $device"
+hyos_load_device "$device" || exit 1
+# One ROM for several models (SHARED_DEVICES): one set of files, one manifest per device.
+mapfile -t devices < <(cut -d'|' -f1 <<< "$HYOS_DEV_SHARED_TABLE")
+pkg_name=$(hyos_package_name)
+for other in $(hyos_devices); do
+    [[ $other != "$device" ]] || continue
+    if (hyos_load_device "$other" && [[ " ${HYOS_DEV_SHARED_DEVICES:-} " == *" $device "* ]]); then
+        fail "$device is served by the ROM of $other; publish with --device $other."
+    fi
+done
 base="$HYOS_OUT_DIR/ota/$device"
 PART_SIZE=${HYOS_OTA_PART_SIZE:-$((2000 * 1024 * 1024))}  # HYOS_OTA_PART_SIZE: tests only
 
@@ -99,7 +109,7 @@ prepare() {
         # A/B OTA ZIPs (scripts/ota_payload.sh) come first: A/B devices only take those.
         zip=$(ls -t -- "$HYOS_OUT_DIR"/ota/"$device"*/HyOS990_"$device"_*_ota.zip 2>/dev/null | grep -v '_from_' | head -1 || true)
         [[ -n $zip ]] || \
-        zip=$(ls -t -- "$HYOS_OUT_DIR/package/$device"/HyOS990_"$device"_*.zip 2>/dev/null | grep -v '_kernel_' | head -1 || true)
+        zip=$(ls -t -- "$HYOS_OUT_DIR/package/$device"*/HyOS990_"$pkg_name"_*.zip 2>/dev/null | grep -v '_kernel_' | head -1 || true)
         [[ -n $zip ]] || fail "No recovery ZIP in out/package/$device (run ./build.sh $device package --format zip)."
     fi
     [[ -f $zip ]] || fail "ZIP missing: $zip"
@@ -115,7 +125,7 @@ prepare() {
     [[ ! -e $dest ]] || fail "$dest already exists; version $version was already prepared (change VERSION or delete the directory)."
     mkdir -p -- "$dest"
     printf -- '- Version %s, timestamp %s\n' "$version" "$ts" >&2
-    full=$(entry "$zip" "HyOS990_${device}_${version}.zip" "$dest")
+    full=$(entry "$zip" "HyOS990_${pkg_name}_${version}.zip" "$dest")
     # Incrementals of the same build (scripts/ota_payload.sh --base), from the same directory.
     shopt -s nullglob
     for inc in "${zip%/*}"/HyOS990_"$device"_"$version"_from_*_ota.zip; do
@@ -129,23 +139,25 @@ prepare() {
         [[ $iv == "$version" && $its == "$ts" ]] || fail "${inc##*/} is not the same build as ${zip##*/}."
         (( bts < ts )) || fail "${inc##*/}: base $bts is not older than $ts."
         printf -- '- Incremental from %s (%s)\n' "$bv" "$bts" >&2
-        incs=$(jq -c --argjson e "$(entry "$inc" "HyOS990_${device}_${version}_from_${bv}.zip" "$dest")" \
+        incs=$(jq -c --argjson e "$(entry "$inc" "HyOS990_${pkg_name}_${version}_from_${bv}.zip" "$dest")" \
             --arg bv "$bv" --argjson bts "$bts" '. + [{base_version: $bv, base_timestamp: $bts} + $e]' <<< "$incs")
     done
     shopt -u nullglob
-    local lines='[]'
+    local lines='[]' d
     if [[ -n $changelog ]]; then
         [[ -f $changelog ]] || fail "changelog missing: $changelog"
         lines=$(jq -R -s -c 'split("\n") | map(sub("\\s+$"; "")) | map(select(length > 0))' < "$changelog")
     fi
-    jq -n --arg device "$device" --arg version "$version" --argjson timestamp "$ts" --argjson changelog "$lines" \
+    for d in "${devices[@]}"; do
+        jq -n --arg device "$d" --arg version "$version" --argjson timestamp "$ts" --argjson changelog "$lines" \
         --argjson full "$full" --argjson incs "$incs" \
         '{device: $device, builds: [{version: $version, timestamp: $timestamp} + $full + {changelog: $changelog}
-          + (if ($incs | length) == 0 then {} else {incrementals: $incs} end)]}' > "$dest/ota-$device.json"
+          + (if ($incs | length) == 0 then {} else {incrementals: $incs} end)]}' > "$dest/ota-$d.json"
+    done
     # The A/B OTA directory of the build (origin.txt), for save-base after the upload.
     [[ ! -f ${zip%/*}/origin.txt ]] || cp -- "${zip%/*}/origin.txt" "$dest/origin.txt"
     ln -sfn -- "$version" "$base/latest"
-    printf -- '- Ready in %s: ota-%s.json, %s incremental(s)\n' "$dest" "$device" "$(jq length <<< "$incs")" >&2
+    printf -- '- Ready in %s: manifests for %s, %s incremental(s)\n' "$dest" "${devices[*]}" "$(jq length <<< "$incs")" >&2
 }
 
 # save-base: images of the last prepared A/B OTA become the base of the next incremental.
@@ -180,10 +192,12 @@ save_base() {
 
 upload() {
     [[ -L $base/latest && -d $base/latest ]] || fail "Nothing prepared for $device (run prepare)."
-    local dir version manifest
+    local dir version d manifests=()
     dir=$(readlink -f -- "$base/latest"); version=${dir##*/}
-    manifest="$dir/ota-$device.json"
-    [[ -f $manifest ]] || fail "manifest missing: $manifest"
+    for d in "${devices[@]}"; do
+        [[ -f $dir/ota-$d.json ]] || fail "manifest missing: $dir/ota-$d.json"
+        manifests+=("$dir/ota-$d.json")
+    done
     if [[ -z $repo ]]; then
         local url; url=$(sed -n 's/^OTA_MANIFEST=//p' "$ROOT/configs/version.conf" | tail -1)
         [[ $url =~ ^https://github\.com/([^/]+/[^/]+)/releases/ ]] || \
@@ -193,9 +207,9 @@ upload() {
     [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "Invalid repository: $repo"
     if ! gh release view "$version" -R "$repo" >/dev/null 2>&1; then
         gh release create "$version" -R "$repo" --draft --title "HyOS990 $version" \
-            --notes "HyOS990 $version for $device. System update for the HyOS990 Updater (virtual A/B); these parts are not a recovery ZIP. Fresh installs and bug reports: https://github.com/At30c/HyOS990 (docs/install.md, Issues)."
+            --notes "HyOS990 $version for ${devices[*]}. System update for the HyOS990 Updater (virtual A/B); these parts are not a recovery ZIP. Fresh installs and bug reports: https://github.com/At30c/HyOS990 (docs/install.md, Issues)."
     fi
-    local files=("$dir"/HyOS990_*.zip.[0-9][0-9][0-9] "$manifest")
+    local files=("$dir"/HyOS990_*.zip.[0-9][0-9][0-9] "${manifests[@]}")
     gh release upload "$version" -R "$repo" --clobber "${files[@]}"
     printf -- '- Uploaded to %s (release %s, draft). To make it live in the Updater:\n  gh release edit %s -R %s --draft=false --latest\n' \
         "$repo" "$version" "$version" "$repo" >&2

@@ -10,8 +10,9 @@
 # Usage: scripts/stamp_rom.sh --port DIR --device DEVICE --timestamp SECONDS
 # Writes to <port>/fs/system/system:
 #   build.prop                 ro.hyos.version, ro.hyos.codename (if any), ro.hyos.timestamp and
-#                              ro.hyos.ota.manifest (if any; {device} becomes the device)
-#   etc/hyos_build_info.txt    version, device, model and date, for error reports
+#                              ro.hyos.ota.manifest (if any; the Updater replaces {device} with
+#                              ro.hyos.device, set at boot from the phone model)
+#   etc/hyos_build_info.txt    version, build device, devices and models it serves and date, for error reports
 # The prop contexts, fs_config and file_context of the file come from the
 # port/system/ROM identification module.
 set -Eeuo pipefail
@@ -36,7 +37,6 @@ codename=$(sed -n 's/^CODENAME=//p' "$conf" | tail -1)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid VERSION in configs/version.conf: '$version' (use MAJOR.MINOR.PATCH)."
 [[ $codename =~ ^[A-Za-z0-9._-]*$ ]] || fail "Invalid CODENAME in configs/version.conf: '$codename'."
 manifest=$(sed -n 's/^OTA_MANIFEST=//p' "$conf" | tail -1)
-manifest=${manifest//\{device\}/$device}
 url_ok='^https://[^[:space:]"\\]+$'
 [[ -z $manifest || $manifest =~ $url_ok ]] || \
     fail "Invalid OTA_MANIFEST in configs/version.conf: '$manifest' (use an https:// URL)."
@@ -46,25 +46,28 @@ prop="$system/build.prop"
 info="$system/etc/hyos_build_info.txt"
 [[ -f $prop ]] || fail "system build.prop missing: $prop"
 [[ -f $info ]] || fail "hyos_build_info.txt missing (system/ROM identification module not applied?)."
-dev_prop=$(sed -n 's/^ro\.hyos\.device=//p' "$prop")
-model=$(sed -n 's/^ro\.hyos\.model=//p' "$prop")
+dev_prop=$(sed -n 's/^ro\.hyos\.build_device=//p' "$prop")
+rc="$system/etc/init/hyos990-device.rc"
+[[ -f $rc ]] || fail "hyos990-device.rc missing (system/ROM identification module out of date; redo the patches stage)."
+devices=$(sed -n '/em\.model=/{n;s/.*ro\.hyos\.device //p}' "$rc" | paste -sd' ')
+model=$(sed -n 's/.*em\.model=//p' "$rc" | paste -sd' ')
 maintainer=$(sed -n 's/^ro\.hyos\.maintainer=//p' "$prop")
 [[ $dev_prop == "$device" ]] || \
-    fail "ro.hyos.device ($dev_prop) does not match $device (system/ROM identification module applied?)."
+    fail "ro.hyos.build_device ($dev_prop) does not match $device (system/ROM identification module applied?)."
 
-# Rewrites only the stamped props, right after ro.hyos.model, without duplicates.
+# Rewrites only the stamped props, right after ro.hyos.maintainer, without duplicates.
 tmp=$(mktemp)
 awk -v version="$version" -v codename="$codename" -v ts="$timestamp" -v manifest="$manifest" '
     /^ro\.hyos\.(version|codename|timestamp|ota\.manifest)=/ { next }
     { print }
-    /^ro\.hyos\.model=/ {
+    /^ro\.hyos\.maintainer=/ {
         print "ro.hyos.version=" version
         if (codename != "") print "ro.hyos.codename=" codename
         print "ro.hyos.timestamp=" ts
         if (manifest != "") print "ro.hyos.ota.manifest=" manifest
     }
 ' "$prop" > "$tmp"
-grep -qx "ro.hyos.timestamp=$timestamp" "$tmp" || { rm -f "$tmp"; fail 'ro.hyos.model missing from build.prop.'; }
+grep -qx "ro.hyos.timestamp=$timestamp" "$tmp" || { rm -f "$tmp"; fail 'ro.hyos.maintainer missing from build.prop.'; }
 cat "$tmp" > "$prop"
 rm -f "$tmp"
 
@@ -72,9 +75,10 @@ rm -f "$tmp"
     printf 'version=%s\n' "$version"
     [[ -z $codename ]] || printf 'codename=%s\n' "$codename"
     printf 'device=%s\n' "$dev_prop"
+    printf 'devices=%s\n' "$devices"
     printf 'model=%s\n' "$model"
     [[ -z $maintainer ]] || printf 'maintainer=%s\n' "$maintainer"
     printf 'timestamp=%s\n' "$timestamp"
     printf 'build_date=%s\n' "$(date -u -d "@$timestamp" --iso-8601=seconds)"
 } > "$info"
-printf '%s\n' "- ROM $version${codename:+ ($codename)} for $dev_prop ($model), timestamp $timestamp" >&2
+printf '%s\n' "- ROM $version${codename:+ ($codename)} for $devices ($model), timestamp $timestamp" >&2

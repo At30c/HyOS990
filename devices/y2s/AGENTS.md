@@ -77,7 +77,8 @@ Device modules today, hand-tuned for this panel: `product/Samsung brightness com
 
 ## State on this model
 
-No build was installed on an SM-G986B. Every device test so far was done on the S20+ LTE
+Since 20/12/2026 this phone gets the same ROM as y2slte (`SHARED_DEVICES` in `devices/y2slte/device.conf`,
+docs/porting.md): `./build.sh y2slte` builds it and the installer flashes the y2s DTBO. No build was installed on an SM-G986B. Every device test so far was done on the S20+ LTE
 (`devices/y2slte`), which uses this vendor base, these modules and the same partition layout, but
 its own kernel. The 5G modem has never been tested; the `y2s` images are built the same way and
 are expected to behave the same everywhere else. Beta builds are only published for y2slte

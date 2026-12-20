@@ -29,6 +29,7 @@ the installer checks the model and refuses other devices.
     disabled and a small `cache.img` that boots the recovery after the flash, for Odin), or
     `OrangeFox_y2slte_recovery.img` alone for Heimdall;
   - `HyOS990_y2slte_0.3.0_20261214.zip` (full ROM, installed from the recovery);
+    **known bad**, the recovery refuses it ("parse errors"); wait for the next full ZIP;
   - check them against the SHA-256 values in [beta-status.md](beta-status.md) before flashing
     (`sha256sum FILE` on Linux/macOS, `certutil -hashfile FILE SHA256` on Windows);
   - optionally the KernelSU-Next Manager APK listed in the release notes.

@@ -5,6 +5,10 @@ vendor and kernel. Current version: **0.3.2** (19/12/2026, through the Updater; 
 Changes per version: [docs/changelog.md](changelog.md). Report bugs in the
 [Issues](https://github.com/At30c/HyOS990/issues).
 
+> **Do not use the 0.3.0 full ZIP (found on 19/12/2026):** its installer script has a syntax error, so the
+> recovery stops with "parse errors" before writing anything. A new full ZIP is being prepared. Updates
+> through the Updater are not affected.
+
 Downloads for a fresh install are posted with the release announcement (full ROM ZIP and the
 OrangeFox package; OrangeFox also
 [here](https://drive.google.com/file/d/1xBW7txkmoVJkYTCSU1t9ovKizOExB2vg/view?usp=sharing)). Check

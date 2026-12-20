@@ -520,12 +520,12 @@ HyperOS identifies itself as nezha. The `ro.hyos.*` props tell the actual device
 
 | Prop | Source | Example |
 |---|---|---|
-| `ro.hyos.device` | `system/ROM identification` module (build target) | `y2slte` |
-| `ro.hyos.model` | same | `SM-G985F` |
+| `ro.hyos.device`, `ro.hyos.model` | init, from `ro.boot.em.model` (`system/ROM identification` module) | `y2slte`, `SM-G985F` |
+| `ro.hyos.build_device` | `system/ROM identification` module (build target) | `y2slte` |
 | `ro.hyos.version` | `configs/version.conf` (`VERSION`), stamped by the `images` stage | `0.1.0` |
 | `ro.hyos.codename` | `configs/version.conf` (`CODENAME`, optional) | — |
 | `ro.hyos.timestamp` | stamped by the `images` stage (`scripts/stamp_rom.sh`) | `1795400000` |
-| `ro.hyos.ota.manifest` | `configs/version.conf` (`OTA_MANIFEST`, optional; `{device}` becomes the target) | — |
+| `ro.hyos.ota.manifest` | `configs/version.conf` (`OTA_MANIFEST`, optional; the Updater replaces `{device}` with `ro.hyos.device`) | — |
 
 `ro.hyos.timestamp` is the basis of the OTAs. It only changes when the content of some partition
 or the version changes; a build without changes reuses the previous one
@@ -571,19 +571,19 @@ Without a selection, the target stays `y2s`. Unknown devices or conflicting sele
 before any stage. Kernel, port, image and package outputs are kept apart per target inside
 `out/`. **Both targets use the same images** (HyperOS donor, LineageOS y2s vendor and odm, the
 factory SM-G986B vbmeta of `configs/avb`). The boot uses the official LineageOS boot.img ramdisk and
-the LineageOS kernel; the difference for the LTE target is the **y2slte DTBO**.
+the LineageOS kernel, the same `Image` for both. Only
+the **DTBO** differs.
+
+Since 20/12/2026 **one ROM serves both phones**: `SHARED_DEVICES=y2s` in `devices/y2slte/device.conf`
+([docs/porting.md](docs/porting.md), "One ROM for several models"). The ZIPs are named `S20Plus`, carry the two
+DTBOs and flash the one of the phone (`ro.bootloader`); other models are refused before any write.
 
 ```bash
-# Full LTE flow:
+# The S20+ ROM, LTE and 5G:
 ./build.sh y2slte
-# Full 5G flow, with the same images:
-./build.sh y2s
 ```
 
-The packager uses `out/kernel/out-lineage/<target>/`: each device has its own `Image` (the
-device fragment sets `CONFIG_MODEL_*`) and `dtbo.img`, so every kernel ZIP is for one device
-(`HyOS990_kernel_<device>_<date>.zip`, checked against `MODEL` at install time: G986B for 5G,
-G985F for LTE). The ExtremeKRNL-era universal S20+ kernel ZIP is gone (03/12/2026).
+`./build.sh y2s` still builds a package for the 5G alone (tests); it is not published.
 
 
 ## Extraction

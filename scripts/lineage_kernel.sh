@@ -4,7 +4,9 @@
 # By At30c, GPL-3.0-or-later. The kernel keeps GPL-2.0; our patches go in patches/kernel/lineage/.
 #
 # Usage: bash scripts/lineage_kernel.sh [DEVICE] [--jobs N] [--loader]
-# Output: out/kernel/out-lineage/<device>/{Image,dtb.img,dtbo.img,origin.txt,SHA256SUMS}.
+# Output: out/kernel/out-lineage/<device>/{Image,dtb.img,dtbo.img,origin.txt,SHA256SUMS}, and
+# dtbo-<other>.img for each SHARED_DEVICES entry (one ROM for several models; the model option of the
+# device fragment only selects the overlays, no C code reads it).
 # --loader: the ShitBootloader loader kernel (configs/kernel/lineage/loader.config, no secure world),
 # own objects and output in <device>-loader (Image, origin.txt, SHA256SUMS).
 set -Eeuo pipefail
@@ -127,11 +129,19 @@ inputs=$( {
         cat -- "$root/${HYOS_PLAT_KERNEL_LOADER_CONFIG:?the platform has no KERNEL_LOADER_CONFIG}"
     else
         cat -- "$root/$HYOS_PLAT_KERNEL_DTB_TABLE" "$root/$HYOS_DEV_KERNEL_DTBO_TABLE"
+        while IFS='|' read -r other _ _ _ fragment table; do
+            [[ $other == "$device" ]] || { printf '%s %s\n' "$other" "$fragment"; cat -- "$root/$table"; }
+        done <<< "$HYOS_DEV_SHARED_TABLE"
     fi
     cat -- "${BASH_SOURCE[0]}"
 } | sha256sum | cut -c1-64)
 outputs=(Image origin.txt)
-(( loader )) || outputs+=(dtb.img dtbo.img)
+shared=()
+while IFS='|' read -r other _; do [[ $other == "$device" ]] || shared+=("$other"); done <<< "$HYOS_DEV_SHARED_TABLE"
+if (( ! loader )); then
+    outputs+=(dtb.img dtbo.img)
+    for other in "${shared[@]}"; do outputs+=("dtbo-$other.img"); done
+fi
 unchanged=1
 for f in "${outputs[@]}"; do [[ -s $out/$f ]] || unchanged=0; done
 if (( unchanged )) && [[ $(cat "$out/inputs.sha256" 2>/dev/null) == "$inputs" ]] &&
@@ -168,6 +178,17 @@ mkdtimg=$(command -v extreme-mkdtimg)
     -d "$build/$HYOS_PLAT_KERNEL_DTB_DIR"
 "$mkdtimg" cfg_create "$out/dtbo.img" "$root/$HYOS_DEV_KERNEL_DTBO_TABLE" \
     -d "$build/$HYOS_PLAT_KERNEL_DTBO_DIR"
+# Overlays of the other devices of this ROM: same tree and configuration, only the model changes.
+# Own objects, so this device's configuration (and its incremental build) stays untouched.
+dtbos=(dtbo.img)
+while IFS='|' read -r other _ _ _ fragment table; do
+    [[ $other != "$device" ]] || continue
+    other_args=("${make_args[@]/#O=*/O=$build-dtbo-$other}")
+    make "${other_args[@]}" "$HYOS_PLAT_KERNEL_DEFCONFIG" "$fragment" ${HYOS_PLAT_KERNEL_FRAGMENT:-}
+    make "${other_args[@]}" -j"$jobs" dtbs
+    "$mkdtimg" cfg_create "$out/dtbo-$other.img" "$root/$table" -d "$build-dtbo-$other/$HYOS_PLAT_KERNEL_DTBO_DIR"
+    dtbos+=("dtbo-$other.img")
+done <<< "$HYOS_DEV_SHARED_TABLE"
 cp -- "$build/arch/arm64/boot/Image" "$out/Image"
 {
     printf 'source=%s\ncommit=%s\nseries=%s\ndevice=%s\n' "$kernel_url" \
@@ -177,6 +198,6 @@ cp -- "$build/arch/arm64/boot/Image" "$out/Image"
     # awk reads the whole stream: grep -m1 would leave strings with SIGPIPE under pipefail.
     strings -n 8 "$out/Image" | awk '/Linux version/ && !found { print; found = 1 }'
 } > "$out/origin.txt"
-(cd "$out" && sha256sum Image dtb.img dtbo.img > SHA256SUMS)
+(cd "$out" && sha256sum Image dtb.img "${dtbos[@]}" > SHA256SUMS)
 printf '%s\n' "$inputs" > "$out/inputs.sha256"
 printf 'LineageOS kernel built: %s\n' "$out"

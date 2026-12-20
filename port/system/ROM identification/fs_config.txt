@@ -1,1 +1,2 @@
 system/etc/hyos_build_info.txt 0 0 644 capabilities=0x0
+system/etc/init/hyos990-device.rc 0 0 644 capabilities=0x0

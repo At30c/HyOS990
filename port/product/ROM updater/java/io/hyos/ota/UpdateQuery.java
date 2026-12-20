@@ -33,6 +33,7 @@ import java.util.Locale;
  * Salvo Giangreco's UN1CA, GPL-3.0-or-later): manifest in ro.*.ota.manifest, comparison with
  * ro.*.timestamp, newest build wins, URLs relative to the manifest, 1 MiB and 30 s limits.
  *
+ * - "{device}" in ro.hyos.ota.manifest becomes ro.hyos.device, set at boot from the phone model.
  * - The build is offered only if device = ro.hyos.device and timestamp > ro.hyos.timestamp.
  * - Entries with base_timestamp are ignored. Incrementals live inside a build (29/11/2026):
  *   "incrementals": [{"base_version", "base_timestamp", "filename", "size", "md5", "parts",
@@ -85,6 +86,8 @@ public final class UpdateQuery {
         if (manifest.isEmpty()) {
             throw new IOException("ro.hyos.ota.manifest empty: OTA disabled");
         }
+        // One ROM serves several models: the manifest is the one of this phone (ro.hyos.device).
+        manifest = manifest.replace("{device}", device);
         try {
             JSONObject response = new JSONObject();
             response.put("CurrentRom", rom(device, version, "HyOS990_" + device + "_" + version + ".zip"));

@@ -82,6 +82,7 @@ for target in y2s y2slte; do
     printf boot-extremekrnl > "$kernel/boot.img"
     printf common-dtb > "$kernel/dtb.img"
     printf 'overlay-%s' "$target" > "$kernel/dtbo.img"
+    [[ $target != y2slte ]] || printf overlay-y2s > "$kernel/dtbo-y2s.img"
     bash "$work/scripts/package.sh" build --device "$target" --format odin-direct --fast > "$work/$target.log" 2>&1
     packages=("$HYOS_OUT_DIR/package/$target/"*.tar.md5)
     tar -xOf "${packages[0]}" vbmeta.img.lz4 | lz4 -dc > "$work/vbmeta-$target"
@@ -117,9 +118,9 @@ for target in y2s y2slte; do
     if grep -qx super.img.lz4 "$work/members"; then exit 1; fi
     tar -xOf "${packages[0]}" userdata.img.lz4 | lz4 -dc > "$work/embedded-zip"
     unzip -p "$work/embedded-zip" META-INF/com/google/android/updater-script > "$work/edify"
-    grep -q "HyOS990 for the $([[ $target == y2s ]] && printf 'Galaxy S20+ 5G (G986B)' || printf 'Galaxy S20+ LTE (G985F)')" "$work/edify"
+    grep -q "HyOS990 for the $([[ $target == y2s ]] && printf 'Galaxy S20+ 5G (G986B)' || printf 'Galaxy S20+ LTE / Galaxy S20+ 5G (G985F/G986B)')" "$work/edify"
     grep -q 'assert(package_extract_file("boot.img"' "$work/edify"
-    [[ $(sha256sum < "$work/embedded-zip") == $(sha256sum < "$HYOS_OUT_DIR/package/$target/HyOS990_${target}_$(date +%Y%m%d).zip") ]]
+    [[ $(sha256sum < "$work/embedded-zip") == $(sha256sum < "$HYOS_OUT_DIR/package/$target/HyOS990_$([[ $target == y2s ]] && printf y2s || printf S20Plus)_$(date +%Y%m%d).zip") ]]
 done
 echo 'OK: TWRP AP includes userdata/cache and the target ZIP; direct super stays in the odin-direct format'
 bash "$work/scripts/package.sh" build --device y2s --no-kernel --format all --userdata-size 2147483648 --fast > "$work/no-kernel.log" 2>&1 || { cat "$work/no-kernel.log"; exit 1; }
@@ -138,14 +139,45 @@ echo 'OK: packaging refuses a kernel with an incomplete build'
 # The LTE kernel ZIP does not depend on the partition images.
 rm -- "$HYOS_OUT_DIR/kernel/out/y2slte/.hyos-kernel-incomplete"
 bash "$work/scripts/package.sh" build --device y2slte --format kernel --images "$work/no-images" --output "$work/kernel-standalone" > "$work/kernel-standalone.log" 2>&1 || { cat "$work/kernel-standalone.log"; exit 1; }
-zipfile="$work/kernel-standalone/HyOS990_kernel_y2slte_$(date +%Y%m%d).zip"
+zipfile="$work/kernel-standalone/HyOS990_kernel_S20Plus_$(date +%Y%m%d).zip"
 unzip -t "$zipfile" > /dev/null
 unzip -p "$zipfile" META-INF/com/google/android/updater-script > "$work/kernel-edify"
 grep -q 'is_substring("G985F"' "$work/kernel-edify"
-grep -q 'HyOS990 kernel for the Galaxy S20+ LTE (G985F)' "$work/kernel-edify"
+grep -q 'HyOS990 kernel for the Galaxy S20+ LTE / Galaxy S20+ 5G (G985F/G986B)' "$work/kernel-edify"
 grep -q 'assert(package_extract_file("boot.img"' "$work/kernel-edify"
-[[ $(unzip -Z1 "$zipfile" | grep -c '\.img$') == 2 ]]
-echo 'OK: standalone LTE ZIP, restricted to the model and without system images'
+[[ $(unzip -Z1 "$zipfile" | grep -c '\.img$') == 3 ]]
+# dtbo_for EDIFY MODEL: the DTBO an installer script flashes for a bootloader string (edify subset).
+dtbo_for() {
+    perl -0e 'my($f,$bl)=@ARGV; open F,"<",$f; my $s=<F>; my $pos=0;
+        my($refuse)=$s=~/^if (.*?) then\n    abort/m; my $ok=0; while($refuse=~/is_substring\("([^"]+)"/g){ $ok=1 if index($bl,$1)>=0 } if(!$ok){print "refused"; exit}
+        while($s=~/if is_substring\("([^"]+)", getprop\("ro\.bootloader"\)\) then\n.*?\n\s*assert\(package_extract_file\("([^"]+)"/g){ if(index($bl,$1)>=0){print $2; exit} }
+        print "none"' "$1" "$2"
+}
+for e in "$work/kernel-edify" "$work/edify"; do
+    [[ $(dtbo_for "$e" G985FXXSNHXL1) == dtbo_y2slte.img ]] || { echo "FAILED: LTE DTBO in $e" >&2; exit 1; }
+    [[ $(dtbo_for "$e" G986BXXSNHYB1) == dtbo_y2s.img ]] || { echo "FAILED: 5G DTBO in $e" >&2; exit 1; }
+    [[ $(dtbo_for "$e" G980FXXSNHXL1) == refused ]] || { echo "FAILED: S20 accepted in $e" >&2; exit 1; }
+    [[ $(grep -c "then$" "$e") == $(grep -o "endif;" "$e" | wc -l) ]] || { echo "FAILED: unbalanced if in $e" >&2; exit 1; }
+    # The model is checked before the first write.
+    [[ $(grep -n "ro.bootloader" "$e" | head -1 | cut -d: -f1) -lt $(grep -nE "run_program|package_extract_file" "$e" | head -1 | cut -d: -f1) ]]
+done
+[[ $(unzip -p "$zipfile" dtbo_y2slte.img) == overlay-y2slte && $(unzip -p "$zipfile" dtbo_y2s.img) == overlay-y2s ]]
+# The kernel slot step (ShitBootloader) must be valid edify too, and a broken script must be refused.
+port_lte="$HYOS_OUT_DIR/port/y2slte"; slot_dir="$port_lte/fs/system/system/etc/hyos990"
+mkdir -p "$HYOS_OUT_DIR/package/y2slte/kernel-slot"; printf slot > "$slot_dir/boot_slot.img"; printf slot > "$HYOS_OUT_DIR/package/y2slte/kernel-slot/boot_slot.img"; printf loader > "$HYOS_OUT_DIR/package/y2slte/kernel-slot/loader.img"
+bash "$work/scripts/package.sh" build --device y2slte --format zip --fast > "$work/slot.log" 2>&1 || { cat "$work/slot.log"; exit 1; }
+unzip -p "$HYOS_OUT_DIR/package/y2slte/HyOS990_S20Plus_$(date +%Y%m%d).zip" META-INF/com/google/android/updater-script | grep -q "ShitBootloader"
+sed "s,\[ x\$l = xhyos_rescue \],[ \\\\\"\$l\\\\\" = hyos_rescue ]," "$work/scripts/package.sh" > "$work/scripts/package-broken.sh"
+if cmp -s "$work/scripts/package.sh" "$work/scripts/package-broken.sh"; then echo "FAILED: the broken variant was not made" >&2; exit 1; fi
+if bash "$work/scripts/package-broken.sh" build --device y2slte --format zip --fast > "$work/broken.log" 2>&1; then echo "FAILED: invalid edify accepted" >&2; exit 1; fi
+grep -q "invalid updater-script" "$work/broken.log"
+rm "$slot_dir/boot_slot.img"
+echo "OK: the shared ZIPs flash the DTBO of the phone and refuse other models before writing"
+rm "$HYOS_OUT_DIR/kernel/out/y2slte/dtbo-y2s.img"
+if bash "$work/scripts/package.sh" build --device y2slte --format kernel --output "$work/no-dtbo" > "$work/no-dtbo.log" 2>&1; then echo "FAILED: accepted without the y2s DTBO" >&2; exit 1; fi
+grep -q "dtbo-y2s.img missing" "$work/no-dtbo.log"
+printf overlay-y2s > "$HYOS_OUT_DIR/kernel/out/y2slte/dtbo-y2s.img"
+if bash "$work/scripts/package.sh" build --device y2slte --format kernel --avb-flags 0 --output "$work/signed" > "$work/signed.log" 2>&1; then echo "FAILED: signed vbmeta with two DTBOs" >&2; exit 1; fi
 port_lte="$HYOS_OUT_DIR/port/y2slte"
 mkdir -p "$port_lte/state"
 touch "$port_lte/state/incomplete"
@@ -190,7 +222,7 @@ touch "$HYOS_OUT_DIR/hold-release"
 wait "$first_pid"
 wait "$second_pid"
 [[ -f $concurrent/.work/legacy-marker ]]
-unzip -t "$concurrent/HyOS990_kernel_y2slte_$(date +%Y%m%d).zip" > /dev/null
+unzip -t "$concurrent/HyOS990_kernel_S20Plus_$(date +%Y%m%d).zip" > /dev/null
 active_work=("$concurrent"/.work.??????)
 [[ ${#active_work[@]} == 0 ]]
 echo 'OK: packaging runs serialized, temporaries isolated and legacy directory preserved'

@@ -14,6 +14,13 @@
 # compile.sh, ${HYOS_DEV_<KEY>} in props.txt; REQUIRES=<KEY>=<value> in module.conf turns a module on
 # only for the devices that have that hardware. See docs/porting.md.
 #
+# One ROM for several devices (20/12/2026): SHARED_DEVICES="<device> ..." in device.conf lists other
+# devices the images of this one also serve (y2slte: y2s). They may only differ in what
+# the installer and the running system choose by model: names, MODEL, PRODUCT_MODEL, maintainer and the
+# DTBO (KERNEL_DEVICE_FRAGMENT, KERNEL_DTBO_TABLE); any other difference is refused. The loaded
+# device comes first in HYOS_DEV_SHARED_TABLE, one line per device:
+#   <device>|<NAME>|<MODEL>|<PRODUCT_MODEL>|<KERNEL_DEVICE_FRAGMENT>|<KERNEL_DTBO_TABLE>
+#
 # Functions:
 #   hyos_devices             prints the device names, one per line
 #   hyos_device_valid NAME   status 0 when devices/NAME/device.conf exists
@@ -22,6 +29,8 @@
 #                            directories, inherited first, separated by newlines)
 #   hyos_module_dir REL      directory of module REL (partition/name) for the loaded device: the
 #                            last layer that has it (device, inherited device, platform, base)
+#   hyos_shared_models       ro.bootloader models the packages of the loaded device accept, one per line
+#   hyos_package_name        PACKAGE_NAME of the loaded device, or its codename (package file names)
 #   hyos_catalog KEY         value of <catalog>_<KEY> from scripts/dependencies.sh, for
 #                            KERNEL_* (platform KERNEL_CATALOG) or VENDOR_* (device VENDOR_CATALOG)
 [[ -n ${HYOS_DEVICE_LIB:-} ]] && return 0
@@ -76,6 +85,7 @@ hyos_load_device() {
         ! grep -q '^[[:space:]]*INHERITS=[[:space:]]*[^[:space:]]' "$HYOS_ROOT_DIR/devices/$parent/device.conf" || { echo "Error: devices/$parent inherits too; only one INHERITS level is supported." >&2; return 1; }
         _hyos_read_conf "$HYOS_ROOT_DIR/devices/$parent/device.conf" HYOS_DEV || return 1
         pplat=$HYOS_DEV_PLATFORM
+        unset HYOS_DEV_SHARED_DEVICES HYOS_DEV_PACKAGE_NAME  # what a build serves is never inherited
         layers="$HYOS_ROOT_DIR/devices/$parent"$'\n'"$layers"
     fi
     _hyos_read_conf "$conf" HYOS_DEV DEVICE NAME MODEL PLATFORM VENDOR_CATALOG \
@@ -106,7 +116,51 @@ hyos_load_device() {
     [[ -z ${HYOS_DEV_KERNEL_DEVICE_PATCHES:-} || -d $HYOS_ROOT_DIR/$HYOS_DEV_KERNEL_DEVICE_PATCHES ]] || { echo "Error: devices/$d/device.conf: KERNEL_DEVICE_PATCHES=$HYOS_DEV_KERNEL_DEVICE_PATCHES is not a directory." >&2; return 1; }
     export HYOS_DEVICE_DIR="$HYOS_ROOT_DIR/devices/$d" HYOS_PLATFORM_DIR="$HYOS_ROOT_DIR/platforms/$HYOS_DEV_PLATFORM" \
         HYOS_DEVICE_LAYERS=$layers
+    _hyos_shared_table "$d"
 }
+
+# Keys that may differ between devices that share one ROM; everything else goes into the images.
+_HYOS_SHARED_MAY_DIFFER=' DEVICE NAME MODEL PRODUCT_MODEL MAINTAINER MAINTAINER_CONTACT INHERITS SHARED_DEVICES SHARED_TABLE PACKAGE_NAME KERNEL_DEVICE_FRAGMENT KERNEL_DTBO_TABLE '
+
+# _hyos_shared_keys: the loaded device's other keys and its module layers that exist, sorted.
+_hyos_shared_keys() {
+    local v l
+    for v in "${!HYOS_DEV_@}"; do
+        [[ $_HYOS_SHARED_MAY_DIFFER == *" ${v#HYOS_DEV_} "* || -z ${!v} ]] || printf '%s=%s\n' "${v#HYOS_DEV_}" "${!v}"
+    done
+    while IFS= read -r l; do [[ ! -d $l/port ]] || printf 'module layer %s\n' "${l#"$HYOS_ROOT_DIR/"}/port"; done <<< "$HYOS_DEVICE_LAYERS"
+}
+_hyos_shared_row() {
+    printf '%s|%s|%s|%s|%s|%s' "$HYOS_DEV_DEVICE" "$HYOS_DEV_NAME" "$HYOS_DEV_MODEL" "${HYOS_DEV_PRODUCT_MODEL:-}" \
+        "$HYOS_DEV_KERNEL_DEVICE_FRAGMENT" "$HYOS_DEV_KERNEL_DTBO_TABLE"
+}
+# _hyos_shared_table DEVICE: checks SHARED_DEVICES and exports HYOS_DEV_SHARED_TABLE.
+_hyos_shared_table() {
+    local d=$1 other table own theirs row models
+    [[ ${HYOS_DEV_PACKAGE_NAME:-x} =~ ^[A-Za-z0-9]+$ ]] || { echo "Error: devices/$d/device.conf: PACKAGE_NAME may only have letters and digits." >&2; return 1; }
+    table=$(_hyos_shared_row)
+    if [[ -n ${HYOS_DEV_SHARED_DEVICES:-} ]]; then
+        own=$(_hyos_shared_keys)
+        for other in $HYOS_DEV_SHARED_DEVICES; do
+            [[ $other != "$d" ]] && hyos_device_valid "$other" || { echo "Error: devices/$d/device.conf: SHARED_DEVICES: $other is not another device." >&2; return 1; }
+            theirs=$(hyos_load_device "$other" && _hyos_shared_keys) || return 1
+            [[ $own == "$theirs" ]] || {
+                echo "Error: devices/$d/device.conf: $other cannot share this ROM; these settings differ:" >&2
+                diff <(printf '%s\n' "$own") <(printf '%s\n' "$theirs") | grep '^[<>]' >&2 || true
+                return 1
+            }
+            row=$(hyos_load_device "$other" && _hyos_shared_row) || return 1
+            table+=$'\n'$row
+        done
+        models=$(cut -d'|' -f3 <<< "$table")
+        [[ $(sort -u <<< "$models" | wc -l) == $(wc -l <<< "$table") && $(cut -d'|' -f4 <<< "$table" | grep . | sort -u | wc -l) == $(wc -l <<< "$table") ]] ||
+            { echo "Error: devices/$d/device.conf: devices that share a ROM need their own MODEL and PRODUCT_MODEL." >&2; return 1; }
+    fi
+    export HYOS_DEV_SHARED_TABLE=$table
+}
+
+hyos_shared_models() { cut -d'|' -f3 <<< "$HYOS_DEV_SHARED_TABLE"; }
+hyos_package_name() { printf '%s' "${HYOS_DEV_PACKAGE_NAME:-$HYOS_DEV_DEVICE}"; }
 
 hyos_module_dir() {
     local rel=$1 dir found=''

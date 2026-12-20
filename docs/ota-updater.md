@@ -104,7 +104,7 @@ Xiaomi push (`xmpush`, process `:pushservice`) was not changed.
 ## Manifest
 
 URL in `ro.hyos.ota.manifest`, written by `scripts/stamp_rom.sh` from
-`OTA_MANIFEST` in `configs/version.conf` (`{device}` becomes the device; `https://` only). With
+`OTA_MANIFEST` in `configs/version.conf` (`https://` only; the Updater replaces `{device}` with `ro.hyos.device`). With
 GitHub releases, `https://github.com/OWNER/REPOSITORY/releases/latest/download/ota-{device}.json`
 always points to the newest release.
 
@@ -125,6 +125,9 @@ always points to the newest release.
 - Part URLs may be relative to the manifest and may redirect; the host must accept
   `Range` (GitHub releases do). The sum of the parts must equal `size`.
 - Without `parts`, `url` (or `filename`) points to the whole file.
+- One ROM for several models (`SHARED_DEVICES`, 20/12/2026): `prepare` writes one manifest per device with the
+  same files (`HyOS990_S20Plus_<version>.zip.NNN`) and `upload` sends them all. Phones on 0.3.2 or older read
+  `ota-y2slte.json`, which stays.
 - Top-level entries with `base_timestamp` are ignored; incrementals live in `builds[].incrementals` (see "Incremental OTA").
 
 ## Publishing

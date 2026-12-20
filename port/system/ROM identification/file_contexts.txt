@@ -1,1 +1,2 @@
 /system/etc/hyos_build_info\.txt u:object_r:system_file:s0
+/system/etc/init/hyos990-device\.rc u:object_r:system_file:s0

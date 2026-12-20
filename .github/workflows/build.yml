@@ -185,7 +185,7 @@ jobs:
         run: |
           pkg=out/package/$DEVICE-lineage
           mkdir -p out/artifact
-          find "$pkg" -maxdepth 1 -type f \( -name "HyOS990_${DEVICE}_*.zip" -o -name '*_ota.zip' -o -name 'ota_info*.txt' \) \
+          find "$pkg" -maxdepth 1 -type f ! -name "HyOS990_kernel_*" \( -name "HyOS990_*_[0-9]*.zip" -o -name '*_ota.zip' -o -name 'ota_info*.txt' \) \
               -newer devices/$DEVICE/device.conf -exec cp -t out/artifact {} +
           cp -t out/artifact "$pkg"/kernel-slot/loader.img "$pkg"/kernel-slot/boot_slot.img
           (cd out/artifact && sha256sum * > SHA256SUMS && cat SHA256SUMS)

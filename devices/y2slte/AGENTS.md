@@ -13,7 +13,8 @@ This file belongs to the `y2slte` device. It is the device's memory for agents: 
 `devices/y2slte/port`. The phone is the same as the S20+ 5G except for the modem. This device keeps:
 - the SM-G986B vendor base (LineageOS `y2s`), the partition layout and the AVB inputs, inherited
   from y2s;
-- its own kernel (`y2slte.config`, which sets `CONFIG_MODEL_Y2SLTE`), its own DTBO
+- `SHARED_DEVICES=y2s` (20/12/2026): the ROM built here also serves the S20+ 5G (docs/porting.md);
+- the kernel fragment (`y2slte.config`; `CONFIG_MODEL_Y2SLTE` only selects the overlays), its own DTBO
   (`configs/kernel/lineage/y2slte.cfg`), model `G985F` and `PRODUCT_MODEL=SM-G985F`.
 
 A y2s change reaches this device as well. To change only y2slte, put the key in this `device.conf`

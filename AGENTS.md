@@ -8144,3 +8144,22 @@ User request: continue the OTA project (ShitStockMod model).
 - `At30c/HyOS990-kernel` `lineage` gained `0027`-`0030` and `0032`-`0034` as seven commits (69a414524); the 216 files
   the series changes are identical to the built tree.
 - Next: a y2s (SM-G986B) build. No build was ever installed on that model; the 0.3.2 post asks for a tester.
+
+## 19/12/2026 — One ROM for the S20+ LTE and 5G; broken recovery ZIPs fixed
+
+- Request: one ROM for both phones, like the LineageOS y2s build (its wiki lists SM-G985F and SM-G986B; its ZIP always
+  flashes the y2s DTBO). Design in `docs/porting.md` ("One ROM for several models").
+- Changed: `scripts/device.sh` (`SHARED_DEVICES`, `PACKAGE_NAME`, `HYOS_DEV_SHARED_TABLE`), `devices/y2slte/device.conf`,
+  `scripts/lineage_kernel.sh` (`dtbo-<other>.img`), `scripts/package.sh` (one DTBO per model, chosen by `ro.bootloader`),
+  `scripts/stamp_rom.sh` and `port/system/ROM identification` (`ro.hyos.device`/`model` set by init from
+  `ro.boot.em.model`, new `ro.hyos.build_device`), `UpdateQuery.java` (`{device}` replaced on the phone),
+  `scripts/ota_publish.sh` (one manifest per device), `build.yml`, tests (`tests/test_shared_devices.sh` is new).
+- Checks: kernel `Image` byte-identical to the 0.3.2 one; `dtbo-y2s.img` with the same 8 overlays as the official
+  LineageOS image; 0.3.3 test build complete, names, contexts and slot kernel read back from `system.img`. 21 of 23
+  suites pass; `test_dependencies` (older failure) and `test_audio_binder` (a path of the old Ubuntu PC) do not.
+- **Bug found while reading the script: no recovery ZIP made since 01/12/2026 (66cc5aa) could be installed.** Unescaped
+  quotes in the kernel slot step ended the edify string; the AOSP updater answers "2 parse errors" and writes nothing.
+  Confirmed with the real update-binary on the phone (as shell, script starting with `abort`), also for the distributed
+  `HyOS990_y2slte_0.3.0_20261214.zip`. OTAs are not affected. Fixed; `check_edify` in `package.sh` now refuses a script
+  the updater cannot parse, with a test for that case.
+- Pending: install the new ZIP from the recovery, boot on y2slte, then a tester for the 5G. Nothing published.
