@@ -8181,3 +8181,17 @@ User request: continue the OTA project (ShitStockMod model).
   `kexec` in that kernel, and modules adapted to its donor. Sources: the LineageOS 24.0 trees and builds of Parbindar7
   (`android_device_samsung_f41`, `android_device_samsung_universal9611-common`, `android_kernel_samsung_universal9611`),
   whose `6.12-wip` branch is also a reference for the 6.18 kernel.
+
+## 20/12/2026 — HyperOS donor candidates for Exynos 9611 (study)
+
+- The 0.3.3 Updater query on y2slte answered "no update" (owner), as expected with 0.3.2 published.
+- Partition sizes of the HyperOS 4 CN Recovery packages, read from the payload manifest over HTTP ranges (GB, EROFS;
+  system + system_ext + product + mi_ext): peridot 6.47, manet 6.48, vermeer 6.49, mist 6.74, kunzite 6.75, iolite 6.85,
+  flourite 6.88, lapis 6.94, duchamp 7.05, zorn 7.15, nezha 7.18, rodin 7.30, onyx 7.36. The F41 `super` group has 6.83,
+  and the LineageOS vendor and odm go in it too.
+- `product` (4.5 to 5.5 GB) decides it. The y2slte one has about 2 GB of `data-app` applications, more than 1 GB of
+  them optional (shop, video editor, music, pay, games, extra keyboards), so every candidate fits after a debloat.
+- system and system_ext have the same size on nezha and on the Qualcomm Redmi phones (mist, iolite, flourite, peridot); MediaTek
+  donors (lapis, duchamp, rodin, klee) differ. Our modules are more likely to apply to a Qualcomm donor. Not verified.
+- Suggested: mist (Redmi Note 17 5G, OS4.0.7.0.XPUCNXM), the smallest package and entry-level hardware. HyperOS 4 for
+  the Redmi Note phones only exists as Recovery (payload.bin), which the extractor does not read yet.
