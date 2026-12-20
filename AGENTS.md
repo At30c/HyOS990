@@ -8267,3 +8267,14 @@ User request: continue the OTA project (ShitStockMod model).
 - Kernel fork with credits: At30c/HyOS990-kernel-9611 (fork of Parbindar7's tree, branch `hyos990`).
 - LineageOS 24.0 f41 of Parbindar7 (24/10/2026) installed from OrangeFox after Format Data on the enlarged `super`. It reached
   `lineage_f41` on USB, but adbd closes every command; state still unknown.
+
+## 20/12/2026 — Donor-side modules on mist: final list
+
+- Run in a copy of the builder (deleted afterwards), vendor modules off. Patches: 4 of 61 fail, as listed above. Apps stage: 9 build, 5 fail:
+  - `system/A2DP timer in HIDL HAL`: the byte pattern of `libbluetooth_jni.so` is another one;
+  - `system_ext/Skip Find Device`: the insertion point in `DefaultActivity$StateMachine.run(I)` moved;
+  - `product/ROM updater`: a class the Updater patch looks for is gone or renamed (obfuscated names);
+  - `product/Stock display calibration` and `product/Broadcom Wi-Fi WPA3`: values of the nezha overlays; both belong to the S20+.
+- Build unchanged on mist: platform signature, BPF (patterns found), SehLights, SIM toggle (both), TeleService, servicetracker,
+  DefaultSimManager and the S20+ island.
+- mist (01/12) and nezha OS4.0.9.0 (02/12) are one day apart, so the first three are probably the same work for the next S20+ donor.
