@@ -66,3 +66,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   MiuiFrameworkResOverlay), so LightsManagerImpl.brightnessToColor sends the 0..2047 level and the LineageOS light HAL keeps the
   low byte. `Panel calibration` now sets it to 8 (AOSP 8-bit color); tested by bind mount + framework restart: the panel uses
   7..365 without wrapping. HyperOS also drops temporary brightness changes closer than 16 ms (DisplayPowerController), harmless.
+- 20/12/2026 — Brightness, second cause: BrightnessSynchronizer.brightnessFloatToInt (mist framework.jar) maps the float to
+  1..MIUI_BRIGHTNESS_ON, read from config_screenBrightnessSettingMaximum_hyper, which the mist AospFrameworkResOverlay sets to
+  4095. With backlightBit 8 the color still took the low byte. `Panel calibration` sets it to 255; tested by bind mount and a
+  framework restart: the panel goes 1..365 in order and the owner confirmed the slider works. Both values go into the next
+  product image (now only bind-mounted until a reboot).
