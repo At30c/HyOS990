@@ -5,6 +5,11 @@ use strict;
 use warnings;
 
 my ($apk, $folder) = @ARGV;
+# The LineageOS f41 cutout path is in dp at its 420 dpi; in pixels it keeps the physical size at our 440 dpi.
+sub cutout_px { my $s = read_file("$ENV{HYOS_F41_VALUES}/strings.xml");
+    $s =~ m{<string name="config_mainBuiltInDisplayCutout">([^<]+)</string>} or die "F41 cutout missing\n";
+    my $p = $1; $p =~ s/\s*\@dp\s*$// or die "F41 cutout is not in dp\n";
+    $p =~ s/(-?\d*\.?\d+)/sprintf("%.2f", $1 * 2.625) + 0/ge; return $p; }
 sub read_file { my ($f) = @_; open my $i, '<', $f or die "$f: $!"; local $/; return <$i>; }
 sub write_file { my ($f, $x) = @_; open my $o, '>', $f or die "$f: $!"; print {$o} $x; close $o or die "$f: $!"; }
 sub replace {
@@ -19,6 +24,7 @@ sub items { my ($name) = @_; my $x = read_file("$ENV{HYOS_F41_VALUES}/arrays.xml
     $x =~ m{<integer-array name="\Q$name\E">(.*?)</integer-array>}s or die "F41 value missing: $name\n"; return $1 =~ /<item>([^<]+)<\/item>/g; }
 sub xml_items { return join '', map { "\n        <item>$_</item>" } @_; }
 
+if ($apk eq "cutout-px") { print cutout_px(); exit 0; }
 if ($apk eq 'AospFrameworkResOverlay') {
     # Panel curve: driver level 0..365 -> nits (LineageOS f41). The LineageOS light HAL turns the
     # 0..255 level into level * 365 / 255.
@@ -54,9 +60,7 @@ if ($apk eq 'AospFrameworkResOverlay') {
         # Status bar: the S20+ proportion (85 px on a 1080 px wide panel, 31 dp), taller than the 29.4 dp waterdrop.
         status_bar_height_default => '31.0dp', status_bar_height_portrait => '31.0dp');
     replace("$folder/dimens.xml", $_, $d{$_}) for sort keys %d;
-    my $s = read_file("$ENV{HYOS_F41_VALUES}/strings.xml");
-    $s =~ m{<string name="config_mainBuiltInDisplayCutout">([^<]+)</string>} or die "F41 cutout missing\n";
-    replace("$folder/strings.xml", 'config_mainBuiltInDisplayCutout', $1);
+    replace("$folder/strings.xml", "config_mainBuiltInDisplayCutout", cutout_px());
     # Display shape of the 1080x2340 panel (the mist one is 1080x2400), same 20 px corners.
     replace("$folder/strings.xml", "config_mainDisplayShape", "M20 0h1040s20 0 20 20v2300s0 20 -20 20h-1040s-20 0 -20 -20v-2300s0 -20 20 -20");
 } elsif ($apk eq 'DevicesOverlay') {
@@ -66,6 +70,9 @@ if ($apk eq 'AospFrameworkResOverlay') {
     replace("$folder/dimens.xml", 'rounded_corner_content_padding', '20.0dp');
     # Middle of the 29.4 dp waterdrop.
     replace("$folder/dimens.xml", 'cut_out_center_y', '14.7dp');
+    # Heights of the corner masks made by masks.pl (compile.sh).
+    replace("$folder/dimens.xml", "new_round_height_top", "96.0px");
+    replace("$folder/dimens.xml", "new_round_height_bottom", "56.0px");
 } else {
     die "Unknown overlay: $apk\n";
 }

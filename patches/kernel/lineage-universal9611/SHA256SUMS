@@ -1,10 +1,10 @@
 dfb206b08574026d87b6bd4f58ced3c779dd6eb4838958479ea8dd643875874a  0001-HyOS990-A-B-slot-selection.patch
 e2ac7e02134609cd62f6e4d9ea8edd77bd708a123579ef6556500b87af32c2e1  0002-drivers-xiaomi-hypsys_netlink.patch
 f73e2c3fe5950c03940615aa63538cd04aad0969cf60f9becde21304fbeadf67  0003-thermal-Xiaomi-thermal_message.patch
-39dfdcab10a0dbeafc7bb9e0c7cc8fc19035e95dd0f3d3e3f7c9488fbba4693b  0004-kernelsu-KernelSU-Next-legacy-e5f5ec998de8.patch
+bc1b7fc937f85fe671ae590e80d03d72c395f5ffa1e149017a29f107f8d52407  0004-kernelsu-KernelSU-Next-v3.4.0-legacy-8af3d4fec33b.patch
 f91bd65c5f92dd5d462d3a8d481a1f507b826fbc1546f2234f7094ca67ed5cfa  0005-kernelsu-seccomp-filter_count.patch
 8f674dc4aa1e1276c80e19d35540ed87e81c23e84fce4871106a54cbffd8eede  0006-kernelsu-manual-hooks.patch
-e0780e0cc35bfb83def3764b0801eb64ad0d1910062932aad4f4c2724809cbcd  0007-kernelsu-append-the-init-rc-on-a-short-read-at-EOF.patch
+30d43e8f5b0bbc21e05f51a11b4d0324e567ca3014d963f3fbbdf4b503ad65b9  0007-kernelsu-append-the-init-rc-on-a-short-read-at-EOF.patch
 8ccf3b664b740b4d941ba0ee5676051b79918eb21410859a68ea1be552511e43  0008-HyOS990-diagnostics-CACHE-log-collector-boot-timer-f.patch
 071b2f500f01831d9c6a51a2e8b4d2bfab88bd99142eb2a5f7c3240b5c46584b  0009-kexec-for-the-ShitBootloader-and-its-diagnostics.patch
 8ea7ee54b97359801fe21ee0d0d21f4a26b47d94123268a04b5cc94e5dbb01ac  0010-configs-hyos990.config-fragment.patch

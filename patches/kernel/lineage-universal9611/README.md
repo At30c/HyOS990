@@ -9,3 +9,8 @@ GPL-2.0 like the files they change; KernelSU-Next keeps its own license.
 Left out for now: the performance parts (`0012`-`0014`, `0027`, `0033`) and what belongs to S20 hardware (`0020`, `0025`,
 `0029`). On the M21s since 20/12/2026 (OrangeFox and the first HyperOS boots). `0039` (zram with a
 backing device that is not a loop) comes from a panic of those boots.
+
+`0004` imports KernelSU-Next **v3.4.0-legacy** (`8af3d4fec33b`) instead of the `e5f5ec998de8` of the Exynos 990 LineageOS
+series (20/12/2026): the pair of the Manager v3.4.0 (33294), which gave root on the S20+ ExtremeKRNL kernel. Its Kbuild pins
+the version (33294, tag v3.4.0-legacy): the kernel built on GitHub Actions has no KernelSU git checkout and reported 30401,
+which every Manager refused. `0007` is ported to that version (no READ_ONCE in the rc_hooked block there).

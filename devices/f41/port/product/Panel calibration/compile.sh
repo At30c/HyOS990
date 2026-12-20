@@ -13,5 +13,16 @@ for apk in AospFrameworkResOverlay DevicesAndroidOverlay DevicesOverlay; do
     work="$HYOS_BUILD_DIR/$apk"
     apktool d -q -s -o "$work" "$HYOS_PARTITION_DIR/overlay/$apk.apk"
     perl "$HYOS_MODULE_DIR/resources.pl" "$apk" "$work/res/values"
+    if [[ $apk == DevicesOverlay ]]; then
+        # Corner masks with the waterdrop (the mist ones draw its round hole and 144 px corners).
+        perl "$HYOS_MODULE_DIR/masks.pl" "$HYOS_BUILD_DIR" 1080 96 56 60 48 "$(perl "$HYOS_MODULE_DIR/resources.pl" cutout-px)"
+        for dir in "$work"/res/drawable "$work"/res/drawable-nodpi; do
+            [[ -d $dir ]] || continue
+            for png in "$HYOS_BUILD_DIR"/screen_round_corner_*.png; do
+                [[ -f $dir/${png##*/} ]] || { echo "Error: ${png##*/} missing in $dir." >&2; exit 1; }
+                cp -- "$png" "$dir/"
+            done
+        done
+    fi
     apktool b -q -o "$HYOS_OUTPUT_DIR/product/overlay/$apk.apk" "$work"
 done
