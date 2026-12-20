@@ -8219,8 +8219,10 @@ User request: continue the OTA project (ShitStockMod model).
 
 ## 20/12/2026 — Galaxy M21s facts and the nezha modules on the mist donor
 
-- The owner already ported One UI 9 to the M21s (At30c/ShiStockModForSomeLowDevices, `target/m21s`, `platform/exynos9611`;
-  kernel branch `m21s-oneui9-android17` of At30c/android_kernel_samsung_universal9611). From there: the phone is an
+- The owner already ported One UI 9 to the M21s (At30c/ShiStockModForSomeLowDevices, `target/m21s`, `platform/exynos9611`).
+  Its kernel is not the owner's work: a fork of Exynos9611Development/android_kernel_samsung_universal9611 (Cat658011,
+  roynatech2544, John Vincent, repinger and others), with one commit of the owner on top (`m21s: add Android 17 kernel
+  compatibility`, branch `m21s-oneui9-android17`). Credit them for anything taken from it. From the port: the phone is an
   SM-F415F (`f41`, ZTO firmware), 64 GB, recovery 71106560, cache 209715200, prism 1 GiB; the stock `super` is small and the
   repartitioner of that project (based on @Astrako's) grows it to 11305 MiB, erasing the data.
 - Our modules applied to mist (OS4.0.7.0.XPUCNXM) in a copy of the builder, vendor modules off: 4 of the donor-side modules
