@@ -9,7 +9,7 @@ hyos_check_dependencies apk check-deps
 export HYOS_F41_VALUES="$root/configs/lineage-f41/values" HYOS_F41_CURVE="$root/devices/f41/port/product/Panel brightness/curve.txt"
 [[ -f $HYOS_F41_VALUES/arrays.xml && -f $HYOS_F41_CURVE ]] || { echo "Error: F41 values missing." >&2; exit 1; }
 mkdir -p "$HYOS_OUTPUT_DIR/product/overlay"
-for apk in AospFrameworkResOverlay DevicesAndroidOverlay DevicesOverlay; do
+for apk in AospFrameworkResOverlay DevicesAndroidOverlay DevicesOverlay MiuiFrameworkResOverlay; do
     work="$HYOS_BUILD_DIR/$apk"
     apktool d -q -s -o "$work" "$HYOS_PARTITION_DIR/overlay/$apk.apk"
     perl "$HYOS_MODULE_DIR/resources.pl" "$apk" "$work/res/values"

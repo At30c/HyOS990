@@ -73,6 +73,11 @@ if ($apk eq 'AospFrameworkResOverlay') {
     # Heights of the corner masks made by masks.pl (compile.sh).
     replace("$folder/dimens.xml", "new_round_height_top", "96.0px");
     replace("$folder/dimens.xml", "new_round_height_bottom", "56.0px");
+} elsif ($apk eq "MiuiFrameworkResOverlay") {
+    # mist declares an 11-bit panel (config_backlightBit 11): LightsManagerImpl.brightnessToColor then sends
+    # the 0..2047 level instead of the 8-bit color, and the LineageOS light HAL reads only the low byte, so the
+    # panel level ran in a saw tooth (1..40, back to 1) along the slider (measured 20/12/2026). 8 bits = AOSP path.
+    replace("$folder/integers.xml", "config_backlightBit", "8");
 } else {
     die "Unknown overlay: $apk\n";
 }

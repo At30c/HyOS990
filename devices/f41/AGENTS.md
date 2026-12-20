@@ -61,3 +61,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   pixels at its 420 dpi, 4x4 subsamples), and the Android cutout uses the same path in px. Confirmed on the device by the owner.
 - 20/12/2026 — KernelSU-Next v3.4.0-legacy (kernel patch `0004`, version pinned 33294) with the official Manager v3.4.0 33294:
   "Working" on the device, root granted to Shell. The e5f5ec998de8 import reported 30401 and every Manager refused it.
+- 20/12/2026 — Brightness slider jumped: the panel level (read as root from /sys/class/backlight/panel/brightness every 20 ms)
+  ran in a saw tooth (1..40, back to 1) along the slider. mist sets `config_backlightBit` 11 (com.miui.rom, in
+  MiuiFrameworkResOverlay), so LightsManagerImpl.brightnessToColor sends the 0..2047 level and the LineageOS light HAL keeps the
+  low byte. `Panel calibration` now sets it to 8 (AOSP 8-bit color); tested by bind mount + framework restart: the panel uses
+  7..365 without wrapping. HyperOS also drops temporary brightness changes closer than 16 ms (DisplayPowerController), harmless.
