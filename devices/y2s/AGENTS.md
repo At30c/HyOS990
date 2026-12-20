@@ -97,3 +97,12 @@ New entries for this device go below, newest last.
     now also turns the fingerprint modules on.
   - Checks: the y2s and y2slte module plans are the same as before (74 modules). The image build is
     recorded in the root `AGENTS.md` entry of the same day.
+- 20/12/2026 — OrangeFox recovery for the SM-G986B built in GitHub Actions (OrangeFox_y2s run
+  50569395385, not published): hashes checked; its kernel, DTB and DTBO equal the y2s prebuilts.
+  - Odin package `OrangeFox_y2s_recovery.tar` (SHA-256 `3e4d8792…b2c0`, next to the image in
+    `out/release/orangefox/ci/run-50569395385/OrangeFox_y2s/`): `vbmeta.img` and `cache.img` are the ones of
+    the y2slte package (owner's indication). The vbmeta equals the one in the one-ROM ZIP; the cache
+    only holds `/recovery/command`.
+  - `docs/install.md`: same steps for both models, with a table of the recovery files.
+  - Pending: any test on an SM-G986B, including its CACHE size (the image is for 600 MiB, the size on
+    the y2slte).

@@ -59,6 +59,14 @@ on the Samsung firmware, keep it online for a while and check again.
 
 ## 2. Flash the recovery (OrangeFox)
 
+The steps are the same on both models; only the recovery file changes, because it carries the
+device trees of its model. The ROM ZIP is one for both and picks the right DTBO by itself.
+
+| Phone | Recovery package |
+|---|---|
+| S20+ LTE, SM-G985F | `OrangeFox_y2slte_recovery.tar` |
+| S20+ 5G, SM-G986B | `OrangeFox_y2s_recovery.tar` (not tested on a phone yet) |
+
 1. Power off, enter Download mode again (Volume up + Volume down while connecting the cable, then a
    short press of Volume up to continue).
 2. Odin: put `OrangeFox_<device>_recovery.tar` in the **AP** slot, **keep Auto Reboot enabled**,
@@ -134,8 +142,9 @@ phone keeps working while it installs. What changed in each version: [changelog]
   until the next update, heavy load can make it shut down from heat (see the known issues in
   [beta-status.md](beta-status.md)).
 
-Installing a newer full ZIP from the recovery also works (it resets the slot to `_a`); Format Data
-is only needed when the release notes say so.
+Installing a newer full ZIP from the recovery over HyOS990 also works and keeps the data: the
+installer does not touch `/data`, it only resets the slot to `_a`. Do it only with no update pending
+or merging, and make a backup first. Format Data is only needed when the release notes say so.
 
 ## 6. Reporting bugs
 
