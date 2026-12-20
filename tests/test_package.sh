@@ -64,7 +64,7 @@ stock="$work/configs/avb"
 mkdir -p "$stock"
 printf 'image_size = 1\n' > "$stock/boot.toml"
 printf 'image_size = 1\n' > "$stock/dtbo.toml"
-{ printf AVB0; head -c 252 /dev/zero; printf samsung-signature; } > "$stock/vbmeta-SM-G986B.img"
+{ printf AVB0; head -c 14 /dev/zero; printf "\002\100"; head -c 236 /dev/zero; printf samsung-signature; } > "$stock/vbmeta-SM-G986B.img"
 for target in y2s y2slte; do
     images="$HYOS_OUT_DIR/images/$target"
     kernel="$HYOS_OUT_DIR/kernel/out/$target"

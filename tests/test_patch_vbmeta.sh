@@ -7,7 +7,7 @@ mkdir -p "$ROOT/out/tmp"
 work=$(mktemp -d "$ROOT/out/tmp/test-vbmeta.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 script="$ROOT/scripts/patch_vbmeta.sh"
-{ printf AVB0; head -c 252 /dev/zero; printf 'Samsung signature and original descriptors'; } > "$work/stock"
+{ printf AVB0; head -c 14 /dev/zero; printf "\002\100"; head -c 236 /dev/zero; printf 'Samsung signature and original descriptors'; } > "$work/stock"
 hash=$(sha256sum < "$work/stock")
 "$script" "$work/stock" "$work/patched"
 [[ $(sha256sum < "$work/stock") == "$hash" ]]
@@ -18,6 +18,12 @@ hash=$(sha256sum < "$work/stock")
 "$script" "$work/patched" "$work/repeated"
 [[ $(sha256sum < "$work/patched") == $(sha256sum < "$work/repeated") ]]
 if "$script" "$work/stock" "$work/stock"; then exit 1; fi
+# Unsigned vbmeta (F41): copied unchanged; flags 3 refused.
+{ printf AVB0; head -c 119 /dev/zero; printf "\001"; head -c 132 /dev/zero; } > "$work/unsigned"
+"$script" "$work/unsigned" "$work/repeated"
+cmp "$work/unsigned" "$work/repeated"
+{ head -c 123 "$work/unsigned"; printf "\003"; head -c 132 /dev/zero; } > "$work/unsigned3"
+if "$script" "$work/unsigned3" "$work/repeated"; then exit 1; fi
 printf AVB0 > "$work/truncated"
 if "$script" "$work/truncated" "$work/repeated"; then exit 1; fi
 { printf XXXX; tail -c +5 "$work/stock"; } > "$work/invalid"

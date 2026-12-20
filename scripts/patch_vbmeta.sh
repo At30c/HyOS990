@@ -16,6 +16,16 @@ src=$1 dest=$2
 [[ $(head -c 4 -- "$src") == AVB0 ]] || fail 'AVB0 header missing.'
 read -r a b c d < <(od -An -tu1 -j120 -N4 -- "$src")
 [[ $a == 0 && $b == 0 && $c == 0 && $d =~ ^[0-3]$ ]] || fail 'Source flags incompatible with a one-byte change.'
+# An unsigned vbmeta (no authentication block) keeps its flags: the Galaxy M21s bootloader accepts flags 0 and 1
+# without a signature, and refuses flags 3 ("VBMETA: no sign info", Download mode, 20/12/2026).
+read -r auth < <(od -An -v -tx1 -j12 -N8 -- "$src" | tr -d " \n"; echo)
+if [[ $auth == 0000000000000000 ]]; then
+    (( d < 2 )) || fail "Unsigned vbmeta with verification disabled (flags $d)."
+    mkdir -p -- "$(dirname -- "$dest")"
+    install -m 0644 -- "$src" "$dest"
+    printf "Unsigned vbmeta copied unchanged, flags=%s.\n" "$d" >&2
+    exit 0
+fi
 mkdir -p -- "$(dirname -- "$dest")"
 tmp=$(mktemp "${dest}.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT

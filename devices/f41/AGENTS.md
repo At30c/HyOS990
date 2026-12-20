@@ -22,3 +22,9 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   brightness` takes the 2..600 nits curve of the LineageOS overlay (backlight 0..365) for the HWC3 display ID, 4633128631561747585 (read on the
   device; not the S20+ one, although both libraries carry the same EDID). `gralloc.universal9611` exports the same symbols as the S20+ one; the AIDL bridge is installed unchanged.
   Boot partition: our kernel directly, no ShitBootloader loader. Kernel gaps against the S20+: `AF_VSOCK` (traced), `dm-user` (A/B updates).
+- 20/12/2026 — LineageOS writes its own recovery over OrangeFox at every boot: flash OrangeFox from the fastbootd of that recovery and go
+  straight to `fastboot reboot recovery`.
+- 20/12/2026 — HyperOS ZIP installed from OrangeFox (INSTALL_SUCCESS). First start refused by S-Boot: Download mode, "VBMETA: no sign
+  info". Our vbmeta was the unsigned LineageOS one with flags 3; unsigned ones with flags 0 (LineageOS) and 1 (the owner's One UI
+  port) had booted. `configs/avb/vbmeta-SM-F415F.img` is now a header-only vbmeta with flags 1 and `scripts/patch_vbmeta.sh` copies
+  unsigned files unchanged (the signed S20+ one still gets flags 3). Flashed with Odin; result of the next start below.
