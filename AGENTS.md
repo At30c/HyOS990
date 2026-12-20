@@ -8133,3 +8133,14 @@ User request: continue the OTA project (ShitStockMod model).
 - `0034`: a brightness written through sysfs no longer sends a uevent. `0033`: SurfaceFlinger may mark its own threads
   with the composition level; a higher level preempts a lower one. Tested on y2slte as slot kernel #35
   (devices/y2slte/AGENTS.md, `docs/hyperos-perf/thread-qos.md`).
+
+## 19/12/2026 — 0.3.2 published
+
+- Published as the latest release of At30c/HyOS990-OTA (timestamp 1797707090, owner's approval): full package (6.1 GB,
+  3 parts) and a 23.6 MB incremental from 0.3.1. Asset SHA-256 equal to the local files and live manifest identical.
+  Contents: kernel patches `0030`, `0032`-`0034`, SurfaceFlinger and app launch core affinity, no UMMS, thread QoS
+  device. Installed on y2slte through the Updater before the publication (devices/y2slte/AGENTS.md); the full package
+  was only checked on the host. The 0.3.2 images are the next incremental base.
+- `At30c/HyOS990-kernel` `lineage` gained `0027`-`0030` and `0032`-`0034` as seven commits (69a414524); the 216 files
+  the series changes are identical to the built tree.
+- Next: a y2s (SM-G986B) build. No build was ever installed on that model; the 0.3.2 post asks for a tester.

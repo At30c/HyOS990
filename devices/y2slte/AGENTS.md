@@ -744,7 +744,7 @@ newest last.
 - Open: half of the system_server cpu is SensorService all the time; direct reclaim (1.8 s in 35 s before, 0.3 s after,
   on a fresh boot).
 
-## 19/12/2026 — 0.3.2 installed through the Updater (not published yet)
+## 19/12/2026 — 0.3.2 installed through the Updater and published
 
 - `./build.sh y2slte --from base --to images` (82 modules, `lz4hc,9`, timestamp 1797707090), full package 6.1 GB and
   incremental from 0.3.1 of 23.6 MB (first one with payload_packer patch 0005). payload_dumper rebuilt the 8 partitions

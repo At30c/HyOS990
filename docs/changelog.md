@@ -5,7 +5,7 @@ version is installed through the system Updater (Settings → About phone → ch
 a fresh install, from its full ZIP ([install guide](install.md)). What works today:
 [beta status](beta-status.md). Bugs: [Issues](https://github.com/At30c/HyOS990/issues).
 
-## Next version (not published)
+## 0.3.2 (19/12/2026)
 
 - Smoothness: the screen compositor (SurfaceFlinger) was limited to the slow CPU cores by a setting made
   for the donor phone; it now uses the fast cores, with clearly fewer stutters (tested live).
@@ -16,6 +16,7 @@ a fresh install, from its full ZIP ([install guide](install.md)). What works tod
   closing apps) now works on this kernel; control center frames are about 20% to 35% faster in our test.
 - Apps: the screen compositor no longer waits for a free CPU core, and the automatic brightness no longer
   wakes a system service at every step; far fewer stutters in the Spotify player in our test.
+- Update size: the Updater offers 0.3.2 from 0.3.1 as a 24 MB download (227 MB for the previous one).
 
 ## 0.3.1 (18/12/2026)
 

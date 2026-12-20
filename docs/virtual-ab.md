@@ -178,7 +178,7 @@ the source and, for each missing run, a diff against the shifted source window o
 is smaller. The diffs are BSDF2 with brotli streams in `BROTLI_BSDIFF` operations (as the AOSP
 generator emits for minor version 4): the original `bsdiff_android::diff` call wrote a raw patch
 without the `BSDIFF40` header, so the tool never produced a valid `SOURCE_BSDIFF` (it was only never
-chosen). 0.3.0 to 0.3.1: about 6 GB before 0004, 227 MB with 0004, 13 MB with 0005.
+chosen). 0.3.0 to 0.3.1: about 6 GB before 0004, 227 MB with 0004, 13 MB with 0005. 0.3.1 to 0.3.2, the first published with 0005: 23.6 MB, installed on the device through the Updater.
 
 The HyOS990 patch `patches/ota/payload_packer/0001-hyos990-groups-vabc-signing.patch` changes
 the tool in nine ways:

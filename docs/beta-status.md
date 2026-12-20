@@ -1,7 +1,7 @@
 # HyOS990 beta: what works and what does not
 
 HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`), on the LineageOS 24.0
-vendor and kernel. Current version: **0.3.1** (18/12/2026, through the Updater; the full ZIP is still 0.3.0). Install guide: [docs/install.md](install.md).
+vendor and kernel. Current version: **0.3.2** (19/12/2026, through the Updater; the full ZIP is still 0.3.0). Install guide: [docs/install.md](install.md).
 Changes per version: [docs/changelog.md](changelog.md). Report bugs in the
 [Issues](https://github.com/At30c/HyOS990/issues).
 
@@ -80,8 +80,8 @@ The older beta 0.2.2 files ([folder](https://gofile.io/d/dQycO1N9),
   - Enrolling another fingerprint may fail at once with "could not, try again" (reported on
     03/12/2026). Fixed in 0.2.8: the reader now recalibrates for the current
     temperature before an enrollment. Your existing fingerprint keeps working.
-- Incremental updates: the Updater offers them. 0.3.1 from 0.3.0 is 227 MB (the 0.3.0 one from
-  0.2.9 was about 6 GB). Fixed in 0.3.1: random shutdowns from heat and the Dolby Atmos crash after a
+- Incremental updates: the Updater offers them. 0.3.2 from 0.3.1 is 24 MB (0.3.1 from
+  0.3.0 was 227 MB); from older versions it is the full 6.1 GB package. Fixed in 0.3.1: random shutdowns from heat and the Dolby Atmos crash after a
   reboot.
 
 ## Not checked yet
