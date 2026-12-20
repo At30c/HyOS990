@@ -36,3 +36,13 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   libcom.android.tethering.connectivity_native.so cannot load (found by running SurfaceFlinger from the installed images in a
   chroot in OrangeFox); module `platforms/exynos9611/port/vendor/No early boot animation`. Test-only module
   `devices/f41/port/system/Bring-up debugging` (ADB without authorization): turn it off before a public build.
+- 20/12/2026 — **HyperOS booted on the M21s** (kernel with `0039`/`0040`, vendor without the early boot animation): setup wizard on
+  screen, sys.boot_completed=1, display 1080x2340 60 Hz with the panel curve, Wi-Fi scanning, audio output, 24 sensors, 4 cameras,
+  fingerprint provider up (no SIM inserted). The images were changed in place and flashed partition by partition from OrangeFox
+  (vendor and system have fixed sizes, same mkfs.erofs/avbtool settings as images.sh). Problems found and now in the builder:
+  first boot optimizes the apps for longer than the 300 s kernel timer (bring-up rc confirms at zygote); the vendor cannot set
+  system properties (ADB props moved to the system build.prop); no Dalvik heap in the f41 vendor, so system_server ran with
+  dalvik.vm.heapsize=36m and died with OutOfMemoryError (module `devices/f41/port/vendor/Dalvik heap`); system_server stopped once
+  in onSystemReady because the Updater (`product/app`) lacks its privileged allowlist (privapp in log mode for now; to fix in the
+  platform signature/updater modules). Many vendor_default_prop read denials (MediaTek `ro.vendor.mtk.*`, `ro.vendor.mi_*` asked
+  by the mist framework): harmless, to clean up.

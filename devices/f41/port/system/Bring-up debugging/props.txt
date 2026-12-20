@@ -1,4 +1,8 @@
-# F41 bring-up (20/12/2026): ADB without authorization on a fresh /data. Disable before a public build.
+# F41 bring-up (20/12/2026). Disable before a public build.
+# ADB without authorization on a fresh /data (these properties must be in the system build.prop: the vendor
+# one cannot set system properties since Android 12).
 @system/build.prop
 ro.adb.secure=0
 persist.sys.usb.config=adb
+# The Updater lacks its privileged allowlist on mist and system_server stopped in onSystemReady; log only.
+ro.control_privapp_permissions=log

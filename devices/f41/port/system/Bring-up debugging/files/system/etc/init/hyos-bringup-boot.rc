@@ -1,0 +1,4 @@
+# HyOS990 F41 bring-up (20/12/2026): the first HyperOS boot of the M21s optimizes the apps for more than
+# the five minutes of the kernel boot timer; confirm the boot once zygote runs.
+on property:init.svc.zygote=running
+    write /proc/hyos_boot_watchdog 1
