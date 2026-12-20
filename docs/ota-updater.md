@@ -293,6 +293,10 @@ Built on the incremental payload prototype (`docs/virtual-ab.md`).
   (`diff_ota`, `out/tools/ota/dumper`): identical.
   Patch 0005 (same day): partly matched chunks are split into copies and diffs, and the diffs are valid
   BSDF2/brotli `BROTLI_BSDIFF` patches; the same 0.3.0 to 0.3.1 update is 13 MB (checked the same way).
+  **On the device (19/12/2026):** the 0.3.1 to 0.3.2 incremental (23.6 MB, 902 `BROTLI_BSDIFF` operations,
+  minor version 4) was installed through the Updater from a local manifest: applied in ~45 s, verified,
+  slot kernel written. The donor update_engine accepts minor versions 2 to 10 and sends operation 10 to
+  bspatch (read in its code before the test).
 - **Manifest:** `ota_publish.sh prepare` adds every incremental found next to the full ZIP:
   `builds[0].incrementals = [{base_version, base_timestamp, filename, size, md5, parts, payload}]`,
   split like the full package (`HyOS990_<device>_<version>_from_<base>.zip.NNN`).

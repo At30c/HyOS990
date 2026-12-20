@@ -743,3 +743,20 @@ newest last.
   `docs/hyperos-perf/thread-qos.md`. TikTok not recorded yet. Not in a release.
 - Open: half of the system_server cpu is SensorService all the time; direct reclaim (1.8 s in 35 s before, 0.3 s after,
   on a fresh boot).
+
+## 19/12/2026 — 0.3.2 installed through the Updater (not published yet)
+
+- `./build.sh y2slte --from base --to images` (82 modules, `lz4hc,9`, timestamp 1797707090), full package 6.1 GB and
+  incremental from 0.3.1 of 23.6 MB (first one with payload_packer patch 0005). payload_dumper rebuilt the 8 partitions
+  from 0.3.1 identical to the build.
+- Local test: manifest and incremental on the phone, served by the KernelSU busybox `httpd` on 127.0.0.1:8099,
+  `ro.hyos.ota.manifest` set with `resetprop` until the reboot; installed by the owner in the Updater. update_engine:
+  download, verification and postinstall `kSuccess`; `boot_a.img` equal to the build's `boot_slot.img`.
+- First boot: 0.3.2 on `_a`, `Update state: none`, kernel #35, `/dev/xr_fbt` 0666 `migt_dev` and open in system_server,
+  boosts 69 to 163 after three cold starts of Settings, SurfaceFlinger and its main RenderEngine thread on 4-7, zram
+  `lz4`, UMMS off. The app launch affinity property is in the image; its effect was not measured.
+- The system installed its rebuilt loader (ShitBootloader 0.3.3, same ramdisk, kernel #26) in `boot` with a kernel trial.
+  Second boot: started through it, `kernel trial of slot _a started`, boot confirmed, `boot` equal to `loader.img`. The
+  loader closes the trial at the next boot.
+- Known: `com.android.se` still crashes twice at framework start. Some apps (GMS, Bluetooth, radio, NFC, Updater) are
+  denied `/dev/xr_fbt` by SELinux when they open it themselves.
