@@ -8216,3 +8216,16 @@ User request: continue the OTA project (ShitStockMod model).
 - `scripts/exynos9611_kernel.sh` (pinned sources, also usable here) and `.github/workflows/kernel-9611.yml` (artifact only).
 - Checks: the series applied from scratch gives the same tree as the port branch. Not compiled to the end yet when
   this was written, and never run on a device.
+
+## 20/12/2026 — Galaxy M21s facts and the nezha modules on the mist donor
+
+- The owner already ported One UI 9 to the M21s (At30c/ShiStockModForSomeLowDevices, `target/m21s`, `platform/exynos9611`;
+  kernel branch `m21s-oneui9-android17` of At30c/android_kernel_samsung_universal9611). From there: the phone is an
+  SM-F415F (`f41`, ZTO firmware), 64 GB, recovery 71106560, cache 209715200, prism 1 GiB; the stock `super` is small and the
+  repartitioner of that project (based on @Astrako's) grows it to 11305 MiB, erasing the data.
+- Our modules applied to mist (OS4.0.7.0.XPUCNXM) in a copy of the builder, vendor modules off: 4 of the donor-side modules
+  fail. Fixed names: `product/Resolution switch` (`nezha.xml`), and `fstab.qcom` in `vendor/HyperOS partitions on LineageOS`
+  (mist: `fstab.default`). Not in this ROM: `system/HyperOS NFC service`. Exact-binary patches to redo: `system/Surface
+  generation after disconnect` (libgui) and `system_ext/SurfaceFlinger privacy mode cache`. The BPF, SehLights, signature,
+  TeleService, SIM and Find Device modules applied. The app stage had not finished when this was written.
+- `AB=none` or the A/B parts, the platform files and the vendor modules of Exynos 9611 are still to be written.
