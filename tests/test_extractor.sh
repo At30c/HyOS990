@@ -84,6 +84,44 @@ cp "$tgz" "$gtgz"; cp "$tgz.json" "$gtgz.json"
 rm -rf "$gdir"
 echo 'OK: regional codename (nezha_global) recognized'
 
+
+# Recovery package (full A/B OTA): payload.bin stored in the ZIP, one image per partition.
+mkdir -p "$work/ota"
+cat > "$work/payload.pl" <<'PERL'
+use strict; my ($dir, $out, $bad) = @ARGV; my ($data, $man) = ('', '');
+sub v { my $n = shift; my $s = ''; while ($n > 127) { $s .= chr($n & 127 | 128); $n >>= 7 } $s . chr $n }
+sub num { v($_[0] << 3) . v($_[1]) } sub str { v($_[0] << 3 | 2) . v(length $_[1]) . $_[1] }
+sub file { local $/; open my $h, '<:raw', $_[0] or die; <$h> }
+my %how = (system => [8, 'xz -c'], vendor => [1, 'bzip2 -c'], init_boot => [0, 'cat']);
+$man .= num(3, 4096);
+for my $p (qw(init_boot system vendor)) {
+    my $img = "$dir/$p.img"; my $size = -s $img; my ($sum) = split ' ', `sha256sum $img`; $sum = 'ab' x 32 if $bad;
+    my ($t, $c) = @{$how{$p}}; my $z = `$c < $img`;
+    my $op = num(1, $t) . num(2, length $data) . num(3, length $z) . str(6, num(2, $size / 4096)); $data .= $z;
+    $man .= str(13, str(1, $p) . str(7, num(1, $size) . str(2, pack 'H*', $sum)) . str(8, $op));
+}
+$man .= str(15, str(1, str(1, 'main') . str(3, 'system') . str(3, 'vendor')));
+open my $o, '>:raw', $out or die; print $o pack('a4Q>Q>N', 'CrAU', 2, length $man, 0), $man, $data; close $o or die;
+PERL
+cp "$work/src/system.img" "$work/src/vendor.img" "$work/ota/"; head -c 8192 /dev/urandom > "$work/ota/init_boot.img"
+perl "$work/payload.pl" "$work/ota" "$work/payload.bin"
+rdir="$HYOS_OUT_DIR/downloads/hyperos/mist"; mkdir -p "$rdir"
+rzip="$rdir/mist-ota_full-OS9.0.1.0.TESTCNXM-user-17.0-0123456789.zip"
+(cd "$work" && zip -q -0 "$rzip" payload.bin); printf '{"verified_md5": "x"}\n' > "$rzip.json"
+printf 'DEVICE=mist\nREGION=CNXM\nMETHOD=Recovery\nVERSION=latest\n' > "$work/mist.conf"
+"$SCRIPT" hyperos --config "$work/mist.conf" --skip-filesystems > "$work/rec.out" 2> "$work/rec.err" || { cat "$work/rec.err" >&2; exit 1; }
+rdest="$HYOS_OUT_DIR/extract/hyperos/mist/OS9.0.1.0.TESTCNXM"
+[[ $(cat "$work/rec.out") == "$rdest" ]]
+cmp "$rdest/partitions/system.img" "$work/src/system.img"; cmp "$rdest/partitions/vendor.img" "$work/src/vendor.img"
+cmp "$rdest/stock/init_boot.img" "$work/ota/init_boot.img"; [[ ! -e $rdest/partitions/init_boot.img ]]
+# The Fastboot package of another method is not taken, and a partition that differs from the manifest is refused.
+sed 's/Recovery/Fastboot/' "$work/mist.conf" > "$work/mist-fb.conf"
+expect_fail "$SCRIPT" hyperos --config "$work/mist-fb.conf"; grep -q 'No hyperos package of mist' "$work/failure.log"
+perl "$work/payload.pl" "$work/ota" "$work/payload.bin" bad; rm "$rzip"; (cd "$work" && zip -q -0 "$rzip" payload.bin)
+expect_fail "$SCRIPT" hyperos --config "$work/mist.conf" --skip-filesystems --force
+grep -q 'differs from the manifest' "$work/failure.log"
+rm -rf "$rdir"
+echo 'OK: Recovery package (payload.bin) split and checked against its manifest'
 # Two candidate packages require --input; invalid options refused.
 cp "$tgz" "${tgz/OS9/OS8}"; cp "$tgz.json" "${tgz/OS9/OS8}.json"
 expect_fail "$SCRIPT" hyperos

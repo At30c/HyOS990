@@ -99,6 +99,8 @@ PORT_CONFIG=platforms/<platform>/port.conf
 
 - `hyperos.conf` has the keys of `configs/hyperos.conf` (`DEVICE`, `REGION`, `METHOD`, `VERSION`...). With
   `VERSION=latest` there must be only one extraction of that donor and region; pin the version to keep more.
+- `METHOD` may be `Fastboot` or `Recovery`; several phones only get HyperOS 4 as Recovery packages. Both give the
+  same extraction.
 - `port.conf` only lists the partitions the platform builds; each one must be in `PARTITIONS` of the device.
 - The LineageOS vendor was already chosen per device (`VENDOR_CATALOG`, `VENDOR_CODENAME`).
 - Several donors can be downloaded and extracted side by side. The extractor, the port, the images and the

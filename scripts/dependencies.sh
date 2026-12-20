@@ -97,7 +97,8 @@ HYOS_SYSTEM=(bash curl mktemp cp rm md5sum mkdir mv flock uname chmod sha256sum 
 HYOS_HYPEROS=(jq yq)
 # Group 4 — Extraction: unpacking the firmwares and the partitions.
 HYOS_EXTRACT=(lz4 simg2img lpunpack tar gzip head tail stat pgrep readlink sleep od fsck.erofs dump.erofs
-    fuse2fs erofsfuse fusermount3 mountpoint getfattr find df du awk sort sed cut id tr sha256sum mktemp)
+    fuse2fs erofsfuse fusermount3 mountpoint getfattr find df du awk sort sed cut id tr sha256sum mktemp
+    perl xz bzip2 nproc)
 # Group 5 — Tests: tools used only by the suites in tests/.
 HYOS_TESTS=(zip lpmake fsck.f2fs dump.f2fs debugfs e2fsck gcc g++ awk secilc)
 # Group 6 — Kernel: ExtremeKRNL's original Android Clang/LLVM package and

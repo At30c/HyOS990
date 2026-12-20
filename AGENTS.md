@@ -8195,3 +8195,13 @@ User request: continue the OTA project (ShitStockMod model).
   donors (lapis, duchamp, rodin, klee) differ. Our modules are more likely to apply to a Qualcomm donor. Not verified.
 - Suggested: mist (Redmi Note 17 5G, OS4.0.7.0.XPUCNXM), the smallest package and entry-level hardware. HyperOS 4 for
   the Redmi Note phones only exists as Recovery (payload.bin), which the extractor does not read yet.
+
+## 20/12/2026 — Extractor reads HyperOS Recovery packages
+
+- Request: use mist (Redmi Note 17 5G), published only as a Recovery package, and compare it with nezha.
+- New `scripts/payload_extract.pl` (Perl, At30c): finds the stored `payload.bin` in the ZIP, reads its manifest and writes
+  the partitions in parallel (REPLACE, BZ, XZ and ZSTD operations; only full packages), each checked against its
+  SHA-256. `scripts/extractor.sh` takes the dynamic partitions from it, keeps `init_boot` in `stock/` and chooses the
+  format by the package name and `METHOD`. Fastboot packages work as before. `perl`, `xz` and `bzip2` joined the extract group.
+- Checks: partitions read from our own 0.3.2 OTA are identical to the images it was made from; a synthetic Recovery
+  package in `tests/test_extractor.sh`, with a wrong hash refused; the real mist package.

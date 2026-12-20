@@ -593,7 +593,8 @@ the pinned LineageOS 24.0 y2s vendor. The extractor finds the single downloaded 
 `out/downloads/` (it requires the downloader's `.json` manifest, proof that the MD5 was checked) and writes to
 `out/extract/<source>/<device>/<version>/`:
 
-- Level 1, `package/`: unpacks the HyperOS Fastboot `.tgz`.
+- Level 1, `package/`: unpacks the HyperOS Fastboot `.tgz`. A Recovery `.zip` (full A/B OTA) has no such step:
+  `scripts/payload_extract.pl` reads the partitions straight from its `payload.bin` and checks their SHA-256.
 - Level 2, `partitions/`: converts the sparse `super.img` with `simg2img` when needed, splits the
   partitions with `lpunpack` and writes `filesystems.txt` with the name, type (ext4, erofs, empty
   or unknown) and size of each partition.

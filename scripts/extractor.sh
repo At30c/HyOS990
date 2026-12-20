@@ -17,8 +17,9 @@ help() {
 Usage: scripts/extractor.sh hyperos [extract] [options]
        scripts/extractor.sh hyperos check-deps
 
-Unpacks the downloaded firmware and splits the super partitions, with a progress
-bar on each step. Completed steps are skipped on a new run.
+Unpacks the downloaded firmware and splits its dynamic partitions, with a progress
+bar on each step. Both HyperOS formats are read: Fastboot (.tgz with super.img) and full Recovery
+(.zip with payload.bin). Completed steps are skipped on a new run.
 
 Options:
   --input FILE         Downloaded package. Default: the only package in <downloads>/<source>/
@@ -77,24 +78,34 @@ done
 hyos_check_dependencies "extract-$provider" "$action"
 [[ $action != check-deps ]] || exit 0
 
-# Donor of the configuration: file names are <codename>[_<region>]_images_OS<version>_..., and the
-# version ends with the region (CNXM, MIXM).
+# Package names, in both formats (Fastboot .tgz, Recovery .zip with payload.bin); regional codenames
+# have an underscore (nezha_global, nezha_eea_global):
+#   <codename>_images_OS<version>_<date>..._<hash>.tgz
+#   <codename>-ota_full-OS<version>-user-<android>-<hash>.zip
+parse_name() { # parse_name FILE: sets p_device, p_version and p_method
+    p_device='' p_version='' p_method=''
+    if [[ ${1##*/} =~ ^([a-z0-9]+(_[a-z0-9]+)*)_images_(OS[A-Za-z0-9.]+)_.*\.tgz$ ]]; then p_method=Fastboot
+    elif [[ ${1##*/} =~ ^([a-z0-9]+(_[a-z0-9]+)*)-ota_full-(OS[A-Za-z0-9.]+)-.*\.zip$ ]]; then p_method=Recovery
+    else return 1; fi
+    p_device=${BASH_REMATCH[1]} p_version=${BASH_REMATCH[3]}
+}
+# Donor of the configuration; the version ends with the region (CNXM, MIXM).
 wanted() { # wanted PACKAGE
-    local n=${1##*/}
     [[ -n $config || -n $want_version ]] || return 0
-    [[ $n =~ ^([a-z0-9]+(_[a-z0-9]+)*)_images_(OS[A-Za-z0-9.]+)_ ]] || return 1
-    local code=${BASH_REMATCH[1]} ver=${BASH_REMATCH[3]}
+    parse_name "$1" || return 1
+    local code=$p_device ver=$p_version
+    [[ -z $c_method || $p_method == "$c_method" ]] || return 1
     [[ -z $c_device || $code == "$c_device" || $code == "$c_device"_* ]] || return 1
     case ${want_version:-latest} in
         latest) [[ $ver == *"$c_region" ]] ;;
         *) [[ $ver == "$want_version" ]] ;;
     esac
 }
-c_device='' c_region=''
+c_device='' c_region='' c_method=''
 if [[ -n $config ]]; then
     [[ -f $config && -r $config ]] || fail "HyperOS configuration not found or unreadable: $config"
     conf_value() { sed -n "s/^[[:space:]]*$1=[[:space:]]*\([^[:space:]]*\).*/\1/p" "$config" | tail -1; }
-    c_device=$(conf_value DEVICE) c_region=$(conf_value REGION)
+    c_device=$(conf_value DEVICE) c_region=$(conf_value REGION) c_method=$(conf_value METHOD)
     [[ -n $c_device ]] || fail "DEVICE missing from $config."
     want_version=${want_version:-$(conf_value VERSION)}
 fi
@@ -103,7 +114,7 @@ fi
 if [[ -z $input ]]; then
     shopt -s nullglob globstar
     candidates=()
-    for file in "$downloads"/hyperos/**/*.tgz; do
+    for file in "$downloads"/hyperos/**/*.tgz "$downloads"/hyperos/**/*.zip; do
         [[ -f $file.json ]] && wanted "$file" && candidates+=("$file")
     done
     shopt -u nullglob globstar
@@ -118,10 +129,8 @@ name=${input##*/}
 # Identifies device and version to name the destination.
 [[ -f $input.json ]] && grep -q '"verified_md5"' "$input.json" || \
     fail "Downloader manifest missing: $input.json. Download with scripts/downloader.sh to verify the MD5."
-# Regional codenames have an underscore: nezha_global, nezha_eea_global.
-[[ $name =~ ^([a-z0-9]+(_[a-z0-9]+)*)_images_(OS[A-Za-z0-9.]+)_ ]] || fail "HyperOS Fastboot package name not recognized: $name"
-device=${BASH_REMATCH[1]} version=${BASH_REMATCH[3]}
-[[ $name == *.tgz ]] || fail 'Only HyperOS Fastboot packages (.tgz) are supported in this stage.'
+parse_name "$name" || fail "HyperOS package name not recognized (Fastboot .tgz or full Recovery .zip): $name"
+device=$p_device version=$p_version method=$p_method
 
 destination="$output/$provider/$device/$version"
 mkdir -p -- "$output"
@@ -251,6 +260,29 @@ split_super() {
     remove_intermediate "$super"
 }
 
+# Recovery package: payload.bin already holds one image per partition, read straight from the ZIP.
+# init_boot (first-stage ramdisk of the package stage) is kept in stock/, as for Fastboot packages.
+split_payload() {
+    local staging="$destination/partitions.tmp" name bytes kind total=0 reader="$ROOT/scripts/payload_extract.pl"
+    local -a dynamic=() boot=()
+    rm -rf -- "$staging"; mkdir -p -- "$staging"
+    perl "$reader" list "$input" > "$staging/list" || fail "Payload of ${input##*/} could not be read."
+    while IFS=$'\t' read -r name bytes kind; do
+        if [[ $kind == dynamic ]]; then dynamic+=("$name"); total=$((total + bytes))
+        elif [[ $name == init_boot ]]; then boot+=("$name"); fi
+    done < "$staging/list"
+    rm -f -- "$staging/list"
+    (( ${#dynamic[@]} )) || fail 'The payload declares no dynamic partition.'
+    if (( ${#boot[@]} )); then
+        mkdir -p -- "$destination/stock"
+        perl "$reader" extract "$input" "$destination/stock" init_boot || fail 'init_boot could not be extracted.'
+    fi
+    info "  ${#dynamic[@]} partitions, $(hyos_human_bytes "$total")"
+    perl "$reader" extract "$input" "$staging" "${dynamic[@]}" || fail 'Payload extraction failed.'
+    describe_filesystems "$staging"
+    mv -- "$staging" "$destination/partitions"
+}
+
 # After level 3: keeps only what the next stages use and deletes the package content
 # (zip/tar/tgz) and the partition images (project rule: none of that is kept).
 #   - config/avb/<image>.toml: AVB metadata of each image with a footer (template for
@@ -278,7 +310,7 @@ if [[ -f $destination/.stamps/package.done ]]; then
     info 'Level 1 (package) already done; skipping.'
 else
     info '==> Level 1: unpacking the package'
-    unpack_hyperos
+    if [[ $method == Fastboot ]]; then unpack_hyperos; else info 'Recovery package: read without unpacking.'; fi
     : > "$destination/.stamps/package.done"
 fi
 
@@ -286,8 +318,7 @@ if [[ -f $destination/.stamps/partitions.done ]]; then
     info 'Level 2 (super partitions) already done; skipping.'
 else
     info '==> Level 2: splitting the super partitions'
-    super="$destination/package/images/super.img"
-    split_super "$super"
+    if [[ $method == Fastboot ]]; then split_super "$destination/package/images/super.img"; else split_payload; fi
     : > "$destination/.stamps/partitions.done"
 fi
 
