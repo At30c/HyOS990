@@ -33,7 +33,7 @@ diff --git a/drivers/input/input.c b/drivers/input/input.c
 index 686b29277..f8eadeab5 100644
 --- a/drivers/input/input.c
 +++ b/drivers/input/input.c
-@@ -844,11 +844,20 @@ void input_booster_init(void)
+@@ -844,12 +844,21 @@ void input_booster_init(void)
   * to 'seed' initial state of a switch or initial position of absolute
   * axis, etc.
   */
@@ -47,13 +47,14 @@ index 686b29277..f8eadeab5 100644
  {
  	unsigned long flags;
  
+ 	// Input Booster +
+ 	int idx = 0;
+ 
 +#ifdef CONFIG_KSU
 +	ksu_handle_input_handle_event(&type, &code, &value);
 +#endif
 +
- 	// Input Booster +
- 	int idx = 0;
- 
+ 	if (is_event_supported(type, dev->evbit, EV_MAX)) {
 diff --git a/fs/exec.c b/fs/exec.c
 index 394235d72..e5e8225e8 100644
 --- a/fs/exec.c

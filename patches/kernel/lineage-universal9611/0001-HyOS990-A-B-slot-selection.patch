@@ -6,30 +6,8 @@ Subject: [PATCH 01/10] HyOS990 A/B slot selection
 ExtremeKRNL 0017, 0020 and 0021.
 
 Exynos 9611 (kernel 4.14): the parts of patches/kernel/lineage/0001-HyOS990-A-B-slot-selection.patch that apply to this tree.
+/proc/cmdline prints saved_command_line here, so it needs no copy of the suffix.
 ---
-diff --git a/fs/proc/cmdline.c b/fs/proc/cmdline.c
-index 403cbb12a..a651ad990 100644
---- a/fs/proc/cmdline.c
-+++ b/fs/proc/cmdline.c
-@@ -22,6 +22,18 @@ static const struct file_operations cmdline_proc_fops = {
- 	.release	= single_release,
- };
- 
-+/*
-+ * HyOS990: the copy above is taken at fs_initcall, before init/hyos_ab.c picks the A/B slot;
-+ * this appends its androidboot.slot_suffix so init sees it in /proc/cmdline.
-+ */
-+void __init proc_cmdline_append(const char *text)
-+{
-+	size_t len = strnlen(new_command_line, COMMAND_LINE_SIZE);
-+
-+	if (len < COMMAND_LINE_SIZE - 1)
-+		strlcpy(new_command_line + len, text, COMMAND_LINE_SIZE - len);
-+}
-+
- static int __init proc_cmdline_init(void)
- {
- 	proc_create("cmdline", 0, NULL, &cmdline_proc_fops);
 diff --git a/init/Makefile b/init/Makefile
 index e73922e66..6fb0cd905 100644
 --- a/init/Makefile
@@ -48,7 +26,7 @@ new file mode 100644
 index 000000000..b3185f95d
 --- /dev/null
 +++ b/init/hyos_ab.c
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,253 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HyOS990: A/B slot selection by the kernel, for virtual A/B on the Galaxy S20+.
@@ -90,7 +68,6 @@ index 000000000..b3185f95d
 +#define HYOS_AB_WAIT_MS 10000
 +
 +extern char *saved_command_line;
-+extern void __init proc_cmdline_append(const char *text);
 +
 +static bool hyos_ab_enabled __initdata;
 +
@@ -225,9 +202,6 @@ index 000000000..b3185f95d
 +		return;
 +	}
 +	snprintf(line, len, "%s%s%s", saved_command_line, key, suffix);
-+	/* The Samsung /proc/cmdline shows its own copy (fs/proc/cmdline.c); update it too. */
-+	proc_cmdline_append(key);
-+	proc_cmdline_append(suffix);
 +	/* The memblock copy of the old line is left in place; it is a few hundred bytes. */
 +	saved_command_line = line;
 +}

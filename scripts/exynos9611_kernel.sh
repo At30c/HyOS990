@@ -63,7 +63,7 @@ make "${make_args[@]}" olddefconfig
 for c in KSU KSU_MANUAL_HOOK KEXEC MI_HYPSYS_NETLINK; do
     grep -qx "CONFIG_$c=y" "$build/.config" || fail "CONFIG_$c was dropped."
 done
-make "${make_args[@]}" -j"$jobs" Image dtbs
+make "${make_args[@]}" -k -j"$jobs" Image dtbs
 install -m 0644 -- "$build/arch/arm64/boot/Image" "$out/Image"
 install -m 0644 -- "$build/.config" "$out/config"
 mkdir -p -- "$out/dtb"
