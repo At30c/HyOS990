@@ -77,3 +77,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   and framework restart (new APK timestamp): with the allowlist no warning and no crash, without it the crash comes back. The
   allowlist is now `port/product/ROM updater/files/etc/permissions/privapp-permissions-hyos-updater.xml` (all devices; the S20+
   had the same latent crash at the first boot after each update). The bring-up `log` line was removed.
+- 20/12/2026 — SELinux sweep of the running HyperOS: module `platforms/exynos9611/port/vendor/HyperOS SELinux access on Exynos 9611`
+  (9 read grants: vendor_default_prop for system_server, zygote, cameraserver, mediaserver, bpfloader, artd; the notch property;
+  default_prop for the camera and GNSS HALs). Types are resolved to the vendor type or the versioned public type; the rest
+  (turbosched/frc are system_ext types, linkerconfig/aconfigd/dex2oat are not public) is skipped. The whole policy compiles.

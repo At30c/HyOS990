@@ -1,0 +1,19 @@
+; Read-only grants from the AVC sweep of the first HyperOS boots of the Galaxy M21s (20/12/2026). The mist framework
+; looks up vendor properties (MediaTek ro.vendor.mtk.*, ro.vendor.mi_*, display, audio, turbosched...), all in
+; vendor_default_prop or vendor types of the LineageOS f41 vendor: ~700 denials per boot, the reads return empty.
+; Types are resolved by apply.sh (vendor type, or the versioned public type); rules with a missing type are skipped.
+(allow system_server vendor_default_prop (file (read getattr map open)))
+(allow zygote vendor_default_prop (file (read getattr map open)))
+(allow cameraserver vendor_default_prop (file (read getattr map open)))
+(allow mediaserver vendor_default_prop (file (read getattr map open)))
+(allow bpfloader vendor_default_prop (file (read getattr map open)))
+(allow linkerconfig vendor_default_prop (file (read getattr map open)))
+(allow aconfigd_mainline vendor_default_prop (file (read getattr map open)))
+(allow dex2oat vendor_default_prop (file (read getattr map open)))
+(allow artd vendor_default_prop (file (read getattr map open)))
+(allow appdomain vendor_turbosched_prop (file (read getattr map open)))
+(allow appdomain vendor_frc_prop (file (read getattr map open)))
+(allow system_server vendor_display_notch_prop (file (read getattr map open)))
+(allow system_server vendor_wfd_sys_prop (file (read getattr map open)))
+(allow hal_camera_default default_prop (file (read getattr map open)))
+(allow hal_gnss_default default_prop (file (read getattr map open)))
