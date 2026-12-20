@@ -28,3 +28,11 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   info". Our vbmeta was the unsigned LineageOS one with flags 3; unsigned ones with flags 0 (LineageOS) and 1 (the owner's One UI
   port) had booted. `configs/avb/vbmeta-SM-F415F.img` is now a header-only vbmeta with flags 1 and `scripts/patch_vbmeta.sh` copies
   unsigned files unchanged (the signed S20+ one still gets flags 3). Flashed with Odin; result of the next start below.
+- 20/12/2026 — First HyperOS start (vbmeta fixed): the kernel ran, /data was encrypted and mounted, apexd activated 40 APEXes,
+  then two problems. (1) Kernel panic at ~66 s in `init_lru_writeback`: system_perf_init writes a device that is not a loop to
+  `/sys/block/zram0/backing_dev` and the Samsung zram writeback reads it as a loop_device; kernel patch `0039` (and `0040`, AF_VSOCK).
+  (2) SurfaceFlinger "exited with status 1" every 5 s: the LineageOS `init.exynos9611.rc` starts `bootanim` and `class animation`
+  in late-fs, so SurfaceFlinger ran in the bootstrap mount namespace, where libfolme -> libandroid ->
+  libcom.android.tethering.connectivity_native.so cannot load (found by running SurfaceFlinger from the installed images in a
+  chroot in OrangeFox); module `platforms/exynos9611/port/vendor/No early boot animation`. Test-only module
+  `devices/f41/port/system/Bring-up debugging` (ADB without authorization): turn it off before a public build.

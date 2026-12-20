@@ -1,0 +1,4 @@
+# F41 bring-up (20/12/2026): ADB without authorization on a fresh /data. Disable before a public build.
+@system/build.prop
+ro.adb.secure=0
+persist.sys.usb.config=adb
