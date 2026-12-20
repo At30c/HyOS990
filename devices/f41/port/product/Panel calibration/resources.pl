@@ -51,6 +51,9 @@ if ($apk eq 'AospFrameworkResOverlay') {
     # LineageOS default 128 and dim 13 of 255, as floats of the 0..365 curve.
     replace("$folder/dimens.xml", 'config_screenBrightnessSettingDefaultFloat', sprintf('%.6f', 128 * 365 / 255 / 365));
     replace("$folder/dimens.xml", 'config_screenBrightnessDimFloat', sprintf('%.6f', 13 * 365 / 255 / 365));
+    # MIUI_BRIGHTNESS_ON of BrightnessSynchronizer (mist: 4095, a 12-bit panel). brightnessFloatToInt maps the
+    # brightness to 1..this value and the LineageOS light HAL takes 0..255: 8-bit like AOSP.
+    replace("$folder/integers.xml", "config_screenBrightnessSettingMaximum_hyper", "255");
 } elsif ($apk eq 'DevicesAndroidOverlay') {
     # Private framework interpolator, as on the S20+ (aapt2 refuses it otherwise).
     my $animation = "$folder/../anim/wallpaper_open_exit.xml";
