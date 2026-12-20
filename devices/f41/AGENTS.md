@@ -55,3 +55,9 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   (the shared UID allowlist line is in the image) and has the platform signature; the privileged allowlist warnings remain, under
   investigation (privapp in log mode). KernelSU-Next reports version 30401: its Makefile counts git commits and the CI tree has
   none; to pin. A 4.9 GB `adb exec-in` write corrupted product: flash large images in pushed parts and compare the hash.
+- 20/12/2026 — Corner masks: the HyperOS SystemUI draws the screen corners and the camera cutout from the DevicesOverlay
+  images `screen_round_corner_{top,bottom}[_rot90|_rot180|_rot270].png` (mist: 1080x279/394 with its round hole) and
+  `new_round_height_*`. `Panel calibration/masks.pl` draws them for the F41 (60/48 px corners, the LineageOS waterdrop path in
+  pixels at its 420 dpi, 4x4 subsamples), and the Android cutout uses the same path in px. Confirmed on the device by the owner.
+- 20/12/2026 — KernelSU-Next v3.4.0-legacy (kernel patch `0004`, version pinned 33294) with the official Manager v3.4.0 33294:
+  "Working" on the device, root granted to Shell. The e5f5ec998de8 import reported 30401 and every Manager refused it.
