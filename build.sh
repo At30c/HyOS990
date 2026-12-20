@@ -276,8 +276,8 @@ stage_extract() {
 }
 
 stage_kernel() {
-    info "--> LineageOS 24.0 kernel with the HyOS990 series (scripts/lineage_kernel.sh)"
-    run bash "$ROOT/scripts/lineage_kernel.sh" "$vb_dev"
+    info "--> LineageOS 24.0 kernel with the HyOS990 series ($HYOS_PLAT_KERNEL_SCRIPT)"
+    run bash "$ROOT/$HYOS_PLAT_KERNEL_SCRIPT" ${HYOS_PLAT_KERNEL_ACTION:-} "$vb_dev"
 }
 
 port_args() { # arguments shared by the port stages

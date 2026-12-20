@@ -56,9 +56,10 @@ perl -0 -e '
     my $end = index($s, ".end method", $start);
     $end > $start or die "end of run(I) not found\n";
     my $chapter = substr($s, $start, $end - $start);
-    my $old = "    .line 1473\n    invoke-static {}, Lcom/android/provision/utils/PageIntercepHelper;->getInstance()Lcom/android/provision/utils/PageIntercepHelper;";
-    my $new = "    iget-object v0, p0, Lcom/android/provision/activities/DefaultActivity\$StateMachine;->mCurrentState:Lcom/android/provision/activities/DefaultActivity\$State;\n\n    instance-of v0, v0, Lcom/android/provision/activities/DefaultActivity\$FindDeviceState;\n\n    if-eqz v0, :cond_hyos_keep\n\n    if-nez p1, :cond_hyos_keep\n\n    const/4 p1, -0x1\n\n    goto :cond_2\n\n    :cond_hyos_keep\n" . $old;
-    my $count = ($chapter =~ s/\Q$old\E/$new/);
+    # The line number changes between HyperOS builds (1473 on OS4.0.5.0 nezha, 1476 on OS4.0.7.0 mist).
+    my $call = "    invoke-static {}, Lcom/android/provision/utils/PageIntercepHelper;->getInstance()Lcom/android/provision/utils/PageIntercepHelper;";
+    my $new = "    iget-object v0, p0, Lcom/android/provision/activities/DefaultActivity\$StateMachine;->mCurrentState:Lcom/android/provision/activities/DefaultActivity\$State;\n\n    instance-of v0, v0, Lcom/android/provision/activities/DefaultActivity\$FindDeviceState;\n\n    if-eqz v0, :cond_hyos_keep\n\n    if-nez p1, :cond_hyos_keep\n\n    const/4 p1, -0x1\n\n    goto :cond_2\n\n    :cond_hyos_keep\n";
+    my $count = ($chapter =~ s/(    \.line \d+\n\Q$call\E)/$new$1/);
     $count == 1 or die "insertion point in run(I) not found\n";
     substr($s, $start, $end - $start) = $chapter;
     print $s;

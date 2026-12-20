@@ -71,8 +71,11 @@ if [[ ! -f $out/.ready || $(cat -- "$out/.layout" 2>/dev/null) != "$LAYOUT" ]]; 
     # (wait, slotselect, nofail, avb, logical, first_stage_mount; FsMgrFlags of AOSP 15) built by
     # "mov w19, #0xd401; movk w19, #4, lsl #16" at file offset 0x1530a8 (0x3530a8) of this exact
     # binary; the immediate becomes 0x9401, which only drops avb (bit 14). HyOS990 change (At30c).
-    [[ $(sha256sum < "$tmp/rd/init" | cut -c1-64) == 909fde50583983d7298133d1d2259406fe2061ffc61b9f308df74be708fbe4fc ]] ||
-        fail 'unknown HyperOS first-stage init; the mi_product avb patch was made for another binary.'
+    # Checked builds: nezha OS4.0.5.0 and mist OS4.0.7.0 (same instruction, same offset).
+    case $(sha256sum < "$tmp/rd/init" | cut -c1-64) in
+        909fde50583983d7298133d1d2259406fe2061ffc61b9f308df74be708fbe4fc | e9cf9a7e7cd920107f264a24fb27716f1bc8ac2b1ce02defd6eb37e3c0960629) ;;
+        *) fail 'unknown HyperOS first-stage init; the mi_product avb patch was made for another binary.' ;;
+    esac
     [[ $(od -An -tx1 -j $((0x1530a8)) -N4 "$tmp/rd/init" | tr -d ' ') == 33809a52 ]] ||
         fail 'unexpected instruction at the mi_product flags of the HyperOS init.'
     printf '\x33\x80\x92\x52' | dd of="$tmp/rd/init" bs=1 seek=$((0x1530a8)) conv=notrunc status=none

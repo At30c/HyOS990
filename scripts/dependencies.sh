@@ -286,11 +286,18 @@ declare -A HYOS_SOURCE=([lpunpack]=android-tools [lpmake]=android-tools [mkfs.er
 HYOS_LINEAGE_VENDOR_VERSION=lineage-24.0-20261121-nightly-y2s-signed
 HYOS_LINEAGE_VENDOR_URL=https://mirrorbits.lineageos.org/full/y2s/20261121/lineage-24.0-20261121-nightly-y2s-signed.zip
 HYOS_LINEAGE_VENDOR_SHA256=78ec9eb7066612d0933ab8fa9d2cb5524b7214e5921c25203588c64db22365d8
+# LineageOS 24.0 of the Galaxy F41/M21s by Parbindar7 (unofficial build of 24/10/2026, release of Parbindar7/OTA): vendor and
+# odm of the exynos9611 platform. SHA-256 computed on the first download (the release publishes none).
+HYOS_LINEAGE_VENDOR_F41_VERSION=lineage-24.0-20261024-UNOFFICIAL-f41
+HYOS_LINEAGE_VENDOR_F41_URL=https://github.com/Parbindar7/OTA/releases/download/LineageOS_24-10-2026/lineage-24.0-20261024-UNOFFICIAL-f41.zip
+HYOS_LINEAGE_VENDOR_F41_SHA256=27f5924257e826d68b0b04894336feea45215f4f925881ebc7d39d87de8c9de5
 HYOS_LINEAGE_KERNEL_URL=https://github.com/LineageOS/android_kernel_samsung_universal9830.git
 HYOS_LINEAGE_KERNEL_COMMIT=97369af7bbd66581d3e993fea083f3eed02d3c20
 # Exynos 9611 (Galaxy F41/M21s) kernel 4.14, LineageOS 24.0 branch of Parbindar7 (scripts/exynos9611_kernel.sh).
+# The commit is the last one before the move from ION to DMA-BUF heaps (03/11/2026): the f41 build above (24/10) has an ION
+# vendor, and the newer kernel gives it no graphics memory.
 HYOS_EXYNOS9611_KERNEL_URL=https://github.com/Parbindar7/android_kernel_samsung_universal9611
-HYOS_EXYNOS9611_KERNEL_COMMIT=bfe8a25da774cfb87b26f67d6cdea66b81eecff1
+HYOS_EXYNOS9611_KERNEL_COMMIT=7fafbb053640cde78b55634bbbc3e9335f092243
 HYOS_EXTREMEKRNL_URL=https://github.com/At30c/SSM_990v2BYEXTREME.git
 HYOS_EXTREMEKRNL_COMMIT=50782bcd1df54149c72e2e75c48f0573885d7108
 HYOS_EXTREMEKRNL_KSU_GITLINK=a54e4fa46c6cc25bcaa055cf14d790194beffed8

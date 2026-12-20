@@ -1,0 +1,19 @@
+# Galaxy M21s / Galaxy F41 (SM-F415F, f41) — device guide and record
+
+In development. Rules and base changes: root `AGENTS.md`. Both phones identify themselves as SM-F415F.
+
+## Hardware
+
+Exynos 9611 (4x A73, 4x A53, Mali-G72 MP3), 4 GB of RAM (owner's unit), 64 GB; AMOLED 1080x2340 60 Hz (EA8076); rear capacitive fingerprint; no NFC,
+no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 61865984, dtbo 8388608 bytes. `super` enlarged to
+11854151680 bytes on the owner's unit (repartitioner of At30c/ShiStockModForSomeLowDevices, based on @Astrako's).
+
+## Record
+
+- 20/12/2026 — OrangeFox_f41 starts (screen, touch, adb); `reboot bootloader` goes to recovery with the HyOS990 kernel.
+- 20/12/2026 — LineageOS 24.0 of Parbindar7 (24/10/2026) installed on the owner's unit after Format Data. USB shows
+  `lineage_f41`, adbd closes every command; the screen was not seen yet.
+- 20/12/2026 — Platform `exynos9611` and this device created. Bases: mist OS4.0.7.0 (donor), the LineageOS vendor and odm above,
+  kernel 4.14 pinned at `7fafbb053` (18/10/2026): the tree head uses DMA-BUF heaps and that vendor needs `/dev/ion`. No public f41
+  build has the newer gralloc4/Codec2 stack yet (XT-OS 4.2 of 21/11 was checked too). Vendor stack: HWC3, allocator/mapper 2,
+  OMX, HIDL audio and Bluetooth, keymaster 4.0; like the S20+ base of 21/11.

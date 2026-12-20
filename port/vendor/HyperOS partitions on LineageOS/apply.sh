@@ -12,21 +12,31 @@ set -Eeuo pipefail
 f="$HYOS_PARTITION_DIR/etc/${HYOS_PLAT_VENDOR_FSTAB:?VENDOR_FSTAB missing from platform.conf}"
 [[ -f $f ]] || { echo "Error: $f not found" >&2; exit 1; }
 grep -qE '^mi_ext[[:space:]]' "$f" && { echo "Error: $f already has mi_ext (applied twice?)" >&2; exit 1; }
+# The images are EROFS. The exynos990 fstab has both types; the exynos9611 one only ext4 for system,
+# system_ext and product: the erofs entry goes before it, with the same flags.
 for p in /system /system_ext /vendor /product; do
-    grep -qP "^\S+\s+\Q$p\E\s+erofs\s" "$f" || { echo "Error: LineageOS fstab without an erofs $p entry" >&2; exit 1; }
+    grep -qP "^\S+\s+\Q$p\E\s+erofs\s" "$f" && continue
+    grep -qP "^\S+\s+\Q$p\E\s+ext4\s.*logical" "$f" || { echo "Error: LineageOS fstab without a logical $p entry" >&2; exit 1; }
+    awk -v OFS='\t' -v p="$p" '$2 == p && $3 == "ext4" && !n { print $1, $2, "erofs", "ro", $5; n = 1 } { print }' "$f" > "$f.new"
+    cat "$f.new" > "$f"; rm -f "$f.new"
 done
+grep -qP '^odm\s+/odm\s+erofs\s' "$f" && has_odm=1 || has_odm=0
 tmp=$(mktemp)
 last=$(awk '$2 == "/product" { n = NR } END { print n + 0 }' "$f")
 (( last > 0 )) || { echo 'Error: no /product entry in the LineageOS fstab' >&2; exit 1; }
-awk -v OFS='\t' -v last="$last" '
+awk -v OFS='\t' -v last="$last" -v has_odm="$has_odm" '
     { print }
     NR == last {
-        print "odm", "/odm", "erofs", "ro", "wait,logical,first_stage_mount"
+        if (!has_odm) print "odm", "/odm", "erofs", "ro", "wait,logical,first_stage_mount"
         print "mi_ext", "/mnt/vendor/mi_ext", "erofs", "ro", "wait,logical,first_stage_mount,nofail"
         print "system_dlkm", "/system_dlkm", "ext4", "ro", "wait,logical,first_stage_mount,nofail"
         print "vendor_dlkm", "/vendor_dlkm", "erofs", "ro", "wait,logical,first_stage_mount,nofail"
     }' "$f" > "$tmp"
-source_file="$HYOS_EXTRACT_HYPEROS/fs/vendor/etc/fstab.qcom"
+# fstab.qcom on nezha, fstab.default on the Snapdragon Redmi phones (mist).
+source_file=''
+for n in fstab.qcom fstab.default; do
+    [[ ! -f $HYOS_EXTRACT_HYPEROS/fs/vendor/etc/$n ]] || { source_file="$HYOS_EXTRACT_HYPEROS/fs/vendor/etc/$n"; break; }
+done
 [[ -f $source_file ]] || { echo "Error: donor fstab missing: $source_file" >&2; rm -f "$tmp"; exit 1; }
 awk -v OFS='\t' '
     $1 == "overlay" && $3 == "overlay" {

@@ -94,9 +94,10 @@ rm -rf -- "$dest"
 temporary=$(mktemp -d "$base/.vendor.XXXXXX")
 trap 'rm -rf -- "$temporary"' EXIT
 mkdir -p -- "$temporary/partitions"
-info 'Decoding vendor.new.dat.br'
-unzip -p "$zip" vendor.transfer.list > "$temporary/vendor.list"
-unzip -p "$zip" vendor.new.dat.br | brotli -d -c | perl -e '
+decode() { # decode PARTITION
+    info "Decoding $1.new.dat.br"
+    unzip -p "$zip" "$1.transfer.list" > "$temporary/$1.list"
+    unzip -p "$zip" "$1.new.dat.br" | brotli -d -c | perl -e '
     use strict;
     use warnings;
     open my $list, "<", $ARGV[0] or die $!;
@@ -123,22 +124,34 @@ unzip -p "$zip" vendor.new.dat.br | brotli -d -c | perl -e '
     }
     read(STDIN, my $extra, 1) == 0 or die "Trailing data\n";
     close $image or die $!;
-' "$temporary/vendor.list" "$temporary/partitions/vendor.img"
-rm -f -- "$temporary/vendor.list"
+' "$temporary/$1.list" "$temporary/partitions/$1.img"
+    rm -f -- "$temporary/$1.list"
+}
+decode vendor
 img="$temporary/partitions/vendor.img"
 [[ $(tail -c 64 -- "$img" | head -c 4) == AVBf ]] || fail 'vendor.img has no AVB footer.'
 printf 'vendor.img\terofs\t%s\n' "$(stat -c %s -- "$img")" > "$temporary/partitions/filesystems.txt"
+# Builds with a real odm partition (Exynos 9611): taken as it is instead of vendor/odm.
+odm_img=''
+if unzip -Z1 "$zip" | grep -x odm.transfer.list > /dev/null; then
+    decode odm; odm_img="$temporary/partitions/odm.img"
+    printf 'odm.img\terofs\t%s\n' "$(stat -c %s -- "$odm_img")" >> "$temporary/partitions/filesystems.txt"
+fi
 
 # 3. AVB template, contents and fs_config/file_context (scripts/unpack_partitions.sh).
 mkdir -p -- "$temporary/config/avb"
 avbroot avb unpack -q -i "$img" --output-info "$temporary/config/avb/vendor.toml" --no-output-raw \
     --log-level warn || fail 'unreadable AVB metadata in vendor.img.'
+if [[ -n $odm_img ]]; then
+    avbroot avb unpack -q -i "$odm_img" --output-info "$temporary/config/avb/odm.toml" --no-output-raw \
+        --log-level warn || cp -- "$root/configs/avb/odm.toml" "$temporary/config/avb/odm.toml"
+fi
 bash "$root/scripts/unpack_partitions.sh" "$temporary"
 [[ -f $temporary/fs/vendor/build.prop && -s $temporary/config/fs_config-vendor && -s $temporary/config/file_context-vendor ]] || \
     fail 'unpacking the LineageOS vendor did not produce fs/vendor and its config.'
 lineage_stock "$zip" "$temporary"
-lineage_odm "$temporary"
-rm -f -- "$img"
+if [[ -n $odm_img ]]; then mkdir -p -- "$temporary/.stamps"; : > "$temporary/.stamps/odm.done"; else lineage_odm "$temporary"; fi
+rm -f -- "$img" ${odm_img:+"$odm_img"}
 cat > "$temporary/ORIGIN.txt" <<EOF
 LineageOS vendor base for HyOS990 (scripts/lineage_vendor.sh)
 Package: $vendor_version.zip

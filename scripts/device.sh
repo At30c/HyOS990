@@ -107,14 +107,15 @@ hyos_load_device() {
     [[ $HYOS_PLAT_PLATFORM == "$HYOS_DEV_PLATFORM" ]] || { echo "Error: platform.conf of $HYOS_DEV_PLATFORM says PLATFORM=$HYOS_PLAT_PLATFORM." >&2; return 1; }
     [[ $HYOS_PLAT_VENDOR_FSTAB =~ ^fstab\.[A-Za-z0-9_.-]+$ ]] || { echo "Error: platform.conf of $HYOS_DEV_PLATFORM: VENDOR_FSTAB=$HYOS_PLAT_VENDOR_FSTAB is not a fstab.<name> file name." >&2; return 1; }
     # Firmware of the platform: its own donor and partition sources, or the default ones.
-    for v in HYPEROS_CONFIG PORT_CONFIG; do
+    for v in HYPEROS_CONFIG PORT_CONFIG KERNEL_SCRIPT; do
         local key="HYOS_PLAT_$v"
         [[ -n ${!key:-} ]] || continue
         [[ ${!key} =~ ^[A-Za-z0-9._/-]+$ && ${!key} != /* && /${!key}/ != */../* && -f $HYOS_ROOT_DIR/${!key} ]] || {
             echo "Error: platform.conf of $HYOS_DEV_PLATFORM: $v=${!key} is not a file of the repository." >&2; return 1; }
     done
     export HYOS_PLAT_HYPEROS_CONFIG=${HYOS_PLAT_HYPEROS_CONFIG:-configs/hyperos.conf} \
-        HYOS_PLAT_PORT_CONFIG=${HYOS_PLAT_PORT_CONFIG:-scripts/port.conf}
+        HYOS_PLAT_PORT_CONFIG=${HYOS_PLAT_PORT_CONFIG:-scripts/port.conf} \
+        HYOS_PLAT_KERNEL_SCRIPT=${HYOS_PLAT_KERNEL_SCRIPT:-scripts/lineage_kernel.sh}
     # Partition layout: the builder only builds dynamic partitions with virtual A/B today; legacy
     # (system and vendor only) and single-slot devices are base changes (AGENTS.md, owner only).
     case $HYOS_DEV_PARTITION_SCHEME in
