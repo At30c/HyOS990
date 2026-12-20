@@ -60,7 +60,7 @@ mkdir -p -- "$build" "$out"
 make "${make_args[@]}" "exynos9611-${device}_defconfig"
 (cd -- "$build" && "$src/scripts/kconfig/merge_config.sh" -O "$build" -m .config "$src/arch/arm64/configs/hyos990.config")
 make "${make_args[@]}" olddefconfig
-for c in KSU KSU_MANUAL_HOOK KEXEC MI_HYPSYS_NETLINK; do
+for c in KSU KSU_MANUAL_HOOK KEXEC MI_HYPSYS_NETLINK NET_ACT_BPF XDP_SOCKETS; do
     grep -qx "CONFIG_$c=y" "$build/.config" || fail "CONFIG_$c was dropped."
 done
 make "${make_args[@]}" -k -j"$jobs" Image dtbs

@@ -8241,3 +8241,11 @@ User request: continue the OTA project (ShitStockMod model).
 - nezha CN: OS4.0.7.0 (Fastboot, 04/11) and OS4.0.9.0 (Recovery only, 08/12; build 02/12, security patch 2026-11-01). Ours is
   OS4.0.5.0 (20/10, patch 2026-10-01). The partition sizes of 4.0.9.0 are nearly the same. No changelog found. The exact-binary
   patches (libgui, libmisurfaceflinger, Bluetooth, netbpfload, first-stage init, smali) must be checked again.
+
+## 20/12/2026 — Map of the BPF kernel locks
+
+- Request (owner): have the BPF locks that stop the boot mapped and ready to edit. New `scripts/bpf_locks.pl` and the table in
+  `docs/bpf-kernel-419.md`, run on nezha and mist for kernels 4.14, 4.19 and 5.10: two more locks for a kernel 4.14.
+- Found: the LineageOS kernels of the Exynos 990 and 9611 answer 5.10 to the BPF loader and netd and carry the matching BPF
+  features, so Exynos 9611 starts without binary edits and `system/BPF on kernel 4.19` may be removable on the S20+ (not tested).
+- `patches/kernel/lineage-universal9611/0038`: `NET_ACT_BPF`, `XDP_SOCKETS` and `BPF_JIT_ALWAYS_ON`, off in the f41 defconfig.

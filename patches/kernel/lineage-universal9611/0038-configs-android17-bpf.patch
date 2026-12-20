@@ -1,0 +1,18 @@
+From: HyOS990 <hyos990@hyos990>
+Subject: [PATCH] configs: BPF options of Android 17 on the Exynos 9611
+
+The LineageOS f41 defconfig leaves them off and the Exynos 990 one has them. CONFIG_NET_ACT_BPF was already needed by the
+M21s One UI 9 port of At30c (ShiStockModForSomeLowDevices, kernel9611 patch 0005).
+---
+diff --git a/arch/arm64/configs/hyos990.config b/arch/arm64/configs/hyos990.config
+index 305445981..e2974ac22 100644
+--- a/arch/arm64/configs/hyos990.config
++++ b/arch/arm64/configs/hyos990.config
+@@ -6,3 +6,7 @@ CONFIG_KSU_ALLOWLIST_WORKAROUND=y
+ CONFIG_MI_HYPSYS_NETLINK=y
+ # ShitBootloader: the loader kernel starts the real one with kexec
+ CONFIG_KEXEC=y
++# Android 17 network BPF (netd traffic-control action, Xiaomi osrtpPolicy.o XSKMAP), as on the Exynos 990
++CONFIG_NET_ACT_BPF=y
++CONFIG_XDP_SOCKETS=y
++CONFIG_BPF_JIT_ALWAYS_ON=y

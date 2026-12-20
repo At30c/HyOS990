@@ -115,3 +115,32 @@ the payload key is accepted on the system partition.
   loaded; here it can only be confirmed on the device (`dmesg`/`logcat -s NetBpfLoad`).
 - `packet_trace_ringbuf` (on-demand packet tracing) and `libmemevents` (memory ringbuf, not
   fatal in the fork) remain unsupported.
+
+## Map of the locks for any kernel (20/12/2026)
+
+`perl scripts/bpf_locks.pl EXTRACTION KERNEL` lists, for a HyperOS extraction and a kernel version, which locks block, the
+exact bytes to edit, and the programs and maps without a variant for that kernel. Run on nezha OS4.0.5.0 and mist
+OS4.0.7.0: `netbpfload` is the same file in both, and every pattern below is found the expected number of times in both.
+
+| File | Lock | Needs | Address | Before → after |
+|---|---|---|---|---|
+| `netbpfload` | Android V | 4.19 | `0xc06c` | `cbz w9, 0xc090` → `b 0xc090` |
+| `netbpfload` | 25Q2 | 5.4 | `0xc0a4` | `tbz w11, #0, 0xc0c8` → `b 0xc0c8` |
+| `netbpfload` | 25Q4 | 5.10 | `0xc0d8` | `tbz w10, #0, 0xc0f0` → `b 0xc0f0` |
+| `netbpfload` | 26Q4 (flag off on Android 17) | 5.15 | `0xc100` | `tbz w8, #0, 0xc124` → `b 0xc124` |
+| `libnetd_updatable.so` | Android V | 4.19 | `0x9084` | `tbz w8, #0, 0x91b0` → `b 0x91b0` |
+| `libnetd_updatable.so` | 25Q2 | 5.4 | `0x91c4` | `tbz w8, #0, 0x9294` → `b 0x9294` |
+| `netd.o`, `netd@funcs.o` | `*gress_stats_4_19_t` | 4.19 | two records | maximum API 3600 → 65536 |
+| `netd.o`, `netd@funcs.o` | `*gress_stats_4_9_t` (a kernel below 4.19) | 4.9 | two records | maximum API 3500 → 65536 |
+
+The two Android V locks only matter on a kernel 4.14 and are not in the module yet.
+
+**The LineageOS kernels make the edits unnecessary.** `newuname()` in `kernel/sys.c` answers another release to the
+processes `netbpfload`, `bpfloader` and `netd`: `5.10.200` on universal9830 (`CONFIG_FAKE_UNAME_5_10`) and `5.10.239` on
+universal9611 (root only), and both trees carry the BPF features behind it (ring buffer, socket storage,
+get/setsockopt hooks). With 5.10 every lock that is on passes, and only the 6.1 AccECN programs and the 5.15 DSCP
+program of netd have no variant. Consequences:
+
+- Exynos 9611 starts **without** this module. If the boot stops in `bpfloader-failed` or `netd`, the table above is ready.
+- On the Exynos 990 the module dates from the ExtremeKRNL kernel and is probably not needed since the LineageOS one (27/11/2026).
+  To verify on the phone before removing it: the pinned programs in `/sys/fs/bpf/netd_shared`, and a boot without the module.
