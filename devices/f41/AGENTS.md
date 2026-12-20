@@ -71,3 +71,9 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   4095. With backlightBit 8 the color still took the low byte. `Panel calibration` sets it to 255; tested by bind mount and a
   framework restart: the panel goes 1..365 in order and the owner confirmed the slider works. Both values go into the next
   product image (now only bind-mounted until a reboot).
+- 20/12/2026 — Updater crash found: ro.control_privapp_permissions is `enforce` (the system_ext build.prop overrides the
+  bring-up `log`), and when PermissionService re-evaluates the Updater (first boot, OTA, APK timestamp) it stops system_server in
+  onSystemReady because the Updater's 16 signature|privileged permissions are not allowlisted. Checked both ways by bind mount
+  and framework restart (new APK timestamp): with the allowlist no warning and no crash, without it the crash comes back. The
+  allowlist is now `port/product/ROM updater/files/etc/permissions/privapp-permissions-hyos-updater.xml` (all devices; the S20+
+  had the same latent crash at the first boot after each update). The bring-up `log` line was removed.

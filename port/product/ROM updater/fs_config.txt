@@ -1,0 +1,1 @@
+product/etc/permissions/privapp-permissions-hyos-updater.xml 0 0 644 capabilities=0x0

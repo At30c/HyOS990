@@ -1,0 +1,1 @@
+/product/etc/permissions/privapp-permissions-hyos-updater\.xml u:object_r:system_file:s0
