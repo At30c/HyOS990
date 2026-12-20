@@ -2,7 +2,7 @@
 
 Source: `modules/exynos990/fingerprint/`, built by `scripts/fingerprint_hal_build.sh` (group
 `fingerprint-hal` of `scripts/dependencies.sh`), installed by the `fingerprint/` part of
-`platforms/exynos990/port/vendor/LineageOS`. Started on 02/12/2026; **tested on the device on 02/12/2026**: enrollment, unlock and the touch animation work.
+`port/vendor/LineageOS`. Started on 02/12/2026; **tested on the device on 02/12/2026**: enrollment, unlock and the touch animation work.
 
 ## Why
 

@@ -17,3 +17,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   kernel 4.14 pinned at `7fafbb053` (18/10/2026): the tree head uses DMA-BUF heaps and that vendor needs `/dev/ion`. No public f41
   build has the newer gralloc4/Codec2 stack yet (XT-OS 4.2 of 21/11 was checked too). Vendor stack: HWC3, allocator/mapper 2,
   OMX, HIDL audio and Bluetooth, keymaster 4.0; like the S20+ base of 21/11.
+- 20/12/2026 — First HyperOS build (43 modules, test compression, 6.2 GB ZIP, partitions 7.1 GB of the 11.8 GB group). Not installed. `product/Panel
+  brightness` takes the 2..600 nits curve of the LineageOS overlay (backlight 0..365) for the HWC3 display ID, which is the S20+ one
+  (same built-in EDID). `gralloc.universal9611` exports the same symbols as the S20+ one; the AIDL bridge is installed unchanged.
+  Boot partition: our kernel directly, no ShitBootloader loader. Kernel gaps against the S20+: `AF_VSOCK` (traced), `dm-user` (A/B updates).

@@ -42,7 +42,7 @@ once, together with the sound recorder that could not record.
 
 Modules:
 
-- `platforms/exynos990/port/vendor/HyperOS SELinux access on LineageOS` (`rules.cil`, priority 910).
+- `port/vendor/HyperOS SELinux access on LineageOS` (`rules.cil`, priority 910).
 - `platforms/exynos990/port/vendor/Xiaomi rescue partition on prism` (priority 911).
 
 ### `/mnt/rescue`

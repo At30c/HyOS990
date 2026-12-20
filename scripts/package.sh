@@ -150,22 +150,18 @@ if $with_kernel; then
     info "- boot.img: base ${boot_base#"$HYOS_OUT_DIR/"} with the port fstab"
     "$ROOT/scripts/bootimg.sh" boot-unpack "$boot_base" "$work/boot"
     rd="$work/boot/ramdisk.d"; mkdir -p -- "$rd"
-    # ExtremeKRNL builds a gzip ramdisk; the LineageOS boot.img uses legacy LZ4. Same format back.
+    # gzip or legacy LZ4, depending on the boot base. Same format back.
     case $(od -An -tx1 -N4 "$work/boot/ramdisk" | tr -d ' ') in
-        1f8b*) rd_format=gzip ;;
-        02214c18) rd_format=lz4 ;;
+        1f8b*) rd_format=gzip; unpack_rd=(gzip -dc) ;;
+        02214c18) rd_format=lz4; unpack_rd=(lz4 -dc) ;;
         *) fail 'Unknown ramdisk compression in the boot base.' ;;
     esac
-    if [[ $rd_format == gzip ]]; then
-        (cd -- "$rd" && gzip -dc ../ramdisk | cpio -idm --quiet --no-absolute-filenames)
-    else
-        # The LineageOS ramdisk carries device nodes (dev/console, null, kmsg, urandom) that cannot
-        # be created without root; first-stage init mounts a tmpfs on /dev and creates its own, and
-        # the HyperOS first-stage ramdisk used for A/B has none either.
-        nodes=$(lz4 -dc "$work/boot/ramdisk" | cpio -itv --quiet 2>/dev/null | awk '$1 ~ /^[cb]/ { print $NF }' | tr '\n' ' ')
-        [[ -z $nodes ]] || info "- Ramdisk: device nodes not kept: $nodes"
-        (cd -- "$rd" && lz4 -dc ../ramdisk | cpio -idm --quiet --no-absolute-filenames --nonmatching 'dev/?*')
-    fi
+    # The LineageOS ramdisks (LZ4 on the S20+, gzip on the F41) carry device nodes (dev/console,
+    # null, kmsg, urandom) that cannot be created without root; first-stage init mounts a tmpfs on
+    # /dev and creates its own, and the HyperOS first-stage ramdisk used for A/B has none either.
+    nodes=$("${unpack_rd[@]}" "$work/boot/ramdisk" | cpio -itv --quiet 2>/dev/null | awk '$1 ~ /^[cb]/ { print $NF }' | tr '\n' ' ')
+    [[ -z $nodes ]] || info "- Ramdisk: device nodes not kept: $nodes"
+    (cd -- "$rd" && "${unpack_rd[@]}" ../ramdisk | cpio -idm --quiet --no-absolute-filenames --nonmatching 'dev/?*')
     # First-stage fstab: at the ramdisk root (Samsung, ExtremeKRNL) or in system/etc (LineageOS).
     rd_fstabs=()
     for f in "$vendor_fstab" "system/etc/$vendor_fstab"; do [[ ! -f $rd/$f ]] || rd_fstabs+=("$f"); done

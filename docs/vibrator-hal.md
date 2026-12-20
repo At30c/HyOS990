@@ -1,7 +1,7 @@
 # HyOS990 vibrator HAL (Cirrus CS40L25, cs40l2x)
 
 Source: `modules/exynos990/vibrator/`, built by `scripts/vibrator_build.sh` (group `vibrator`),
-installed by the `vibrator/` part of `platforms/exynos990/port/vendor/LineageOS`; HyperOS haptic
+installed by the `vibrator/` part of `port/vendor/LineageOS`; HyperOS haptic
 properties in `platforms/exynos990/port/product/HyperOS haptics`. Started on 02/12/2026; **tested and calibrated on the device on 02/12/2026** (see "Calibration").
 
 ## Why

@@ -12,7 +12,7 @@
 #     stat, carrierChannel and incompatibleAppsList no longer reach Xiaomi.
 #  3. R() (local version, ro.mi.os.version.incremental) now prefers ro.hyos.version: after
 #     the reboot, the Updater only declares success if R() equals the installed version.
-#  4. H$l (installation): writes /cache/recovery/openrecoveryscript for TWRP before
+#  4. H$l, K$l... (installation task): writes /cache/recovery/openrecoveryscript for TWRP before
 #     RecoverySystem.installPackage, on both routes (direct and password confirmation).
 #  5. Application.onCreate: deletes a leftover openrecoveryscript and resumes the proxy.
 #  6. network_security_config: allows HTTP on 127.0.0.1 (the DownloadManager applies the
@@ -76,8 +76,13 @@ hosts=$(single 'hosts class' "${found[@]}")
 mapfile -t found < <(grep -rl --include='*.smali' -F 'ro.mi.os.version.incremental' "$work"/smali* | \
     xargs -r grep -l '^\.method public static R()Ljava/lang/String;$' || true)
 version=$(single 'local version class (R)' "${found[@]}")
-mapfile -t found < <(find "$work"/smali* -path '*/com/android/updater/H$l.smali')
-install=$(single 'H$l' "${found[@]}")
+# The obfuscator renames it between versions (H$l on nezha 4.0.5, K$l on mist 4.0.7): the AsyncTask
+# that calls installPackage.
+mapfile -t found < <(grep -rl --include='*.smali' -F 'Landroid/os/RecoverySystem;->installPackage(' "$work"/smali*/com/android/updater | \
+    xargs -r grep -l '^\.super Landroid/os/AsyncTask;$' || true)
+install=$(single 'installation task (H$l)' "${found[@]}")
+class_i=$(sed -nE 's/^\.class (.* )?(L[^;]*;)$/\2/p' "$install")
+[[ -n $class_i ]] || fail "installation task class name not found."
 mapfile -t found < <(find "$work"/smali* -path '*/com/android/updater/Application.smali')
 app=$(single 'Application' "${found[@]}")
 nsc="$work/res/xml/network_security_config.xml"
@@ -131,8 +136,8 @@ perl -0pi -e '
 ' "$version" || fail 'R() edit failed.'
 
 # 4. H$l.a([Void]): openrecoveryscript at the start (H$l.a is the package path).
-perl -0pi -e '
-    my $ins = "    iget-object v0, p0, Lcom/android/updater/H\$l;->a:Ljava/lang/String;\n\n"
+CLASS=$class_i perl -0pi -e '
+    my $ins = "    iget-object v0, p0, $ENV{CLASS}->a:Ljava/lang/String;\n\n"
       . "    invoke-static {v0}, Lio/hyos/ota/RecoveryScript;->prepare(Ljava/lang/String;)V\n";
     my $n = s/^(\.method protected varargs a\(\[Ljava\/lang\/Void;\)Ljava\/lang\/Void;\n    \.locals 7\n)/$1\n$ins/m;
     $n == 1 or die "H\$l.a not found\n";

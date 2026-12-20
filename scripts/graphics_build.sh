@@ -80,7 +80,7 @@ install_graphics() (
         K="$path" awk '$1 != ENVIRON["K"]' "$fc" > "$tmp"
         printf '%s %s\n' "$path" "$context" >> "$tmp"
         cat "$tmp" > "$fc"; rm -- "$tmp"
-    done < "$root/platforms/exynos990/port/vendor/AIDL graphics/file_contexts.txt"
+    done < "$root/port/vendor/AIDL graphics/file_contexts.txt"
     contexts="$vendor/etc/selinux/vendor_service_contexts"
     touch "$contexts"
     sed -i '/^[[:space:]]*mapper\/exynos990_compat[[:space:]]/d' "$system/etc/selinux/plat_service_contexts"
@@ -100,7 +100,7 @@ install_graphics() (
         "$result/NOTICE.toolchain" "$result/FONTES.sha256" "$vendor/etc/graphics-aidl/"
     echo 'AIDL graphics chain installed; camera HIDL allocator preserved and HIDL Composer disabled.'
 )
-# Allocator V2 + mapper Stable-C over the LineageOS gralloc1 (gralloc.universal990). The LineageOS
+# Allocator V2 + mapper Stable-C over the LineageOS gralloc1 (gralloc.universal990, gralloc.universal9611). The LineageOS
 # HWC3 stays the composer and the HIDL allocator 2.0 stays registered; the Composer V5 service, its
 # contract and the HIDL Composer override are not installed, and vendor libraries already present
 # are never replaced. Called from install_graphics with its variables.
@@ -109,7 +109,7 @@ install_lineage() {
     local files=(lib64/libexynos990_graphics_compat.so lib64/hw/mapper.exynos990_compat.so
         bin/hw/android.hardware.graphics.allocator-V2-service.exynos990
         etc/init/android.hardware.graphics.allocator-V2-service.exynos990.rc)
-    [[ -f $vendor/lib64/hw/gralloc.universal990.so ]] || { echo 'Error: LineageOS gralloc.universal990 missing.' >&2; exit 1; }
+    compgen -G "$vendor/lib64/hw/gralloc.universal*.so" > /dev/null || { echo "Error: LineageOS gralloc (gralloc.universal*.so) missing." >&2; exit 1; }
     grep -Fq "(type hal_graphics_allocator_default_exec)" "$vendor/etc/selinux/vendor_sepolicy.cil" || {
         echo 'Error: SELinux type missing: hal_graphics_allocator_default_exec' >&2; exit 1;
     }
@@ -142,7 +142,7 @@ install_lineage() {
         K="$path" awk '$1 != ENVIRON["K"]' "$fc" > "$tmp"
         printf '%s %s\n' "$path" "$context" >> "$tmp"
         cat "$tmp" > "$fc"; rm -- "$tmp"
-    done < "$root/platforms/exynos990/port/vendor/AIDL graphics/file_contexts.txt"
+    done < "$root/port/vendor/AIDL graphics/file_contexts.txt"
     contexts="$vendor/etc/selinux/vendor_service_contexts"
     touch "$contexts"
     for item in 'mapper/exynos990_compat hal_graphics_mapper_service' \
@@ -294,7 +294,7 @@ if [[ $build_stage != install ]]; then
     printf 'Graphics chain built: %s\n' "$published"
 fi
 if [[ $install == true || $build_stage == install ]]; then
-    if [[ ${HYOS_MODULE_DIR:-} == "$root/platforms/exynos990/port/vendor/AIDL graphics" ]]; then
+    if [[ ${HYOS_MODULE_DIR:-} == "$root/port/vendor/AIDL graphics" ]]; then
         install_graphics
     else
         exec 9>&-

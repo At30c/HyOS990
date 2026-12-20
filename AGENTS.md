@@ -8278,3 +8278,18 @@ User request: continue the OTA project (ShitStockMod model).
 - Build unchanged on mist: platform signature, BPF (patterns found), SehLights, SIM toggle (both), TeleService, servicetracker,
   DefaultSimManager and the S20+ island.
 - mist (01/12) and nezha OS4.0.9.0 (02/12) are one day apart, so the first three are probably the same work for the next S20+ donor.
+
+## 20/12/2026 — Platform exynos9611: first complete build (Galaxy M21s / F41)
+
+- `./build.sh f41 --from base --to package` works: mist OS4.0.7.0, the LineageOS f41 vendor and odm (24/10) and the 4.14 kernel of the
+  Actions run 50659048736 (copied to `out/kernel/out-lineage/f41`). Not installed on a phone yet.
+- Modules moved from `platforms/exynos990/port` to `port` with `PLATFORMS=exynos990 exynos9611`, because both LineageOS vendors have the
+  same stack: ODM properties, panel density, Xiaomi memory service, SELinux genfs, boot timer, CACHE logs, EFS mount point,
+  TeleService, HyperOS partitions fstab, legacy gralloc, AIDL graphics, LineageOS components, media profile, memory extension and
+  SELinux access. NFC service, eSIM LPA and the SurfaceFlinger privacy cache are off on the F41 (`REQUIRES=`, `PLATFORMS=`).
+- `vendor/HyperOS SELinux access on LineageOS`: outside the Exynos 990 a missing vendor type skips its rules instead of failing.
+- `product/ROM updater`: the installation task is found by content (AsyncTask calling `installPackage`); it is `H$l` on nezha 4.0.5 and
+  `K$l` on mist 4.0.7.
+- `scripts/graphics_build.sh` accepts any `gralloc.universal*.so`; `scripts/audio_build.sh` accepts every device of `devices/`;
+  `scripts/package.sh` skips the device nodes of gzip ramdisks too (F41 boot.img).
+- Checks: the F41 policy (all CIL files of the port) compiles with `secilc` (without the `functionfs_seclabel` policycap, unknown to the host).

@@ -133,7 +133,7 @@ install_audio() (
     echo 'HIDL 6.0 audio installed in the vendor; hal_audio_default domain preserved.'
 )
 integrate_audio() {
-    if [[ ${HYOS_MODULE_DIR:-} == "$root/platforms/exynos990/port/vendor/LineageOS" ]]; then
+    if [[ ${HYOS_MODULE_DIR:-} == "$root/port/vendor/LineageOS" ]]; then
         install_audio "$1"
     else
         # The port records files, modes and contexts; avoids installing without metadata.
@@ -151,7 +151,9 @@ port=''
 out_dir=''
 while (( $# )); do
     case $1 in
-        y2s|y2slte) device=$1; shift ;;
+        [a-z0-9]*)
+            [[ -f $root/devices/$1/device.conf ]] || { printf "Error: unknown device: %s\n" "$1" >&2; exit 2; }
+            device=$1; shift ;;
         --install) install=true; shift ;;
         --stage|--jobs|--port-dir|--output)
             (( $# >= 2 )) || { printf 'Error: missing value for %s.\n' "$1" >&2; exit 2; }
@@ -161,7 +163,7 @@ while (( $# )); do
             esac
             shift 2 ;;
         --help|-h)
-            printf 'Usage: bash scripts/audio_build.sh [y2s|y2slte] [--stage host|generate|build|all|install] [--install] [--jobs N] [--port-dir DIR] [--output DIR]\n'
+            printf 'Usage: bash scripts/audio_build.sh [DEVICE] [--stage host|generate|build|all|install] [--install] [--jobs N] [--port-dir DIR] [--output DIR]\n'
             exit 0 ;;
         *) printf 'Error: unknown option: %s\n' "$1" >&2; exit 2 ;;
     esac

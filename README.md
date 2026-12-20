@@ -476,6 +476,7 @@ only shows the download commands.
 |---|---|---|
 | `y2s` | Galaxy S20+ 5G (default) | `SM-G986B` |
 | `y2slte` | Galaxy S20+ LTE | `SM-G985F` |
+| `f41` | Galaxy M21s / Galaxy F41 (Exynos 9611, in development, not yet booted) | `SM-F415F` |
 
 The devices are data, not code (01/12/2026): `devices/<device>/device.conf` (model, maintainer, platform,
 LineageOS vendor, kernel fragment, DTBO table, optional device kernel patches, partitions (scheme,

@@ -23,7 +23,7 @@ AIDL Composer3 V5 on top of the original HWC2, with HD/FHD/QHD modes and HDR. De
   `include/hardware/`, `include/system/`) keep their original Apache-2.0 header.
 - **Integrated into HyOS990 on 2026-11-16:** `scripts/graphics_build.sh` and
   `configs/graphics/CMakeLists.txt` build the ARM64 stack with the already
-  cataloged NDK/AIDL, while `platforms/exynos990/port/vendor/AIDL graphics` records the installation.
+  cataloged NDK/AIDL, while `port/vendor/AIDL graphics` records the installation.
   The original `build*.sh` scripts follow the UN1CA conventions (NDK in
   `ANDROID_NDK_ROOT` and system libraries in `out/target/y2s/work_dir`), and
   `customize.sh` uses the UN1CA module API.
