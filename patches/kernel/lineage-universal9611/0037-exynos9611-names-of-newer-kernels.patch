@@ -1,0 +1,152 @@
+From: HyOS990 <hyos990@hyos990>
+Subject: [PATCH] exynos9611: names of newer kernels on 4.14
+
+ksys_* calls, ktime_get_boottime_seconds() and find_get_task_by_vpid() for the log collector; the reboot redirection logs
+without the device of the 4.19 driver; the sbl.kexec check of pmucal outside CONFIG_FLEXPMU; no second __poll_t.
+---
+diff --git a/drivers/kernelsu/infra/event_queue.h b/drivers/kernelsu/infra/event_queue.h
+index 3e8a2b8ff..9539351aa 100644
+--- a/drivers/kernelsu/infra/event_queue.h
++++ b/drivers/kernelsu/infra/event_queue.h
+@@ -11,9 +11,6 @@
+ #include <linux/wait.h>
+ 
+ #include <linux/version.h>
+-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)
+-typedef unsigned int __poll_t;
+-#endif
+ 
+ #define KSU_EVENT_RECORD_FLAG_INTERNAL (1U << 0)
+ #define KSU_EVENT_QUEUE_TYPE_DROPPED ((__u16)0xFFFF)
+diff --git a/drivers/samsung/debug/sec_debug_last_kmsg.c b/drivers/samsung/debug/sec_debug_last_kmsg.c
+index 1cc10a4d7..94e8c6f13 100644
+--- a/drivers/samsung/debug/sec_debug_last_kmsg.c
++++ b/drivers/samsung/debug/sec_debug_last_kmsg.c
+@@ -16,6 +16,33 @@
+ #include <linux/slab.h>
+ #include <linux/proc_fs.h>
+ #include <linux/sec_debug.h>
++#include <linux/syscalls.h>
++#include <linux/ktime.h>
++#include <linux/pid.h>
++#include <linux/sched.h>
++#include <linux/sched/task.h>
++
++/* HyOS990: names of kernel 4.17 and newer used by the log collector, on kernel 4.14. */
++#define ksys_mkdir(path, mode)			sys_mkdir(path, mode)
++#define ksys_mknod(path, mode, dev)		sys_mknod(path, mode, dev)
++#define ksys_mount(dev, dir, type, flags, data)	sys_mount(dev, dir, type, flags, data)
++
++static inline s64 ktime_get_boottime_seconds(void)
++{
++	return ktime_divns(ktime_get_boottime(), NSEC_PER_SEC);
++}
++
++static inline struct task_struct *find_get_task_by_vpid(pid_t nr)
++{
++	struct task_struct *task;
++
++	rcu_read_lock();
++	task = find_task_by_vpid(nr);
++	if (task)
++		get_task_struct(task);
++	rcu_read_unlock();
++	return task;
++}
+ 
+ static char *last_kmsg_buffer;
+ static size_t last_kmsg_size;
+diff --git a/drivers/soc/samsung/cal-if/pmucal_system.c b/drivers/soc/samsung/cal-if/pmucal_system.c
+index f4458c6c4..1144452dd 100644
+--- a/drivers/soc/samsung/cal-if/pmucal_system.c
++++ b/drivers/soc/samsung/cal-if/pmucal_system.c
+@@ -3,6 +3,9 @@
+ #ifdef CONFIG_FLEXPMU
+ #include "pmucal_powermode.h"
+ #include <soc/samsung/exynos-debug.h>
++unsigned int pmucal_sys_powermode[NUM_SYS_POWERDOWN] = {0xffffffff, };
++#endif
++
+ #include <linux/init.h>
+ #include <linux/string.h>
+ 
+@@ -22,9 +25,6 @@ static int __init hyos_sbl_kexec_param(char *arg)
+ }
+ early_param("sbl.kexec", hyos_sbl_kexec_param);
+ 
+-unsigned int pmucal_sys_powermode[NUM_SYS_POWERDOWN] = {0xffffffff, };
+-#endif
+-
+ /**
+  *  pmucal_system_enter - prepares to enter a system power mode.
+  *		        exposed to PWRCAL interface.
+diff --git a/drivers/soc/samsung/exynos-reboot.c b/drivers/soc/samsung/exynos-reboot.c
+index 285b5e039..4958dfdea 100644
+--- a/drivers/soc/samsung/exynos-reboot.c
++++ b/drivers/soc/samsung/exynos-reboot.c
+@@ -294,10 +294,10 @@ static void exynos_reboot(enum reboot_mode mode, const char *cmd)
+ 		    !strcmp(cmd, "fastboot") || !strncmp(cmd, "fastboot,", 9) ||
+ 		    !strcmp(cmd, "bl") || !strncmp(cmd, "bl,", 3) ||
+ 		    !strcmp(cmd, "fb") || !strncmp(cmd, "fb,", 3))) {
+-		dev_emerg(exynos_reboot_dev, "HyOS990: destino de reboot %s -> %s\n", cmd, hyos_sbl_boot() ? "normal (ShitBootloader)" : "recovery");
++		pr_emerg("HyOS990: destino de reboot %s -> %s\n", cmd, hyos_sbl_boot() ? "normal (ShitBootloader)" : "recovery");
+ 		cmd = hyos_sbl_boot() ? NULL : "recovery";
+ 	} else if (cmd && !strncmp(cmd, "recovery,", 9)) {
+-		dev_emerg(exynos_reboot_dev, "HyOS990: destino de reboot %s -> %s\n", cmd, hyos_sbl_boot() ? "normal (ShitBootloader)" : "recovery");
++		pr_emerg("HyOS990: destino de reboot %s -> %s\n", cmd, hyos_sbl_boot() ? "normal (ShitBootloader)" : "recovery");
+ 		cmd = hyos_sbl_boot() ? NULL : "recovery";
+ 	}
+ 
+diff --git a/fs/internal.h b/fs/internal.h
+index 8b4f58065..19a4f8b87 100644
+--- a/fs/internal.h
++++ b/fs/internal.h
+@@ -76,6 +76,7 @@ extern int finish_automount(struct vfsmount *, struct path *);
+ extern int sb_prepare_remount_readonly(struct super_block *);
+ 
+ extern void __init mnt_init(void);
++int path_umount(struct path *path, int flags);
+ 
+ extern int __mnt_want_write(struct vfsmount *);
+ extern int __mnt_want_write_file(struct file *);
+diff --git a/fs/namespace.c b/fs/namespace.c
+index 72f9d32af..2fc459086 100644
+--- a/fs/namespace.c
++++ b/fs/namespace.c
+@@ -2235,6 +2235,36 @@ SYSCALL_DEFINE1(oldumount, char __user *, name)
+ 
+ #endif
+ 
++static int can_umount(const struct path *path, int flags)
++ {
++	 struct mount *mnt = real_mount(path->mnt);
++	 if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
++		 return -EINVAL;
++	 if (!may_mount())
++		 return -EPERM;
++	 if (path->dentry != path->mnt->mnt_root)
++		 return -EINVAL;
++	 if (!check_mnt(mnt))
++		 return -EINVAL;
++	 if (mnt->mnt.mnt_flags & MNT_LOCKED)
++		 return -EINVAL;
++	 if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
++		 return -EPERM;
++	 return 0;
++ }
++
++int path_umount(struct path *path, int flags)
++ {
++	 struct mount *mnt = real_mount(path->mnt);
++	 int ret;
++	 ret = can_umount(path, flags);
++	 if (!ret)
++		 ret = do_umount(mnt, flags);
++	 dput(path->dentry);
++	 mntput_no_expire(mnt);
++	 return ret;
++ }
++
+ static bool is_mnt_ns_file(struct dentry *dentry)
+ {
+ 	/* Is this a proxy for a mount namespace? */
