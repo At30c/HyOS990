@@ -1,9 +1,16 @@
 # HyOS990 changelog
 
-HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`). Newest first. Each
+HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`) and 5G (SM-G986B, `y2s`, untested). Newest first. Each
 version is installed through the system Updater (Settings → About phone → check for updates) or, for
 a fresh install, from its full ZIP ([install guide](install.md)). What works today:
 [beta status](beta-status.md). Bugs: [Issues](https://github.com/At30c/HyOS990/issues).
+
+## 0.3.3 (20/12/2026)
+
+- One ROM for the Galaxy S20+ LTE and the S20+ 5G: the installer flashes the overlay of the phone and the system takes the
+  right model name at boot. The 5G has never been tested.
+- A full ZIP that installs from the recovery again: the 0.3.0 one stopped with "parse errors".
+- No visible change on the S20+ LTE coming from 0.3.2.
 
 ## 0.3.2 (19/12/2026)
 

@@ -1,31 +1,27 @@
 # HyOS990 beta: what works and what does not
 
-HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`), on the LineageOS 24.0
-vendor and kernel. Current version: **0.3.2** (19/12/2026, through the Updater; the full ZIP is still 0.3.0). Install guide: [docs/install.md](install.md).
-Changes per version: [docs/changelog.md](changelog.md). Report bugs in the
+HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`) and, untested, the S20+ 5G (SM-G986B, `y2s`),
+on the LineageOS 24.0 vendor and kernel. Current version: **0.3.3** (20/12/2026, through the Updater and as a full ZIP).
+Install guide: [docs/install.md](install.md). Changes per version: [docs/changelog.md](changelog.md). Report bugs in the
 [Issues](https://github.com/At30c/HyOS990/issues).
 
-> **Do not use the 0.3.0 full ZIP (found on 19/12/2026):** its installer script has a syntax error, so the
-> recovery stops with "parse errors" before writing anything. A new full ZIP is being prepared. Updates
-> through the Updater are not affected.
-
-Downloads for a fresh install are posted with the release announcement (full ROM ZIP and the
-OrangeFox package; OrangeFox also
-[here](https://drive.google.com/file/d/1xBW7txkmoVJkYTCSU1t9ovKizOExB2vg/view?usp=sharing)). Check
-them against these SHA-256 values, not only a copy next to the files:
+Downloads for a fresh install: [folder](https://drive.google.com/drive/folders/1fqvnvvxna57jMBTa98ETkel2zk36r5rT). Check them against
+these SHA-256 values, not only the copy next to the files:
 
 ```
-fb95ceb21fff296f2e280f8a589692cb175c07f5d4e8d2ed9491d6fe5be4aaaa  HyOS990_y2slte_0.3.0_20261214.zip
+ebd8a166b048e550068dba8ce65ded43e5ac155df4623e98b7ad663707cef63f  HyOS990_S20Plus_20261219.zip
 1d9ad125acb894b3b4727477c509290b70e297f187f80839fcb3d84bf8c5e553  OrangeFox_y2slte_recovery.tar
 14e1ebd33cbf1135068b79e9f491747d45f1d8ad6c2bfda031e6e4feb5306837  OrangeFox_y2slte_recovery.img
+3e4d879256879113c3f626ec98c82d40819dcecee05ec041ffe8732acdddb2c0  OrangeFox_y2s_recovery.tar
+d25ed0c68aac51665379acd64a3a730bb39db57175b5d93c90ab3df88e2cddfa  OrangeFox_y2s_recovery.img
 ```
 
-Phones already on HyOS990 update through the Updater (Settings → About phone → check for updates).
-The older beta 0.2.2 files ([folder](https://gofile.io/d/dQycO1N9),
-`f4774b32...0b792  HyOS990_y2slte_20261130.zip`) still install and update to 0.3.0 from there.
+Phones already on HyOS990 update through the Updater (Settings → About phone → check for updates). The full ZIP was
+installed from the recovery over 0.3.2 with the data kept; a clean install with it (Format Data) was not tested yet. Do
+not use the older 0.3.0 full ZIP, whose installer stops with "parse errors".
 
-**This beta is only for the S20+ LTE (SM-G985F).** There is no build for the S20+ 5G (SM-G986B,
-`y2s`) or any other model yet, and the installer refuses other devices.
+**The S20+ 5G (SM-G986B) has never run this ROM.** It gets the same ROM and its own recovery; we are looking for a
+tester. Other models are refused by the installer.
 
 ## Works
 

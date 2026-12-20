@@ -8249,3 +8249,21 @@ User request: continue the OTA project (ShitStockMod model).
 - Found: the LineageOS kernels of the Exynos 990 and 9611 answer 5.10 to the BPF loader and netd and carry the matching BPF
   features, so Exynos 9611 starts without binary edits and `system/BPF on kernel 4.19` may be removable on the S20+ (not tested).
 - `patches/kernel/lineage-universal9611/0038`: `NET_ACT_BPF`, `XDP_SOCKETS` and `BPF_JIT_ALWAYS_ON`, off in the f41 defconfig.
+
+## 20/12/2026 — 0.3.3 published
+
+- Latest release of At30c/HyOS990-OTA (timestamp 1797733118, owner's approval): full package (6.1 GB, 3 parts) and a 4.7 MB
+  incremental from 0.3.2, one manifest per device (`ota-y2slte.json`, `ota-y2s.json`) with the same files. The incremental
+  applied to the 0.3.2 images gives the 8 partitions of the build; the hashes of the full package match too; asset SHA-256
+  equal to the local files and live manifests identical. The OTA itself was not installed on a phone (the same images were, from the
+  recovery ZIP). The first upload stopped on a network timeout and was repeated.
+- Full recovery ZIP and both OrangeFox packages in the owner's download folder (docs/install.md). The base of the next incremental is 0.3.3.
+- `scripts/ota_payload.sh DEVICE --base DIR` already makes the full package and the incremental; running it twice only costs time.
+
+## 20/12/2026 — First HyOS990 pieces on the Galaxy M21s
+
+- OrangeFox_f41 (At30c/OrangeFox_f41) with our 4.14 kernel starts on the owner's M21s; screen, touch, adb and the CACHE log
+  collector work, and `reboot bootloader` lands in the recovery (log: `destino de reboot bootloader -> recovery`).
+- Kernel fork with credits: At30c/HyOS990-kernel-9611 (fork of Parbindar7's tree, branch `hyos990`).
+- LineageOS 24.0 f41 of Parbindar7 (24/10/2026) installed from OrangeFox after Format Data on the enlarged `super`. It reached
+  `lineage_f41` on USB, but adbd closes every command; state still unknown.
