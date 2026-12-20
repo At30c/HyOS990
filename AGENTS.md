@@ -8231,3 +8231,13 @@ User request: continue the OTA project (ShitStockMod model).
   generation after disconnect` (libgui) and `system_ext/SurfaceFlinger privacy mode cache`. The BPF, SehLights, signature,
   TeleService, SIM and Find Device modules applied. The app stage had not finished when this was written.
 - `AB=none` or the A/B parts, the platform files and the vendor modules of Exynos 9611 are still to be written.
+
+## 20/12/2026 — Newer bases for the S20+ (study)
+
+- Order agreed with the owner: 0.3.3 on the current bases, then the M21s, then new S20+ bases in their own version (0.4.0).
+- LineageOS y2s: nightlies 05/12, 12/12 and 19/12 (patch 2026-12-01). Since the pinned 21/11: gralloc4 instead of the legacy
+  gralloc, Codec2 instead of OMX, MFC kernel fixes. `vendor/AIDL graphics`, `vendor/Legacy gralloc on LineageOS`, the OMX part
+  and the MIVI buffer path must be redone (docs/lineage-base.md). The f41 LineageOS already has the same stack.
+- nezha CN: OS4.0.7.0 (Fastboot, 04/11) and OS4.0.9.0 (Recovery only, 08/12; build 02/12, security patch 2026-11-01). Ours is
+  OS4.0.5.0 (20/10, patch 2026-10-01). The partition sizes of 4.0.9.0 are nearly the same. No changelog found. The exact-binary
+  patches (libgui, libmisurfaceflinger, Bluetooth, netbpfload, first-stage init, smali) must be checked again.
