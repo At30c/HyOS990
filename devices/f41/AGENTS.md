@@ -176,8 +176,26 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   (1) kernel 4.14 has no `dm-user` (snapuserd for compressed/userspace snapshots) and no io_uring; `DM_SNAPSHOT=y`, so
   either port drivers/md/dm-user.c (1140 lines, from the 4.19 lineage-universal9830 tree) or build f41 OTAs as legacy
   Virtual A/B (compression and userspace snapshots off for this device, payload with --no-vabc); the io_uring prop
-  should go false either way (the nezha donor had it false); (2) the slot is fixed by the kernel command line
-  (`androidboot.slot_suffix=_a`), with no slot choice from misc (the S20+ kernel patch) and no ShitBootloader, so slot
-  `_b` would never boot; (3) a single boot partition (kernel updates need the S20+ style slot kernels);
+  should go false either way (the nezha donor had it false); (2) nothing: the slot choice already works (corrected the
+  same day, see the ShitBootloader entry below; the first version of this entry said it was missing); (3) a single boot partition (kernel updates need the S20+ style slot kernels);
   (4) the OrangeFox_f41 recovery has no A/B awareness or decryption (/data does not mount), so no rescue path besides a
   Heimdall reflash. The KernelSU `bootctl` only speaks HAL 1.0 and cannot query the AIDL HAL. Nothing changed.
+- 21/12/2026 — ShitBootloader on the M21s: read-only survey, nothing built or flashed.
+  Correction: the slot choice from misc works. `init/hyos_ab.c` (patch `0001`) is in the installed kernel; its log on CACHE
+  says "slot _a: priority 15, tries 1, successful 1 ... booting slot _a" and misc has the BCAB table. The
+  `androidboot.slot_suffix=_a` at the end of /proc/cmdline is written by that patch, not fixed by the boot image.
+  Ready: slot selection, boot timer and CACHE logs (`0008`, `0019`), CONFIG_KEXEC and the kexec patches (`0009`, `0015`-`0018`,
+  `0022`, `0023`), the loader hunks (`0021`, `0035`: DECON of dpu20, TMU; never run on a device), prism (1 GiB, still Samsung's,
+  label `prism`), `RESCUE_PARTITION` in platform.conf, volume keys, `sec_touchscreen` and `timed_output/vibrator`.
+  Memory: running kernel 0x80080000-0x82f28fff, first bank up to 0xbaafffff, `el2_code` at 0x87000000 (2 MiB). A second kernel of
+  the same size above it ends near 0x85f30000, so it fits, but `KERNEL_LIMIT` of the SBL slots.c (0x88000000, S20+) must be
+  0x87000000 here. AUX range 0x99400000-0xba000000: inside RAM and clear of the Samsung logs (0x91202000-0x91b88000); the
+  debug-snapshot addresses are not in the logs and still have to be read. EL3 write-protects the kernel text here too
+  (`exynos_protect_kernel_text`), which the SBL already handles by reserving it.
+  Missing: (a) SBL: per-model memory limits, its device checks and a build without vibrator firmware (`kernel_slot.sh` requires the
+  CS40L25 files); (b) a 9611 loader fragment and `--loader` in `scripts/exynos9611_kernel.sh`, `KERNEL_LOADER_CONFIG`; to be
+  removed there: TZDEV, UFS_SRPMB, EXYNOS_KERNEL_PROTECTION, CONTENT_PATH_PROTECTION, SECURE_LOG, SDM, HDCP2, plus camera, MFC, Mali, sound,
+  modem, SCSC and USB; FMP stays for UFS; (c) the rescue and kernel slot modules are in the exynos990 layer and edit
+  init.exynos990.rc.
+  Order: 1) SBL as /init of the current kernel (menu, recovery, Download, logs; no kexec), 2) rescue module and slot files,
+  3) loader kernel and kexec. Unknown until tested: PSCI v0.1 CPU handling on kexec, the panel hand-over and TEEGRIS after the loader.
