@@ -205,3 +205,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   addresses identical to the installed boot, original init intact as `/init.android`, `hyos990.ab` kept, AVB footer present, partition
   size; the installed kernel meets the SBL requirements. Image SHA-256 4ef296e15c7c1017... To check on the first boot:
   menu drawing, touch, volume keys, vibration, screen kept until the boot animation, /cache/shitbootloader logs.
+- 21/12/2026 — ShitBootloader stage 1 **flashed and booting** on the M21s (boot partition written as root with read-back check; the previous
+  boot is `out/shitbootloader/f41/boot_original_backup.img`). 0.3.3 started Android but counted confirmed boots as failures (log collector mount lost
+  with the SBL /dev, then EACCES from SELinux); 0.3.4 fixes it in the SBL, flashed (SHA-256 042d5cf306c8a9af...), boot=confirmed recorded.
+  The false failure counter was cleared. Pending: the owner's report of the screen, touch, Volume +/- and vibration. The builder does not
+  put the SBL in the f41 boot image yet: a new boot flash from the packages removes it.
