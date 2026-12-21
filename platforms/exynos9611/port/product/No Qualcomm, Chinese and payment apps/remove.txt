@@ -1,0 +1,53 @@
+# Removed on the Exynos 9611 on 21/12/2026 at the owner's request, to free memory on the 4 GB M21s. Every package was
+# disabled live first and the framework restarted: no crash; Gboard stays the keyboard. (system_ext entries are in
+# the module of the same name under system_ext.)
+# Owner's list: Mi Fitness (com.mi.health, com.xiaomi.healthkit), Services & feedback (com.miui.miservice), Mi Remote
+# (com.duokan.phone.remotecontroller), Wallet (com.mipay.wallet) with the China payment stack it uses (NFC card
+# client, NextPay, UnionPay TSM, payment service, Tencent Soter, IFAA, FIDO).
+data-app/Health
+app/Healthkit
+data-app/MIService
+data-app/XMRemoteController
+data-app/MIpay_NO_NFC
+app/MITSMClient
+app/MINextpay
+app/UPTsmService
+app/PaymentService
+app/SoterService
+app/IFAAService
+app/FidoAuthen2
+# China-only apps and services: Baidu, iFlytek and Sogou keyboards, WPS lite, Duokan reader, yellow pages, lock screen
+# carousel, news feed, Mi Drive, Mi Store, Youpin, Xiaomi Community, Game Center, mini games, Mi Mover CN, Mi Home CN,
+# virtual SIM, SIM activation, quick apps, ads (MSA), carrier self-registration, CarWith.
+data-app/BaiduIME
+data-app/iFlytekIME
+app/SogouIME
+data-app/wps-lite
+data-app/MIUIDuokanReader
+priv-app/MIUIYellowPage
+data-app/MIGalleryLockscreen
+data-app/MIUINewHome_Removable
+data-app/MIUIMiDrive
+data-app/MiShop
+data-app/MIUIYoupin
+data-app/OS4VipAccount
+data-app/MIUIGameCenter
+data-app/TinyGame
+priv-app/MiniGameService
+priv-app/MiGameCenterSDKService
+data-app/MIUIHuanji
+data-app/SmartHome
+data-app/MIUIVirtualSim
+app/XiaomiSimActivateServiceCn
+app/HybridPlatform
+app/MSA
+priv-app/AutoRegistration
+app/CarWith
+# Qualcomm apps with no hardware on the Exynos (Snapdragon RIL/IMS/UIM, Wi-Fi display, XR, ride mode, color).
+app/ConferenceDialer
+app/remoteSimLockAuthentication
+app/RideModeAudio
+app/remotesimlockservice
+app/uimgbaservice
+app/uimremoteclient
+app/uimremoteserver

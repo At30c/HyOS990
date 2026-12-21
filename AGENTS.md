@@ -8332,3 +8332,14 @@ permissions and speech engine, the AI subtitles and call assistant, AIService, A
 Reason: XiaoAi looped on the M21s (slow start retrying Xiaomi TEE services, killed for not publishing its content provider
 in time) and the owner asked to drop every Xiaomi AI app. Checks: disabled live with no crash; `tests/test_port.sh`.
 Not built. Details in `devices/f41/AGENTS.md`.
+
+## 21/12/2026 — Exynos 9611: memory tuning and app removal
+
+`platforms/exynos9611/port/system/Memory tuning for 4 GB` sets, in the system build.prop, the HyperOS memory reclaim
+watermarks (`persist.imr.wm.mb.*`, scaled to ~45 % of the 8 GB values ProcessMemoryCleaner uses up to 8 GB) and the
+AOSP PSI stall limits for the HyperOS lmkd (`persist.sys.mi.psi_complete_stall=700`, `psi_partial_stall=200`, defaults
+70 ms), and writes `vm.page-cluster=0` at boot (`hyos-memory.rc`; swap is zram). Reason: on the 4 GB M21s both killers
+fired on every app switch; average launch 2.42 s -> 1.80 s with swap-in and refaults halved. `product/` and
+`system_ext/No Qualcomm, Chinese and payment apps` remove Qualcomm-only apps, China-only apps and services, Mi Fitness,
+Services & feedback, Mi Remote and the Xiaomi wallet/payment stack (owner's request). Checks: every change tested live
+on the M21s; `tests/test_port.sh`; the f41 plan lists the modules. Not built. Details in `devices/f41/AGENTS.md`.

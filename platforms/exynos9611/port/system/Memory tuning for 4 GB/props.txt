@@ -1,0 +1,23 @@
+# HyOS990 Exynos 9611 (Galaxy M21s/F41, 4 GB). Measured on the M21s on 21/12/2026 with the same 9-app, 3-round launch
+# script (am start -W): average launch 2.42 s -> 1.80 s, swap-in and page refaults cut by more than half.
+#
+# miui-services ProcessMemoryCleaner (Integrated Memory Reclaim) picks the first value of each list on devices up to
+# 8 GB, and those values are for 8 GB phones: with ~170 MB free and ~1.1 GB of file cache the M21s always looked low
+# on memory and the cleaner killed the previous app on every switch ("clean_up_mem"). Values scaled to ~45 % (3.6 GB).
+persist.imr.wm.mb.free.high=150,150,150
+persist.imr.wm.mb.free.mid=60,60,60
+persist.imr.wm.mb.free.low=20,20,20
+persist.imr.wm.mb.file.high=700,700,700
+persist.imr.wm.mb.file.mid=600,600,600
+persist.imr.wm.mb.file.low=350,350,350
+persist.imr.wm.mb.anon.high=830,830,830
+persist.imr.wm.mb.anon.mid=645,645,645
+persist.imr.wm.mb.anon.low=550,550,550
+persist.imr.wm.mb.avail.high=920,920,920
+persist.imr.wm.mb.avail.mid=830,830,830
+persist.imr.wm.mb.avail.low=550,550,550
+# The HyperOS lmkd reads its PSI stall limits from these (defaults 70 ms both). On the Exynos 9611 every app launch
+# stalled memory for 70 ms, so lmkd saw a critical event per launch and killed down to the previous app. AOSP uses
+# 700 ms (complete) and 200 ms (partial, low-RAM devices).
+persist.sys.mi.psi_complete_stall=700
+persist.sys.mi.psi_partial_stall=200

@@ -1,0 +1,4 @@
+# HyOS990 Exynos 9611: swap is zram (no seek cost), so read one page per swap-in instead of the kernel default of
+# 8 (page-cluster 3). Measured on the M21s on 21/12/2026: fewer refaults and direct reclaim stalls.
+on boot
+    write /proc/sys/vm/page-cluster 0

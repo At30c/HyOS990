@@ -141,3 +141,20 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   aiasst vision/service, AIService, AICR, Taplus), and `support_main_xiaoai=false` in the f41 Device features module.
   Props checked: ro.ai.is_hyper_ai is already false and ro.ai.transparent.sandbox.enabled is read only by AIService.
   Tested live with pm disable-user and a framework restart: no crash. Not built.
+- 21/12/2026 — RAM management. State (56 min up): 3.6 GB, ~1.3 GB available, zram 4 GB lz4 (~3.9:1) plus the Xiaomi
+  memory extension writeback (extm 4.0, 1 GB on dm-49), swappiness 100, page-cluster 3, PinnerService locking 185 MB
+  (framework.jar, services.jar and its odex; left as is). The load average of 16-23 is ~16 kernel threads always in D
+  state (8 TEEGRIS tz_worker, 5 simpleinteractive governor, RPMB), not CPU load. Workload: 9 apps x 3 rounds with
+  am start -W. Every launch was cold. Killers: (1) miui-services ProcessMemoryCleaner (IMR) uses the first value of
+  each persist.imr.wm.mb.* list up to 8 GB, values for 8 GB phones, so it killed the previous app on every switch
+  ("clean_up_mem"); (2) the HyperOS lmkd (killinfo kill_reason 254, shown as "cw"; min_adj 702) whose PSI stall
+  limits persist.sys.mi.psi_complete_stall/partial_stall default to 70 ms, so every launch was a critical event.
+  The lmkd prop table (defaults, RAM tiers lowermem <= 4 GB...) was decoded from its property_get calls. Results:
+  original 2.42 s average launch; IMR scaled (right after a framework restart, noisy); + PSI 700/200 1.88 s; Xiaomi
+  strategy off (persist.sys.mmms.switch=false) 2.02 s, no gain, kept on; + page-cluster 0 1.80 s, swap-in and refaults
+  cut by more than half. Launches stay cold: the fixed base takes ~1.1 GB (system_server 347 MB, SystemUI 218 MB,
+  SurfaceFlinger 174 MB, launcher 167 MB). Module `platforms/exynos9611/port/system/Memory tuning for 4 GB`.
+  At the owner's request the Qualcomm-only apps, China-only apps, Mi Fitness, Services & feedback, Mi Remote and the
+  wallet/payment stack go: `product/` and `system_ext/No Qualcomm, Chinese and payment apps` (66 packages disabled live,
+  framework restarted, no crash; Gboard stays default; SIM 1 was already out of service before, registration denied).
+  Not built.

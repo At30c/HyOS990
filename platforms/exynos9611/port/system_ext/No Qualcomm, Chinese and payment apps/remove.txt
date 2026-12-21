@@ -1,0 +1,28 @@
+# System_ext part of product/No Qualcomm, Chinese and payment apps (21/12/2026, disabled live first: no crash).
+# Qualcomm-only: QTI telephony extension, LTE broadcast, DCF, device info, color service, AT forwarding, QCRIL message
+# tunnel, IMS settings/service/data channel, power save mode, QColor, QTI Wi-Fi, WiGig tethering overlay, system
+# helper, workload classifier (restarted 12 times in one test), XR services, Wi-Fi display, NTN satellite.
+priv-app/QtiTelephony
+priv-app/QAS_DVC_MSP
+priv-app/dcf
+app/DeviceInfo
+app/colorservice
+app/atfwd
+priv-app/qcrilmsgtunnel
+app/imssettings
+priv-app/ims
+app/ImsDataChannelService
+app/PowerSaveMode
+app/QColor
+priv-app/QtiWifiService
+app/WigigTetheringRRO
+priv-app/com.qualcomm.qti.services.systemhelper
+app/workloadclassifier
+priv-app/xrcbservice
+priv-app/xrvdservice
+priv-app/xrwifiservice
+priv-app/WfdService
+app/NtnSatApp
+# China-only: virtual SIM core and car digital key (NFC, China).
+app/VsimCore
+app/digitalkey
