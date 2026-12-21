@@ -162,3 +162,10 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   portable but AArch64 only, while the M21s audio HAL is Samsung's closed ARM32 blob (kernel/drivers are 64-bit); on the
   mist itself the CPU engine only handles hearing compensation, ear canal scan, Sound ID and a 10-band EQ (the rest is
   Qualcomm DSP). Plan: 32-bit effect + 64-bit libmis6 service over shared memory. Nothing built.
+- 21/12/2026 — Dolby: the S20+ `vendor/HyperOS Dolby control` module now also serves the M21s (moved to
+  `port/vendor/HyperOS Dolby control`, PLATFORMS=exynos990 exynos9611). The f41 LineageOS vendor has the same
+  `audio_effects.xml` entries (library "dap" = libswdap.so, uuid 6ab06da4-...) but the Samsung DAX3 only in lib (32-bit
+  HAL); the wrapper is already built for ARM32. Live test (tmpfs bind mounts, audio HAL restart): the HAL mapped
+  libswdap_hyos.so and libswdap.so and DlbDlbEffect answered descriptors; audioserver could not read the Dolby props
+  (vendor_default_prop label), which the module relabels at build time, so MiSound's Dolby switch needs the next image.
+  Dry run of apply.sh on the real f41 vendor files passed. Mounts removed afterwards. Not built.

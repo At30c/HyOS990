@@ -2,14 +2,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # audio_effects.xml of the LineageOS 24.0 vendor: the Samsung DAX3 (lib64/soundfx/libswdap.so) is
 # declared as library "dap" with the software effect 6ab06da4-... and no proxy; the effects HAL is
-# 64-bit. The library is pointed to the libswdap_hyos.so wrapper, which also serves the Dolby proxy
+# 64-bit on the Exynos 990 and 32-bit on the Exynos 9611 (the wrapper is built for both ABIs). The
+# library is pointed to the libswdap_hyos.so wrapper, which also serves the Dolby proxy
 # UUID (9d4921da-...) that MiSound uses, mapped to the software effect, and the neutral MiSound
 # effect (5b8e36a5-..., the donor's misoundfx). (The Samsung vendor variant, audio_effects_sec.xml
 # with the offload proxy, was removed on 29/11/2026.)
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 f="$HYOS_PARTITION_DIR/etc/audio_effects.xml"
-[[ -f $f && -f $HYOS_PARTITION_DIR/lib64/soundfx/libswdap.so ]] || fail 'LineageOS DAX3 (audio_effects.xml, libswdap.so) missing'
+[[ -f $f ]] || fail "$f missing"
+# The Exynos 990 vendor ships the DAX3 for both ABIs; the Exynos 9611 one (M21s/F41, ARM32 audio HAL) only in lib.
+[[ -f $HYOS_PARTITION_DIR/lib64/soundfx/libswdap.so || -f $HYOS_PARTITION_DIR/lib/soundfx/libswdap.so ]] || \
+    fail "LineageOS DAX3 (libswdap.so) missing"
 grep -q 'libswdap_hyos' "$f" && fail "$f already has the wrapper (applied twice?)"
 [[ $(grep -c '<library name="dap" path="libswdap.so"/>' "$f") == 1 ]] || fail 'unexpected dap library'
 [[ $(grep -c '<effect name="dap" library="dap" uuid="6ab06da4-c516-4611-8166-452799218539"/>' "$f") == 1 ]] || \

@@ -8343,3 +8343,11 @@ fired on every app switch; average launch 2.42 s -> 1.80 s with swap-in and refa
 `system_ext/No Qualcomm, Chinese and payment apps` remove Qualcomm-only apps, China-only apps and services, Mi Fitness,
 Services & feedback, Mi Remote and the Xiaomi wallet/payment stack (owner's request). Checks: every change tested live
 on the M21s; `tests/test_port.sh`; the f41 plan lists the modules. Not built. Details in `devices/f41/AGENTS.md`.
+
+## 21/12/2026 — Dolby control shared by both platforms
+
+`vendor/HyperOS Dolby control` moved from `platforms/exynos990/port` to `port/vendor` with
+`PLATFORMS=exynos990 exynos9611`; `apply.sh` accepts the Samsung DAX3 `libswdap.so` in `lib64` (Exynos 990) or only
+in `lib` (Exynos 9611, ARM32 audio HAL). Reason: reuse the MiSound Dolby control on the M21s/F41. Checks:
+`tests/test_port.sh`, the plans of f41 and y2slte list the module, apply.sh dry run on the real f41 vendor files,
+live load of the ARM32 wrapper in the M21s audio HAL. Not built. Details in `devices/f41/AGENTS.md`.
