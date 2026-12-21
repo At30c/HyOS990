@@ -58,8 +58,9 @@ if ($apk eq 'AospFrameworkResOverlay') {
     # Private framework interpolator, as on the S20+ (aapt2 refuses it otherwise).
     my $animation = "$folder/../anim/wallpaper_open_exit.xml";
     if (-f $animation) { my $a = read_file($animation); $a =~ s/\@android:interpolator\/decelerate_quart/\@*android:interpolator\/decelerate_quart/g; write_file($animation, $a); }
-    # LineageOS f41: radius 50 px, top 60 px, bottom 48 px (2.75 px/dp).
-    my %d = (rounded_corner_radius => '18.18dp', rounded_corner_radius_top => '21.82dp', rounded_corner_radius_bottom => '17.45dp',
+    # Radius of the app window in gestures and open/close animations: 110 px, chosen on the device (mist: 144 px).
+    # The screen corner masks are images with the panel radii (60/48 px, masks.pl), not these values.
+    my %d = (rounded_corner_radius => '40.0dp', rounded_corner_radius_top => '40.0dp', rounded_corner_radius_bottom => '40.0dp',
         # Status bar: the S20+ proportion (85 px on a 1080 px wide panel, 31 dp), taller than the 29.4 dp waterdrop.
         status_bar_height_default => '31.0dp', status_bar_height_portrait => '31.0dp');
     replace("$folder/dimens.xml", $_, $d{$_}) for sort keys %d;

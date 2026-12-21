@@ -221,3 +221,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   applied yet), so that check used the fstab of the installed boot. Also found: `out/kernel/out-lineage/f41` was older than the installed kernel (before
   KernelSU-Next v3.4.0-legacy); it now holds the output of Actions run 50690406015, the Image of the phone (db0b75d4d22dea0d...), whose
   series is the one in the repository.
+- 21/12/2026 — App window corners: HyperOS rounds the window in gestures and open/close animations with the framework
+  `rounded_corner_radius{,_top,_bottom}` (SurfaceFlinger showed 60/48 px, the panel radii set by `Panel calibration`; mist: 144 px), which
+  looked square. Now 40 dp (110 px) in the four corners; the screen corner masks keep 60/48 px (separate images). Tested with the rebuilt
+  DevicesAndroidOverlay bind-mounted and a framework restart, confirmed by the owner. Goes into the next product image.
