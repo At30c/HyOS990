@@ -133,3 +133,11 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   AOD itself already worked (display DOZE, SurfaceFlinger powerMode Doze, clock drawn). apply.sh also accepts "-name"
   (removal). Left as is on purpose: support_12bit_backlight (brightness already works with backlightBit 8), display_width and the knock
   area, AOD, camera and display-effect keys (to revisit with the camera and display feature work).
+- 21/12/2026 — Xiaomi AI removed. XiaoAi (com.miui.voiceassist) burned CPU: started for a content provider, ~20 s of CPU
+  in its initialization retrying com.xiaomi.security.devicecredential.ISecurityDeviceCredentialManager (not registered:
+  Xiaomi TEE) and the SdcProvider TEE device id (3 s timeout), then killed by ActivityManager ("timeout publishing content
+  providers") and started again on the next query. At the owner's request every Xiaomi AI app goes: module
+  `platforms/exynos9611/port/product/No Xiaomi AI` (XiaoAi + overlay/proxy/permissions, mibrain speech engine,
+  aiasst vision/service, AIService, AICR, Taplus), and `support_main_xiaoai=false` in the f41 Device features module.
+  Props checked: ro.ai.is_hyper_ai is already false and ro.ai.transparent.sandbox.enabled is read only by AIService.
+  Tested live with pm disable-user and a framework restart: no crash. Not built.

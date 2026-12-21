@@ -1,0 +1,21 @@
+# Xiaomi AI apps of the mist donor (HyperOS 4 CN), removed on the Exynos 9611 on 21/12/2026 at the owner's request.
+# On the 4 GB M21s, XiaoAi (com.miui.voiceassist) started for a content provider, spent ~20 s of CPU in its
+# initialization retrying Xiaomi-only services (ISecurityDeviceCredentialManager, the TEE device id with a 3 s
+# timeout) and was killed by ActivityManager ("timeout publishing content providers") again and again.
+# Disabled live first: no crash in SystemUI, the launcher or other apps. com.xiaomi.metoknlp (network location)
+# and the AOSP SettingsIntelligence/AppSearchAiSealConfig are not AI features of Xiaomi and stay.
+# XiaoAi (com.miui.voiceassist), its overlay, proxy, permissions and speech engine (com.xiaomi.mibrain.speech).
+priv-app/VoiceAssistAndroidT
+overlay/VoiceAssistAndroidOverlay
+data-app/VoiceAssistProxy
+data-app/MIUIXiaoAiSpeechEngine
+etc/permissions/signature-permissions-voiceassist.xml
+# AI subtitles/translation (com.xiaomi.aiasst.vision) and the AI call assistant (com.xiaomi.aiasst.service).
+app/AiAsstVision
+app/MIUIAiasstService
+# HyperOS AI service (com.xiaomi.aiservice; the only reader of ro.ai.transparent.sandbox.enabled) and the AI
+# engine (com.xiaomi.aicr).
+priv-app/AIService
+priv-app/MIUIAICR
+# Taplus screen content recognition (com.miui.contentextension).
+priv-app/MIUIContentExtension

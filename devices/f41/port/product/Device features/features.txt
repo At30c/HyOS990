@@ -21,3 +21,6 @@ support_lhdc_offload=false
 # The Samsung AMOLED keeps the always-on display: is_only_support_keycode_goto (mist) makes the HyperOS AOD
 # app (AODSettings.onlySupportKeycodeGoto, default false) offer only the "10 seconds after a tap" mode.
 -is_only_support_keycode_goto
+# Xiaomi AI apps (XiaoAi and the rest) are removed by platforms/exynos9611/port/product/No Xiaomi AI: do not offer
+# XiaoAi as the main assistant (power key, shortcuts).
+support_main_xiaoai=false

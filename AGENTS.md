@@ -8324,3 +8324,11 @@ hardware from a `features.txt` list (name=value, name=[items] or -name to remove
 cannot drop a change silently. Reason: HyperOS offered 120 Hz, NFC, IR and other hardware the phone lacks, and only the 10 s tap AOD mode. Checks:
 dry run on the real file (same output when reapplied, balanced XML), `tests/test_port.sh`. Applied live on the M21s
 through a bind mount; not built. Details in `devices/f41/AGENTS.md`.
+
+## 21/12/2026 — Exynos 9611: no Xiaomi AI apps
+
+`platforms/exynos9611/port/product/No Xiaomi AI` (priority 70, remove.txt) removes XiaoAi/OSBot with its overlay, proxy,
+permissions and speech engine, the AI subtitles and call assistant, AIService, AICR and Taplus from the mist Product.
+Reason: XiaoAi looped on the M21s (slow start retrying Xiaomi TEE services, killed for not publishing its content provider
+in time) and the owner asked to drop every Xiaomi AI app. Checks: disabled live with no crash; `tests/test_port.sh`.
+Not built. Details in `devices/f41/AGENTS.md`.
