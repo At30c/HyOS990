@@ -1,0 +1,8 @@
+# mist (Redmi Note 17, CN) is a "Lite 2" phone: ro.config.low_ram.threshold_gb=99 makes miui.os.Build
+# IS_MIUI_LITE_VERSION true on any RAM size, and MiuiBooster reads the Lite level from
+# ro.config.low_ram.version (miuix DeviceUtils: isMiuiLiteV1 is level < 2, isMiuiLiteV2 is level >= 2).
+# Lite 2 adds restrictions on top of Lite 1, such as the QS panel forced in place of the separate control
+# center (MiuiSystemUI FORCE_USE_QS_PANEL) and no Xiaomi multi-window. The Galaxy M21s/F41 test unit has
+# 4 GB of RAM, so the Lite ROM stays (threshold kept); only the level goes down to 1. Tested live on
+# 21/12/2026: same smoothness as Lite 2, while removing the Lite props entirely made animations lag.
+ro.config.low_ram.version=1

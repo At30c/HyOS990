@@ -113,3 +113,13 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   buffers`); tested live (allocator bound from a tmpfs, since /data is nosuid and init cannot transition from it): folders open
   over the blurred wallpaper. During the tests a crash loop of framework restarts triggered RescueParty (reboot,rescueparty, no
   data or settings lost); persist.sys.disable_rescue=true was set for the rest of the live tests and removed afterwards.
+- 21/12/2026 — MIUI Lite 1 and the view blur cost. The test unit has 4 GB of RAM (3.6 GB visible). Lite props removed live
+  (ro.config.low_ram.version/threshold_gb deleted): no gain and animations lagged more, reverted. Lite 1 (version 1, threshold
+  99 kept; miuix isMiuiLiteV1 is level < 2) felt the same as Lite 2 and drops the Lite 2 restrictions (forced QS panel, no
+  Xiaomi multi-window): module `platforms/exynos9611/port/product/MIUI Lite 1`, not built yet. Lag in apps such as the storage
+  manager (com.android.fileexplorer): GPU clock is not the cause (some system process holds a 949 MHz min lock, near the
+  1053 MHz max; load 80-92 %, 74 °C); perfetto showed every app frame late, ~36 ms draw and ~20 render passes per frame (the
+  HyperOS view blur), RenderThread asleep waiting on the GPU in queueBuffer/eglSwap. With
+  persist.sys.background_blur_supported=false (live only): 7.6 ms draw, ~1 pass per frame, SurfaceFlinger late frames 465/496
+  -> 284/619. Blur is still on in the builder; options: view blur off on the 9611 or a cheaper blur. com.miui.voiceassist used
+  9 s of CPU in 20 s in the background (not investigated).
