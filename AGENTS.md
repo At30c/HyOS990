@@ -8320,7 +8320,7 @@ Mali-G72 (record in `devices/f41/AGENTS.md`); the blur stays on by the owner's d
 ## 21/12/2026 — f41: device features module
 
 `devices/f41/port/product/Device features` adapts the donor `product/etc/device_features/mist.xml` to the M21s/F41
-hardware from a `features.txt` list (name=value or name=[items]); every name must already exist, so a donor update
-cannot drop a change silently. Reason: HyperOS offered 120 Hz, NFC, IR and other hardware the phone lacks. Checks:
+hardware from a `features.txt` list (name=value, name=[items] or -name to remove); every changed name must already exist, so a donor update
+cannot drop a change silently. Reason: HyperOS offered 120 Hz, NFC, IR and other hardware the phone lacks, and only the 10 s tap AOD mode. Checks:
 dry run on the real file (same output when reapplied, balanced XML), `tests/test_port.sh`. Applied live on the M21s
 through a bind mount; not built. Details in `devices/f41/AGENTS.md`.

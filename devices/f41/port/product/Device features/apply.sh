@@ -3,7 +3,8 @@
 # Replaces values in the donor device_features (mist.xml) with the ones in features.txt, so HyperOS
 # does not offer hardware the Galaxy M21s/F41 lacks (120 Hz, NFC, IR...). FeatureParser reads this file
 # in Settings, SystemUI and the framework. Only existing entries are changed: a missing name fails the
-# build, so a donor update cannot drop a change silently. Reapplying gives the same file.
+# build, so a donor update cannot drop a change silently; "-name" removes an entry (absent is fine, so
+# reapplying gives the same file).
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -18,6 +19,12 @@ perl -e '
     open my $l, "<", $list or die "open $list: $!\n"; my @lines = split /\n/, <$l>; close $l;
     for (@lines) {
         next if /^\s*(#|$)/;
+        if (/^-([A-Za-z0-9_]+)\s*$/) {
+            my $name = $1;
+            my $n = ($s =~ s{^[ \t]*<(\w[\w-]*)\s+name="\Q$name\E"\s*>.*?</\1>[ \t]*\n}{}msg);
+            $n <= 1 or die "$name: found $n times\n";
+            next;
+        }
         my ($name, $value) = /^([A-Za-z0-9_]+)=(.*)$/ or die "bad line: $_\n";
         if ($value =~ /^\[(.*)\]$/) {
             my @items = split /\s*,\s*/, $1;

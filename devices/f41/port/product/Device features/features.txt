@@ -1,10 +1,9 @@
-# Values replaced in product/etc/device_features/mist.xml. Format: name=value, or name=[a,b] for arrays.
+# Values replaced in product/etc/device_features/mist.xml. Format: name=value, name=[a,b] for arrays, -name removes.
 # Every name must already exist in the donor file (the module fails otherwise). Checked on the M21s on 21/12/2026.
-# 60 Hz Super AMOLED panel (mist: 120 Hz with smart fps): no refresh rate options for modes the panel lacks.
-support_max_fps=60
-support_smart_fps=false
-smart_fps_value=60
-fpsList=[60]
+# 60 Hz Super AMOLED panel: without support_max_fps (and its smart_fps_value) Settings drops the refresh rate
+# option (owner's choice on 21/12/2026; the other fps keys stay as in the donor).
+-support_max_fps
+-smart_fps_value
 # 6000 mAh battery (charge_full_design 6000000 on the device; mist 5000).
 battery_capacity_typ=6000
 # No NFC/secure element, IR blaster, Hall sensor, heart rate sensor or notification LED (sensorservice, sysfs leds).
@@ -19,3 +18,6 @@ support_dual_gps=false
 # The Samsung Bluetooth stack has no LHDC codec.
 support_lhdc=false
 support_lhdc_offload=false
+# The Samsung AMOLED keeps the always-on display: is_only_support_keycode_goto (mist) makes the HyperOS AOD
+# app (AODSettings.onlySupportKeycodeGoto, default false) offer only the "10 seconds after a tap" mode.
+-is_only_support_keycode_goto
