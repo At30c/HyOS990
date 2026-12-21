@@ -1,0 +1,10 @@
+# mist (Redmi Note 17) declares the lowest computility level (1) and no background blur. MiuiBooster
+# ComputilityLevelUtils accepts cpu/gpu/device levels 1..4 (LOW, MID, HIGH, ULTRA) and versions 2024..2050.
+# MID with blur was tested on the Galaxy M21s on 20/12/2026 (smooth with the UI scheduling boost). The glass
+# material (persist.sys.bionic_material_supported, advanced_visual_release 3) made the cards opaque: left off.
+persist.sys.computilityV2.cpulevel=2
+persist.sys.computilityV2.gpulevel=2
+persist.sys.computilityV2.devicelevel=2
+persist.sys.background_blur_supported=true
+persist.sys.background_blur_status_default=true
+persist.sys.background_blur_version=2

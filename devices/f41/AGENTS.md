@@ -81,3 +81,13 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   (9 read grants: vendor_default_prop for system_server, zygote, cameraserver, mediaserver, bpfloader, artd; the notch property;
   default_prop for the camera and GNSS HALs). Types are resolved to the vendor type or the versioned public type; the rest
   (turbosched/frc are system_ext types, linkerconfig/aconfigd/dex2oat are not public) is skipped. The whole policy compiles.
+- 20/12/2026 — Visual level and blur: mist declares computility level 1 and no background blur; MiuiBooster accepts levels 1..4
+  (version 2024..2050). Module `platforms/exynos9611/port/product/HyperOS visual level` sets MID (2) and the blur properties;
+  tested live. Blur "cut" and animations missing frames: perfetto showed the SystemUI on the Cortex-A53 cores (top-app
+  cpu.uclamp.min 0, latency_sensitive 0: the LineageOS power HAL owns those nodes and gets no hints under HyperOS); 55 frames
+  drawn out of 629 animation ticks, 575 with uclamp 20 + latency_sensitive on top-app (module
+  `platforms/exynos9611/port/system/UI scheduling boost`). The owner confirmed the animations are fine. PassBlur itself
+  works on the F41 (SurfaceFlinger draws wallpaper/launcher/shade pass blurs; no "nothing to draw"); the index-0 guard of the
+  S20+ notes does not block here (drawPassBlurIfNeed logs index 0 and still draws, 0x61a00c). Still missing: the glass/blur on
+  the cards (tiles panel and slider stay opaque); the glass material switch made them worse and was reverted. Open: why the
+  power HAL gets no hints; card blur (view-level MiBlur).

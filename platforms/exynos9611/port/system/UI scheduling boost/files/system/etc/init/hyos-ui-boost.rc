@@ -1,0 +1,7 @@
+# HyOS990 Exynos 9611: the LineageOS f41 vendor hands /dev/cpuctl/{top-app,foreground}/cpu.uclamp.* to its power
+# HAL, which boosts on the AOSP interaction hints; under HyperOS they stay at 0, so EMS kept the SystemUI on the
+# Cortex-A53 cores (perfetto on the M21s, 20/12/2026: 55 frames drawn out of 629 animation ticks; 575 with this).
+on property:sys.boot_completed=1
+    write /dev/cpuctl/top-app/cpu.uclamp.min 20
+    write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground/cpu.uclamp.min 10
