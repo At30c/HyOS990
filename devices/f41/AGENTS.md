@@ -210,3 +210,6 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   with the SBL /dev, then EACCES from SELinux); 0.3.4 fixes it in the SBL, flashed (SHA-256 042d5cf306c8a9af...), boot=confirmed recorded.
   The false failure counter was cleared. Pending: the owner's report of the screen, touch, Volume +/- and vibration. The builder does not
   put the SBL in the f41 boot image yet: a new boot flash from the packages removes it.
+- 21/12/2026 — ShitBootloader 0.3.6 on the M21s (boot SHA-256 7a165c3859e50c87...). 0.3.5 made the menu show during the countdown (confirmed by the
+  owner; the dpu20 pan does not set up the DECON window), the failed boot counter reads confirmed boots correctly, and 0.3.6 swaps red and
+  blue (the selection was orange). Pending: the owner's check of the colors, taps and Volume +/-.
