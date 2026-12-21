@@ -8,3 +8,8 @@ persist.sys.computilityV2.devicelevel=2
 persist.sys.background_blur_supported=true
 persist.sys.background_blur_status_default=true
 persist.sys.background_blur_version=2
+# SurfaceFlinger initBootProperties turns smooth corners and Mi shadows off when the old (V1) computility level is
+# 3 or lower (mist: cpu 2, gpu 1), but the control center material blur (hwui MiBlurBlend) always calls
+# SmoothCorner, whose per-thread object then does not exist: SystemUI crashed (SIGSEGV) when the control center
+# opened. 1 is the Xiaomi override that keeps them on (2 forces them off).
+persist.sys.smoothcorner_mishadow_overlay=1

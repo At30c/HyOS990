@@ -7,6 +7,7 @@
 #include <android/binder_ibinder.h>
 #include <android/binder_status.h>
 #include <hardware/gralloc1.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 #include "exynos990/graphics_backend.h"
@@ -182,12 +183,37 @@ class LegacyAllocator final : public allocator::BnAllocator {
         if (!error) error = setDimensions_(device_, *descriptor, info.width, info.height);
         if (!error) error = setFormat_(device_, *descriptor, static_cast<int32_t>(info.format));
         if (!error) error = setLayers_(device_, *descriptor, info.layerCount);
-        const uint64_t usage = static_cast<uint64_t>(info.usage);
+        uint64_t usage = static_cast<uint64_t>(info.usage);
+        if (noGpuOnlyAfbc_ && isGpuOnly(usage)) usage |= kMaliNoAfbcUsage;
         if (!error) error = setProducerUsage_(device_, *descriptor,
                                               exynos990::graphics::toProducerUsage(usage));
         if (!error) error = setConsumerUsage_(device_, *descriptor,
                                               exynos990::graphics::toConsumerUsage(usage));
         return error;
+    }
+
+    // Arm Mali gralloc private usage MALI_GRALLOC_USAGE_NO_AFBC (Gralloc1
+    // PRODUCER_USAGE_PRIVATE_1, AIDL VENDOR bit 29, passed through by
+    // toProducerUsage()). On the Exynos 9611 the Mali-G72 Vulkan driver cannot
+    // sample an imported AFBC AHardwareBuffer (black or scrambled texture in
+    // the HyperOS launcher PassBlur), and the LineageOS gralloc picks AFBC
+    // only for GPU-only buffers. Verified on the M21s: usage 0x300 allocates
+    // AFBC (alloc format bit 32), 0x20000300 and 0xb00 allocate linear.
+    static constexpr uint64_t kMaliNoAfbcUsage = 1ULL << 29;
+
+    static bool isGpuOnly(uint64_t usage) {
+        using namespace exynos990::graphics;
+        const uint64_t gpu = kAidlGpuTexture | kAidlGpuRenderTarget;
+        const uint64_t other = kAidlCpuReadMask | kAidlCpuWriteMask | kAidlComposerOverlay |
+                kAidlComposerClientTarget | kAidlComposerCursor | kAidlProtected |
+                kAidlVideoEncoder | kAidlVideoDecoder | kAidlCameraOutput | kAidlCameraInput;
+        return (usage & gpu) != 0 && (usage & other) == 0;
+    }
+
+    static bool readNoGpuOnlyAfbc() {
+        char value[PROP_VALUE_MAX] = {};
+        __system_property_get("ro.vendor.hyos.gralloc.no_gpu_only_afbc", value);
+        return std::string(value) == "true" || std::string(value) == "1";
     }
 
     void releaseAll(const std::vector<buffer_handle_t>& buffers) {
@@ -209,6 +235,7 @@ class LegacyAllocator final : public allocator::BnAllocator {
     GRALLOC1_PFN_GET_STRIDE stride_ = nullptr;
     const exynos990_gralloc_backend_t* backend_ = nullptr;
     bool ready_ = false;
+    const bool noGpuOnlyAfbc_ = readNoGpuOnlyAfbc();
 };
 
 }  // namespace

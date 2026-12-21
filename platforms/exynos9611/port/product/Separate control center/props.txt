@@ -1,0 +1,7 @@
+# MiuiSystemUI ControlCenterSettingsRepositoryImpl: DEBUG_USE_CONTROL_CENTER (this property) wins over
+# FORCE_USE_QS_PANEL, which is true on a CN "Lite 2" phone (mist: ro.config.low_ram.version=2) and would
+# keep the unified panel whatever the use_control_panel setting says. With 1 the control center is always
+# the separate panel; the settings switch to unify it again has no effect. It needs smooth corners on
+# (persist.sys.smoothcorner_mishadow_overlay=1 in HyperOS visual level), or SystemUI crashes when the control
+# center opens. Tested on the Galaxy M21s on 20/12/2026.
+debug.sysui.use_control_center=1

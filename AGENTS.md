@@ -8293,3 +8293,16 @@ User request: continue the OTA project (ShitStockMod model).
 - `scripts/graphics_build.sh` accepts any `gralloc.universal*.so`; `scripts/audio_build.sh` accepts every device of `devices/`;
   `scripts/package.sh` skips the device nodes of gzip ramdisks too (F41 boot.img).
 - Checks: the F41 policy (all CIL files of the port) compiles with `secilc` (without the `functionfs_seclabel` policycap, unknown to the host).
+
+## 20/12/2026 — AIDL allocator: GPU-only buffers without AFBC (opt-in, Exynos 9611)
+
+- `modules/exynos990/graphics_aidl/src/allocator_service.cpp`: with `ro.vendor.hyos.gralloc.no_gpu_only_afbc=1`, requests with only
+  GPU usage (no CPU, composer, protected, video or camera bits) get the Mali gralloc private usage NO_AFBC (AIDL vendor bit 29,
+  Gralloc1 PRODUCER_USAGE_PRIVATE_1, passed through by `toProducerUsage`). Without the property nothing changes (S20+).
+- Reason: the Mali-G72 Vulkan driver cannot sample an imported AFBC AHardwareBuffer, which blacked out the HyperOS 4 launcher
+  folder and control center backgrounds on the M21s. Details and evidence in `devices/f41/AGENTS.md` and `docs/aidl-graphics.md`.
+- New platform modules: `platforms/exynos9611/port/vendor/Linear GPU-only buffers` (the property) and
+  `platforms/exynos9611/port/product/Separate control center` (`debug.sysui.use_control_center=1`); `HyperOS visual level` gains
+  `persist.sys.smoothcorner_mishadow_overlay=1`.
+- Pending, not committed: the Stable-C mapper reports AFBC buffers of the LineageOS gralloc blobs as linear (modifier 0), see the
+  docs. Checks: `tests/test_port.sh` passed; the allocator was built with `scripts/graphics_build.sh f41-lineage` and tested live.

@@ -91,3 +91,25 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   S20+ notes does not block here (drawPassBlurIfNeed logs index 0 and still draws, 0x61a00c). Still missing: the glass/blur on
   the cards (tiles panel and slider stay opaque); the glass material switch made them worse and was reverted. Open: why the
   power HAL gets no hints; card blur (view-level MiBlur).
+- 20/12/2026 — Separate control center (as on the S20+): MiuiSystemUI forces the unified panel on a CN "Lite 2" phone
+  (FORCE_USE_QS_PANEL; mist sets ro.config.low_ram.version=2 and threshold 99 GB) and ignores use_control_panel; only
+  `debug.sysui.use_control_center=1` wins. With it SystemUI crashed (SIGSEGV in hwui SmoothCorner::drawSmoothCorner, from
+  MiBlurBlend) when the control center opened: SurfaceFlinger initBootProperties writes persist.sys.support_view_smoothcorner
+  (and the window/mishadow/hwui corner props) false when min(V1 cpu, gpu computility) <= 3 (mist: 2/1), and libhwui only
+  creates the per-RenderThread SmoothCorner when the view prop is true. Xiaomi override persist.sys.smoothcorner_mishadow_overlay=1
+  keeps them on. Modules: `platforms/exynos9611/port/product/Separate control center` and the overlay prop in `HyperOS visual
+  level`. Tested live; the settings switch to unify the panel again has no effect with the debug property.
+- 20/12/2026 — Black background behind folders and the control center transitions: root cause is AFBC. The LineageOS
+  gralloc.universal9611 allocates GPU-only buffers (usage 0x300, e.g. the SurfaceFlinger PassBlur target 270x585 handed to the
+  launcher) as AFBC (alloc format at +0x50 bit 32; HWC buffers 0xb00 are linear). The HyperOS 4 launcher (Flutter/Impeller on
+  Vulkan) imports that AHardwareBuffer, and the Mali-G72 Vulkan driver (1.1.213) reads AFBC as linear with modifier 0
+  (scrambled blocks, Impeller texture dump `Mi_ComposeTextures`) or as zeros with an AFBC modifier; EGL clients (hwui,
+  SurfaceFlinger) read AFBC fine, the S20+ G77 driver too. Evidence path: SurfaceFlinger PassBlur log (DEBUG_SF_PASS_BLUR poked
+  at libsurfaceflinger +0xd5dc76) shows the buffers drawn and queued; `debug.flutter.texture_dump=1` set while the launcher runs
+  dumps the Impeller textures to /sdcard/texture_dump; a handle probe showed the alloc format. Ruled out on the way: Lite mode,
+  blur algorithm (GaussianV2 is already the SurfaceFlinger choice), V1 levels, Impeller GLES backend, rt_alias, onscreen backdrop,
+  SurfaceFlinger on Vulkan (black screen). Fix: the AIDL allocator adds the Mali private usage NO_AFBC (bit 29) to GPU-only
+  requests when `ro.vendor.hyos.gralloc.no_gpu_only_afbc=1` (module `platforms/exynos9611/port/vendor/Linear GPU-only
+  buffers`); tested live (allocator bound from a tmpfs, since /data is nosuid and init cannot transition from it): folders open
+  over the blurred wallpaper. During the tests a crash loop of framework restarts triggered RescueParty (reboot,rescueparty, no
+  data or settings lost); persist.sys.disable_rescue=true was set for the rest of the live tests and removed afterwards.

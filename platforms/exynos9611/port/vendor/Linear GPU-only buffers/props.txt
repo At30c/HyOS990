@@ -1,0 +1,9 @@
+# Read by the HyOS990 AIDL allocator (modules/exynos990/graphics_aidl/src/allocator_service.cpp): requests with
+# only GPU usage (no CPU, composer, video or camera bits) get the Mali gralloc private usage NO_AFBC (bit 29).
+# The LineageOS gralloc.universal9611 picks AFBC only for GPU-only buffers (usage 0x300 -> alloc format bit 32;
+# 0xb00 and 0x20000300 -> linear), and the Mali-G72 Vulkan driver reads an imported AFBC AHardwareBuffer as
+# garbage or zeros. The HyperOS 4 launcher (Flutter/Impeller on Vulkan) samples the SurfaceFlinger PassBlur
+# buffer that way, so folders and the control center opened over a black background. Tested on the Galaxy M21s
+# on 20/12/2026.
+@vendor/build.prop
+ro.vendor.hyos.gralloc.no_gpu_only_afbc=1

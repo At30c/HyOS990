@@ -296,3 +296,20 @@ The system-wide mapper on the device was not replaced yet: it changes with the n
 Open, not changed: the AIDL allocator returns the gralloc1 `getStride` to BufferQueue (1472 for a
 1440x1080 NV21 preview buffer), while the buffer and the private handle use 1440. Clients that
 compute the chroma offset as stride x height (the MIVI engine) overrun the buffer.
+
+## AFBC and the LineageOS gralloc blobs (20/12/2026)
+
+The LineageOS `gralloc.universal990` (S20+) and `gralloc.universal9611` (M21s) are the same Arm Mali gralloc code base: the
+64-bit internal (+0x48) and alloc (+0x50) formats keep the base format in the low word and the AFBC flags in bits 32..37
+(`validate_lock_input_parameters` refuses a lock when bit 32 of +0x50 is set; `get_supported_format` clears bits 32/33/34/35 for
+BASIC/SPLITBLK/WIDEBLK/TILED_HEADERS; names from Arm's `mali_gralloc_formats.h`, Apache-2.0). They pick AFBC only for GPU-only
+buffers: on the M21s usage 0x300 gives `0x0000000100000001` (RGBA_8888 + AFBC_BASIC), 0xb00 and 0x20000300 (private bit 29,
+NO_AFBC) give `0x1`.
+
+- Allocator (committed): `ro.vendor.hyos.gralloc.no_gpu_only_afbc=1` makes GPU-only requests linear. Set by the exynos9611
+  platform only, because the Mali-G72 Vulkan driver cannot sample an imported AFBC AHardwareBuffer (HyperOS launcher PassBlur).
+- Mapper (pending): `y2sDrmModifier()` treats `0x0000000100000001` as linear (the high word was read as a harmless extension;
+  the low-word AFBC bits 16..24 came from the earlier Samsung stock gralloc), so PIXEL_FORMAT_MODIFIER says 0 for AFBC buffers
+  of the LineageOS blobs on both devices. A decoder for bits 32..37 was written and tested on the M21s (it then reported
+  `0x0800000000000011`, AFBC 16x16 + YTR), but it does not help the G72 (zeros instead of garbage) and it changes what the S20+
+  clients receive, so it was not committed; test it on the S20+ first.
