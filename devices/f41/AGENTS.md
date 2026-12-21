@@ -123,3 +123,10 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   persist.sys.background_blur_supported=false (live only): 7.6 ms draw, ~1 pass per frame, SurfaceFlinger late frames 465/496
   -> 284/619. Blur stays on in the builder by the owner's decision: in Lite 1 the user can turn it off in Settings. com.miui.voiceassist used
   9 s of CPU in 20 s in the background (not investigated).
+- 21/12/2026 — Device features: new module `devices/f41/port/product/Device features` (apply.sh + features.txt) replaces
+  values in the donor mist.xml: 60 Hz only (support_max_fps, smart fps off, fpsList [60]), battery_capacity_typ 6000
+  (charge_full_design on the phone), no NFC/SE route, IR, Hall sensor, heart rate sensor or LED color (sensorservice and
+  /sys/class/leds checked), single-band GNSS, no LHDC. Missing names fail the build; reapplying gives the same file;
+  tests/test_port.sh passed. Applied live through a bind mount (tmpfs, system_file label) and a framework restart; not built.
+  Left as is on purpose: support_12bit_backlight (brightness already works with backlightBit 8), display_width and the knock
+  area, AOD, camera and display-effect keys (to revisit with the camera and display feature work).

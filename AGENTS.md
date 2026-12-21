@@ -8316,3 +8316,11 @@ adds restrictions such as the forced QS panel (MiuiSystemUI FORCE_USE_QS_PANEL) 
 owner tested Lite 1 live on the M21s (4 GB) and found it as smooth as Lite 2; removing the Lite props made animations lag.
 Checks: `tests/test_port.sh` passed. Not built or flashed. The app lag on the M21s comes from the HyperOS view blur on the
 Mali-G72 (record in `devices/f41/AGENTS.md`); the blur stays on by the owner's decision (in Lite 1 it can be turned off in Settings).
+
+## 21/12/2026 — f41: device features module
+
+`devices/f41/port/product/Device features` adapts the donor `product/etc/device_features/mist.xml` to the M21s/F41
+hardware from a `features.txt` list (name=value or name=[items]); every name must already exist, so a donor update
+cannot drop a change silently. Reason: HyperOS offered 120 Hz, NFC, IR and other hardware the phone lacks. Checks:
+dry run on the real file (same output when reapplied, balanced XML), `tests/test_port.sh`. Applied live on the M21s
+through a bind mount; not built. Details in `devices/f41/AGENTS.md`.

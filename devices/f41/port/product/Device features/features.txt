@@ -1,0 +1,21 @@
+# Values replaced in product/etc/device_features/mist.xml. Format: name=value, or name=[a,b] for arrays.
+# Every name must already exist in the donor file (the module fails otherwise). Checked on the M21s on 21/12/2026.
+# 60 Hz Super AMOLED panel (mist: 120 Hz with smart fps): no refresh rate options for modes the panel lacks.
+support_max_fps=60
+support_smart_fps=false
+smart_fps_value=60
+fpsList=[60]
+# 6000 mAh battery (charge_full_design 6000000 on the device; mist 5000).
+battery_capacity_typ=6000
+# No NFC/secure element, IR blaster, Hall sensor, heart rate sensor or notification LED (sensorservice, sysfs leds).
+support_nfc=false
+support_se_route=false
+support_ir=false
+support_hall_sensor=false
+support_heartbeat_rate=false
+support_led_color=false
+# Single-band (L1) GNSS.
+support_dual_gps=false
+# The Samsung Bluetooth stack has no LHDC codec.
+support_lhdc=false
+support_lhdc_offload=false
