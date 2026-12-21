@@ -8351,3 +8351,12 @@ on the M21s; `tests/test_port.sh`; the f41 plan lists the modules. Not built. De
 in `lib` (Exynos 9611, ARM32 audio HAL). Reason: reuse the MiSound Dolby control on the M21s/F41. Checks:
 `tests/test_port.sh`, the plans of f41 and y2slte list the module, apply.sh dry run on the real f41 vendor files,
 live load of the ARM32 wrapper in the M21s audio HAL. Not built. Details in `devices/f41/AGENTS.md`.
+
+## 21/12/2026 — ShitBootloader menu in the packages of a device (`BOOTLOADER_MENU`)
+
+New optional device key `BOOTLOADER_MENU=yes` (`scripts/device.sh`, `docs/porting.md`): after signing boot.img, `scripts/package.sh`
+runs the build of the ShitBootloader repository (`HYOS_SBL_DIR`, default `../ShitBootloader`) over it, so its menu is `/init` on the same
+kernel (no kexec), and signs the result with the project key. It refuses a missing ShitBootloader and a port with the Exynos 990 kernel
+slots. Set for `f41`; the S20+ keeps the loader and does not change. Reason: a new f41 package removed the menu from the phone.
+Checks: new cases in `tests/test_package.sh`; the package, build, platform firmware, shared device and stamp suites pass; real f41 kernel ZIP
+compared with the boot of the phone (same kernel, DTB and ramdisk). No full package built or flashed.

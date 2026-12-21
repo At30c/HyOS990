@@ -128,6 +128,7 @@ PORT_CONFIG=platforms/<platform>/port.conf
 | `PARTITIONS` | Partitions the port may change and the OTA payload carries; every partition of `scripts/port.conf` must be listed (the port refuses others) |
 | `SUPER_SIZE`, `SUPER_GROUP`, `SUPER_GROUP_SIZE` | Factory dynamic partition layout (`META/dynamic_partitions_info.txt` of the stock firmware) |
 | `AVB_DIR`, `AVB_VBMETA` | Factory vbmeta (patched to flags 3) and footer templates of boot and dtbo |
+| `BOOTLOADER_MENU` | (optional) `yes`: `package.sh` puts the ShitBootloader menu (repository in `HYOS_SBL_DIR`, default `../ShitBootloader`) as `/init` of the boot.img, on the same kernel, without kexec. Not together with the kernel slots of the Exynos 990 platform |
 | `NFC_CHIP`, `HAPTICS`, `ESIM_SLOT` | Hardware that turns platform modules on through `REQUIRES=` (`slsi`, `cs40l25`, `2` on the S20+); empty: the device does not have it |
 | `PANEL_WIDTH`, `PANEL_HEIGHT` | Native panel mode in pixels (FOD scaling, touch scaling, `persist.sys.miui_default_resolution`) |
 | `PANEL_DENSITY` | HyperOS density (`ro.sf.lcd_density`); pick the one that gives about 392 dp, the width nezha is drawn for (588 on a 1440 px panel) |

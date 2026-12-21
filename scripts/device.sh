@@ -130,6 +130,7 @@ hyos_load_device() {
     esac
     [[ $HYOS_DEV_PARTITIONS =~ ^[a-z0-9_]+( [a-z0-9_]+)*$ ]] || { echo "Error: devices/$d/device.conf: PARTITIONS must be partition names separated by single spaces." >&2; return 1; }
     [[ $HYOS_DEV_SUPER_SIZE =~ ^[0-9]+$ && $HYOS_DEV_SUPER_GROUP_SIZE =~ ^[0-9]+$ ]] && (( HYOS_DEV_SUPER_GROUP_SIZE <= HYOS_DEV_SUPER_SIZE )) || { echo "Error: devices/$d/device.conf: SUPER_SIZE and SUPER_GROUP_SIZE must be byte counts, the group not above super." >&2; return 1; }
+    [[ ${HYOS_DEV_BOOTLOADER_MENU:-} =~ ^(yes)?$ ]] || { echo "Error: devices/$d/device.conf: BOOTLOADER_MENU must be yes or empty." >&2; return 1; }
     [[ -z ${HYOS_DEV_KERNEL_DEVICE_PATCHES:-} || -d $HYOS_ROOT_DIR/$HYOS_DEV_KERNEL_DEVICE_PATCHES ]] || { echo "Error: devices/$d/device.conf: KERNEL_DEVICE_PATCHES=$HYOS_DEV_KERNEL_DEVICE_PATCHES is not a directory." >&2; return 1; }
     export HYOS_DEVICE_DIR="$HYOS_ROOT_DIR/devices/$d" HYOS_PLATFORM_DIR="$HYOS_ROOT_DIR/platforms/$HYOS_DEV_PLATFORM" \
         HYOS_DEVICE_LAYERS=$layers

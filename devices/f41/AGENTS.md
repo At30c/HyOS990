@@ -212,4 +212,12 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   put the SBL in the f41 boot image yet: a new boot flash from the packages removes it.
 - 21/12/2026 — ShitBootloader 0.3.6 on the M21s (boot SHA-256 7a165c3859e50c87...). 0.3.5 made the menu show during the countdown (confirmed by the
   owner; the dpu20 pan does not set up the DECON window), the failed boot counter reads confirmed boots correctly, and 0.3.6 swaps red and
-  blue (the selection was orange). Pending: the owner's check of the colors, taps and Volume +/-.
+  blue (the selection was orange). Confirmed by the owner:
+  colors, pause by touch, tap on "Boot system", Volume + (OrangeFox) and Volume - (Download). Vibration in the menu is not felt (60 ms pulse,
+  probably too short for this motor); left out by the owner's choice.
+- 21/12/2026 — The packages keep the ShitBootloader: `BOOTLOADER_MENU=yes` in `device.conf` makes `scripts/package.sh` put the menu in the
+  boot.img of every f41 package (recovery ZIP, Odin, kernel ZIP). Checked with a kernel ZIP: kernel, DTB and ramdisk identical to the boot
+  running on the phone (SBL 0.3.6), only the AVB signature differs (project key). Not flashed. The port work_dir is incomplete (new modules not
+  applied yet), so that check used the fstab of the installed boot. Also found: `out/kernel/out-lineage/f41` was older than the installed kernel (before
+  KernelSU-Next v3.4.0-legacy); it now holds the output of Actions run 50690406015, the Image of the phone (db0b75d4d22dea0d...), whose
+  series is the one in the repository.

@@ -397,6 +397,8 @@ downloads. `out/` is ignored by Git.
    If an update or the loader fails, `bash scripts/rescue_zip.sh <device> --boot BOOT.img --dtbo DTBO.img`
    makes two recovery ZIPs: a plain boot.img with the slots unchanged, and the same plus a return to
    slot `_a`.
+   A device with `BOOTLOADER_MENU=yes` (Galaxy M21s/F41) has no loader: `package` puts the ShitBootloader menu
+   (same `HYOS_SBL_DIR`) as `/init` of its own boot.img, on the same kernel.
 9. `package`: `scripts/package.sh` generates the AP `.tar.md5` (Odin), the recovery zip (AOSP
    updater) and the kernel zip in `out/package/<device>/`.
 

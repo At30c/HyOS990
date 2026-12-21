@@ -9,7 +9,7 @@ mkdir -p "$work/scripts" "$work/bin"
 cp -- "$ROOT/scripts/package.sh" "$ROOT/scripts/progress.sh" "$ROOT/scripts/patch_vbmeta.sh" "$work/scripts/"
 cp -- "$ROOT/scripts/device.sh" "$work/scripts/"
 cp -r -- "$ROOT/devices" "$ROOT/platforms" "$work/"
-export HYOS_OUT_DIR="$work/out" HYOS_PROGRESS=0
+export HYOS_OUT_DIR="$work/out" HYOS_TOOLS_DIR="$work/tools" HYOS_PROGRESS=0
 cat > "$work/scripts/dependencies.sh" <<'MOCK'
 export PATH="$ROOT/bin:$PATH"
 hyos_check_dependencies() { :; }
@@ -195,6 +195,32 @@ fi
 grep -q 'without an EROFS mount for /product' "$work/fstab-invalid.log"
 cp "$work/fstab-good" "$fstab_lte"
 echo 'OK: packaging refuses an incomplete port and an fstab without EROFS Product'
+# BOOTLOADER_MENU=yes: the ShitBootloader (simulated) wraps the signed boot.img; without the key it is never called.
+menu_slots="$HYOS_OUT_DIR/port/y2s/fs/system/system/etc/hyos990"
+mkdir -p "$work/sbl-repo/scripts"
+cat > "$work/sbl-repo/scripts/build.sh" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $1 == --base && $3 == --model && $5 == --out ]]
+mkdir -p "$6"; { printf 'sbl-%s:' "$4"; cat -- "$2"; } > "$6/ShitBootloader_$4.img"
+touch "$6/ShitBootloader_$4.zip"
+MOCK
+kernel_zip() { HYOS_SBL_DIR="$1" bash "$work/scripts/package.sh" build --device y2s --format kernel --output "$2" > "$2.log" 2>&1; }
+kernel_zip "$work/missing-sbl" "$work/menu-off" || { cat "$work/menu-off.log"; exit 1; }
+conf_menu="$work/devices/y2s/device.conf"; cp "$conf_menu" "$work/device-good.conf"
+printf '\nBOOTLOADER_MENU=yes\n' >> "$conf_menu"
+kernel_zip "$work/sbl-repo" "$work/menu-on" || { cat "$work/menu-on.log"; exit 1; }
+[[ $(unzip -p "$work/menu-on/"*.zip boot.img) == "sbl-G986B:$(unzip -p "$work/menu-off/"*.zip boot.img)" ]]
+if kernel_zip "$work/missing-sbl" "$work/menu-missing"; then echo 'FAILED: packaged without the ShitBootloader' >&2; exit 1; fi
+grep -q 'ShitBootloader not found' "$work/menu-missing.log"
+mkdir -p "$menu_slots"; printf slot > "$menu_slots/boot_slot.img"
+if kernel_zip "$work/sbl-repo" "$work/menu-slots"; then echo 'FAILED: menu and kernel slots together' >&2; exit 1; fi
+grep -q 'use only one of them' "$work/menu-slots.log"
+rm "$menu_slots/boot_slot.img"
+{ cat "$work/device-good.conf"; printf '\nBOOTLOADER_MENU=maybe\n'; } > "$conf_menu"
+if kernel_zip "$work/sbl-repo" "$work/menu-invalid"; then echo 'FAILED: invalid BOOTLOADER_MENU accepted' >&2; exit 1; fi
+cp "$work/device-good.conf" "$conf_menu"
+echo 'OK: BOOTLOADER_MENU wraps the boot.img, only when set, and refuses invalid setups'
 # The second run must wait, without deleting the work of the first one.
 concurrent="$work/concurrent"
 mkdir -p "$concurrent/.work"

@@ -208,6 +208,24 @@ if $with_kernel; then
         --kernel "$kernel/Image" --dtb "$kernel/dtb.img" --ramdisk "$work/ramdisk.new" "${fatal_args[@]}"
     # AVB footer (hash) signed with the project key, at the factory partition size.
     "$ROOT/scripts/avb.sh" sign "$work/boot.img" boot "$avb_dir/boot.toml" --fixed-size || fail 'AVB signing of boot failed.'
+    # BOOTLOADER_MENU=yes (device.conf): the ShitBootloader menu (separate repository, HYOS_SBL_DIR,
+    # default ../ShitBootloader) becomes /init of this same boot.img and starts the original init;
+    # same kernel, no kexec (the S20+ uses the loader of scripts/kernel_slot.sh instead).
+    if [[ ${HYOS_DEV_BOOTLOADER_MENU:-} == yes ]]; then
+        [[ ! -f $port/fs/system/system/etc/hyos990/boot_slot.img ]] ||
+            fail 'BOOTLOADER_MENU=yes and kernel slots in the port: use only one of them.'
+        sbl=${HYOS_SBL_DIR:-"$ROOT/../ShitBootloader"}
+        [[ -f $sbl/scripts/build.sh ]] || fail "ShitBootloader not found in $sbl (HYOS_SBL_DIR)."
+        info '- boot.img: ShitBootloader menu as /init'
+        SBL_NDK_DIR="${SBL_NDK_DIR:-$HYOS_TOOLS_DIR/audio/ndk-r25c}" bash "$sbl/scripts/build.sh" \
+            --base "$work/boot.img" --model "$HYOS_DEV_MODEL" --out "$work/sbl" || fail 'ShitBootloader build failed.'
+        sbl_images=("$work"/sbl/*.img)
+        [[ ${#sbl_images[@]} == 1 && -f ${sbl_images[0]} ]] || fail 'One boot.img expected from the ShitBootloader build.'
+        mv -f -- "${sbl_images[0]}" "$work/boot.img"
+        rm -rf -- "$work/sbl"
+        # The SBL build signs with its own key; the footer goes back to the project key.
+        "$ROOT/scripts/avb.sh" sign "$work/boot.img" boot "$avb_dir/boot.toml" --fixed-size || fail 'AVB signing of the ShitBootloader boot failed.'
+    fi
     # dtbo.img is the one of this device; a shared ROM also gets dtbo-<other>.img (the Image is the
     # same for every model: the model option only selects the overlays).
     cp -- "$kernel/dtbo.img" "$work/dtbo.img"
