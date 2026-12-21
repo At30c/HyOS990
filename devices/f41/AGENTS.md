@@ -158,3 +158,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   wallet/payment stack go: `product/` and `system_ext/No Qualcomm, Chinese and payment apps` (66 packages disabled live,
   framework restarted, no crash; Gboard stays default; SIM 1 was already out of service before, registration denied).
   Not built.
+- 21/12/2026 — Sound effects: mist MiSound investigated (`docs/misound-exynos9611.md`). The CPU engine `libmis6.so` is
+  portable but AArch64 only, while the M21s audio HAL is Samsung's closed ARM32 blob (kernel/drivers are 64-bit); on the
+  mist itself the CPU engine only handles hearing compensation, ear canal scan, Sound ID and a 10-band EQ (the rest is
+  Qualcomm DSP). Plan: 32-bit effect + 64-bit libmis6 service over shared memory. Nothing built.
