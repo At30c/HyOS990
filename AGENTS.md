@@ -8315,4 +8315,4 @@ from the threshold and MiuiBooster gives the level from the version (miuix `Devi
 adds restrictions such as the forced QS panel (MiuiSystemUI FORCE_USE_QS_PANEL) and no Xiaomi multi-window. Reason: the
 owner tested Lite 1 live on the M21s (4 GB) and found it as smooth as Lite 2; removing the Lite props made animations lag.
 Checks: `tests/test_port.sh` passed. Not built or flashed. The app lag on the M21s comes from the HyperOS view blur on the
-Mali-G72 (record in `devices/f41/AGENTS.md`); the blur stays on for now.
+Mali-G72 (record in `devices/f41/AGENTS.md`); the blur stays on by the owner's decision (in Lite 1 it can be turned off in Settings).

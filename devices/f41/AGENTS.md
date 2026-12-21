@@ -121,5 +121,5 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   1053 MHz max; load 80-92 %, 74 °C); perfetto showed every app frame late, ~36 ms draw and ~20 render passes per frame (the
   HyperOS view blur), RenderThread asleep waiting on the GPU in queueBuffer/eglSwap. With
   persist.sys.background_blur_supported=false (live only): 7.6 ms draw, ~1 pass per frame, SurfaceFlinger late frames 465/496
-  -> 284/619. Blur is still on in the builder; options: view blur off on the 9611 or a cheaper blur. com.miui.voiceassist used
+  -> 284/619. Blur stays on in the builder by the owner's decision: in Lite 1 the user can turn it off in Settings. com.miui.voiceassist used
   9 s of CPU in 20 s in the background (not investigated).
