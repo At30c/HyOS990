@@ -169,3 +169,15 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   libswdap_hyos.so and libswdap.so and DlbDlbEffect answered descriptors; audioserver could not read the Dolby props
   (vendor_default_prop label), which the module relabels at build time, so MiSound's Dolby switch needs the next image.
   Dry run of apply.sh on the real f41 vendor files passed. Mounts removed afterwards. Not built.
+- 21/12/2026 — Virtual A/B status (read-only check on the M21s). In place: slot `_a` partitions in super (metadata slot
+  count 2, groups group_basic_a/_b), slotselect mounts (system_a ... on dm), `ro.build.ab_update` and the mist
+  `ro.virtual_ab.*` props (compression, xor, userspace snapshots, batch writes and io_uring all true), the AIDL
+  IBootControl registered, update_engine_lazy present, /metadata/ota with an empty state. Missing for a real OTA:
+  (1) kernel 4.14 has no `dm-user` (snapuserd for compressed/userspace snapshots) and no io_uring; `DM_SNAPSHOT=y`, so
+  either port drivers/md/dm-user.c (1140 lines, from the 4.19 lineage-universal9830 tree) or build f41 OTAs as legacy
+  Virtual A/B (compression and userspace snapshots off for this device, payload with --no-vabc); the io_uring prop
+  should go false either way (the nezha donor had it false); (2) the slot is fixed by the kernel command line
+  (`androidboot.slot_suffix=_a`), with no slot choice from misc (the S20+ kernel patch) and no ShitBootloader, so slot
+  `_b` would never boot; (3) a single boot partition (kernel updates need the S20+ style slot kernels);
+  (4) the OrangeFox_f41 recovery has no A/B awareness or decryption (/data does not mount), so no rescue path besides a
+  Heimdall reflash. The KernelSU `bootctl` only speaks HAL 1.0 and cannot query the AIDL HAL. Nothing changed.
