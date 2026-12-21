@@ -8360,3 +8360,13 @@ kernel (no kexec), and signs the result with the project key. It refuses a missi
 slots. Set for `f41`; the S20+ keeps the loader and does not change. Reason: a new f41 package removed the menu from the phone.
 Checks: new cases in `tests/test_package.sh`; the package, build, platform firmware, shared device and stamp suites pass; real f41 kernel ZIP
 compared with the boot of the phone (same kernel, DTB and ramdisk). No full package built or flashed.
+
+## 21/12/2026 — Double tap to wake over the always-on display (`port/product/Touch low power during AOD`)
+
+New shared module (every platform): a static framework RRO, HyosTouchAodOverlay, with
+`config_powerDecoupleInteractiveModeFromDisplay=true`. Reason: the LineageOS libperfmgr power HAL of the S20+ and M21s vendors
+opens the touchscreen on the INTERACTIVE hint, which PowerManagerService sent whenever the display left OFF, including the
+HyperOS AOD in DOZE, so double tap to wake did not work over the AOD (reported on the M21s; same chain on the S20+). Checks: the
+module builds and its APK carries only that bool; plan of f41, y2s and y2slte lists it; tests/test_port.sh; tested on the M21s
+with the same resource bind-mounted (owner confirmed). Not tested on the S20+. Details in docs/d2tw-aod-samsung.md. Same day
+(device layer): `devices/f41/port/vendor/Fingerprint on HyperOS` (persist.vendor.sys.fp.vendor, see devices/f41/AGENTS.md).

@@ -225,3 +225,12 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   `rounded_corner_radius{,_top,_bottom}` (SurfaceFlinger showed 60/48 px, the panel radii set by `Panel calibration`; mist: 144 px), which
   looked square. Now 40 dp (110 px) in the four corners; the screen corner masks keep 60/48 px (separate images). Tested with the rebuilt
   DevicesAndroidOverlay bind-mounted and a framework restart, confirmed by the owner. Goes into the next product image.
+- 21/12/2026 — Fingerprint: Settings had no fingerprint entry although the LineageOS Samsung AIDL HAL (EGISTEC ET520, rear) was
+  registered; HyperOS FingerprintServiceStubImpl.isFpHardwareDetected() needs `persist.vendor.sys.fp.vendor`. New module
+  `devices/f41/port/vendor/Fingerprint on HyperOS` (value ET520, the sysfs sensor name). Tested live with setprop: the entry
+  appeared, the owner enrolled a finger and unlocked with it. Goes into the next vendor image.
+- 21/12/2026 — Double tap to wake over the AOD: the touchscreen (Melfas MSS100) went back to normal mode when the AOD put the
+  display in DOZE (power HAL INTERACTIVE hint), so double tap only worked with the screen fully off. Fixed for every device by
+  `port/product/Touch low power during AOD` (docs/d2tw-aod-samsung.md); confirmed by the owner with the resource bind-mounted.
+  Pending: the HyperOS double tap switch has no effect here (no ITouchFeature HAL; the exynos990 module could serve the Melfas
+  driver, which has `aot_enable`, `singletap_enable` and `glove_mode`).

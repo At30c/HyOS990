@@ -106,3 +106,5 @@ New entries for this device go below, newest last.
   - `docs/install.md`: same steps for both models, with a table of the recovery files.
   - Pending: any test on an SM-G986B, including its CACHE size (the image is for 600 MiB, the size on
     the y2slte).
+- 21/12/2026 — `port/product/Touch low power during AOD` applies here too: the same libperfmgr powerhint reopens the touchscreen
+  when the AOD puts the display in DOZE, so double tap to wake should now work over the AOD. Not tested on the S20+ yet.

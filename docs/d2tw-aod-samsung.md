@@ -128,3 +128,26 @@ its start), a 17.5 KB `TFPS` parameter table at `0x31000` (no code) and a 720-by
 the file does not contain; the LP dump writer and the gesture code were not found in the flash
 code (no 10-byte ring indexing, no `0xF4`/`0x3A6` constants), so they are probably in that ROM and
 the meaning of `04` cannot be read statically from this file.
+
+## Double tap over the always-on display (21/12/2026)
+
+Report on the Galaxy M21s: double tap to wake worked with the screen off but not with the HyperOS AOD
+showing; the S20+ has the same chain. Both LineageOS vendors use the libperfmgr power HAL, whose
+`powerhint.json` writes `/sys/class/sec/tsp/input/enabled` = 1 on the `INTERACTIVE` hint and 0
+otherwise, and `aot_enable,1` on the `DOUBLE_TAP_TO_WAKE` mode (sent by PowerManagerService at start).
+A closed touchscreen with `aot_enable,1` sits in low power and reports a double tap as `KEY_WAKEUP`
+(Melfas `mss100` on the M21s, `sec_ts` on the S20+).
+
+Live check on the M21s (polling `enabled` and the wakefulness): after power off, `Dozing` with
+`enabled=0`, and when the AOD switched the display to `DOZE` (~0.4 s later) `enabled` went back to 1 while
+still `Dozing`, so the touchscreen was in normal mode and a double tap was two plain taps. With the
+default `config_powerDecoupleInteractiveModeFromDisplay=false`, PowerManagerService sends `INTERACTIVE`
+from the display state, and `DOZE` counts as not inactive.
+
+Fix: `port/product/Touch low power during AOD`, a static RRO for `android` with
+`config_powerDecoupleInteractiveModeFromDisplay=true`; the `INTERACTIVE` hint then follows the
+wakefulness (`Dozing` = not interactive). Tested on the M21s with the same resource in a bind-mounted
+DevicesAndroidOverlay and a framework restart: `Dozing` kept `enabled=0` over the AOD, and the owner
+confirmed double tap wakes from the AOD. Not tested on the S20+. On the M21s the switch in HyperOS
+settings does not reach the driver yet (no `ITouchFeature` HAL there; `aot_enable` comes only from the
+AOSP `double_tap_to_wake` mode).

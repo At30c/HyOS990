@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- HyOS990: the power HAL INTERACTIVE hint follows the wakefulness, not the display state, so the
+         touchscreen stays closed (low power, double tap to wake) while the HyperOS AOD shows in DOZE. -->
+    <bool name="config_powerDecoupleInteractiveModeFromDisplay">true</bool>
+</resources>

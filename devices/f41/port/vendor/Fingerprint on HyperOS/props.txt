@@ -1,0 +1,5 @@
+# FingerprintServiceStubImpl.isFpHardwareDetected() (miui-services) only considers the fingerprint present when
+# persist.vendor.sys.fp.vendor is non-empty and not "none"; Xiaomi HALs set it, the LineageOS Samsung HAL does not, so
+# Settings showed no fingerprint entry (21/12/2026). Value: the sensor in /sys/class/fingerprint/fingerprint/name (rear
+# EGISTEC ET520 capacitive reader, no FOD props). Same fix as the S20+ vendor/Samsung fingerprint on HyperOS module.
+persist.vendor.sys.fp.vendor=ET520
