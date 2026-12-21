@@ -125,7 +125,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   9 s of CPU in 20 s in the background (not investigated).
 - 21/12/2026 — Device features: new module `devices/f41/port/product/Device features` (apply.sh + features.txt) replaces
   values in the donor mist.xml: support_max_fps and smart_fps_value removed (Settings drops the refresh rate option; owner's
-  choice), is_only_support_keycode_goto removed (the HyperOS AOD app offered only the 10 s tap mode), battery_capacity_typ 6000
+  choice), is_only_support_keycode_goto removed (the HyperOS AOD app offered only the 10 s tap mode; the owner confirmed
+  every AOD mode is offered after the live test), battery_capacity_typ 6000
   (charge_full_design on the phone), no NFC/SE route, IR, Hall sensor, heart rate sensor or LED color (sensorservice and
   /sys/class/leds checked), single-band GNSS, no LHDC. Missing names fail the build; reapplying gives the same file;
   tests/test_port.sh passed. Applied live through a bind mount (tmpfs, system_file label) and a framework restart; not built.
