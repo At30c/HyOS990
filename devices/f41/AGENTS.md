@@ -199,3 +199,9 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   init.exynos990.rc.
   Order: 1) SBL as /init of the current kernel (menu, recovery, Download, logs; no kexec), 2) rescue module and slot files,
   3) loader kernel and kexec. Unknown until tested: PSCI v0.1 CPU handling on kexec, the panel hand-over and TEEGRIS after the loader.
+- 21/12/2026 — ShitBootloader stage 1 image built, **not flashed or tested**: `ShitBootloader/scripts/build.sh --base <installed boot>
+  --model F415F`, output in `out/shitbootloader/f41/` (.img, recovery .zip, and `boot_original_backup.img`, the boot read from the phone,
+  SHA-256 264faf69f0360e1e..., equal to the partition). Checked: kernel, DTB, command line and
+  addresses identical to the installed boot, original init intact as `/init.android`, `hyos990.ab` kept, AVB footer present, partition
+  size; the installed kernel meets the SBL requirements. Image SHA-256 4ef296e15c7c1017... To check on the first boot:
+  menu drawing, touch, volume keys, vibration, screen kept until the boot animation, /cache/shitbootloader logs.
