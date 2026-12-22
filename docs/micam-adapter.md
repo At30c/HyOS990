@@ -1568,3 +1568,74 @@ Built and audited (`scripts/micam_adapter_build.sh y2slte`: host tests, static a
 `hyos_mapper_nv12m_chroma`, the adapter's NEEDED did not change). Not tested on a device: the import on the mapper 4.0, the
 engine's mappings (whether `data[0]` is still the image fd of the Arm handle), the recording with the Exynos Codec2 encoders
 (NV12M input) and the photo frame helpers (`swapChroma`, `copyFrame`: chroma right after the luma in `data[0]`).
+
+## Hardware JPEG (SMFC, 22/12/2026)
+
+The photo graphs end in rodin's `swjpegencode`, whose `mialgo::JpegCompressor` encoded the 12 MP frame on one CPU core with the
+vendor libjpeg-turbo 2.1.5.1 (`JDCT_IFAST`). The Exynos 990 has a JPEG encoder block, SMFC ("Still MFC", kernel driver
+`exynos-jpeg`, `drivers/media/platform/exynos/smfc`, `/dev/video12`, labeled `video_device`, which `hal_camera` may already open
+and ioctl). Two new pieces move the encoding there, without Samsung's `libhwjpeg` (our own client on the driver's V4L2 interface):
+
+- **`src/hwjpeg.{h,cpp}`**, the SMFC client: I420 in one buffer (`V4L2_PIX_FMT_YUV420`, no stride: the driver puts Cb right after
+  the luma and Cr a quarter later) on the OUTPUT queue, JPEG on CAPTURE (the formats choose compression), the caller's quantization
+  tables through the driver's `V4L2_CID_JPEG_QTABLES2` (luma then chroma, zig-zag order like the driver's default tables, which
+  replaces its quality factor), 4:2:0 chroma, user-pointer buffers (vb2 dma-sg pins them and syncs the caches), one open of the
+  device per photo. The hardware writes the whole stream (SOI, DQT, DHT, SOF0, SOS, data, EOI) with the annex K Huffman tables. The
+  driver programs no stream size limit for compression, so the output buffer is 4 bytes per pixel plus 1 MiB (the raw 4:2:0 image
+  is 1.5; real photos are well under 1).
+- **`service/jpeg_compat.cpp`**, the libjpeg entry points `jpeg_start_compress`, `jpeg_write_raw_data`, `jpeg_finish_compress`,
+  `jpeg_abort_compress` and `jpeg_destroy_compress`, defined and exported by `hyos_micam_service` like the mapper entry points, so
+  `swjpegencode` (and any other library of the process) binds to them; libjpeg's own definitions are reached through
+  `dlopen("libjpeg.so")`. The disassembly of `swjpegencode` gives the flow: `jpeg_CreateCompress(cinfo, 62, 520)`, `jpeg_mem_dest`,
+  `jpeg_set_quality(q, TRUE)`, YCbCr raw data with luma 2x2 and chroma 1x1, `jpeg_start_compress`, EXIF as APP1 and the ICC
+  profile as APP2 (`jpeg_write_marker`), one `jpeg_write_raw_data` per 16 luma rows driven by `next_scanline`, then
+  `jpeg_finish_compress`; `static_assert`s pin the struct layout it was built with (size 520, `comp_info` 88, `raw_data_in` 256,
+  `next_scanline` 304). libjpeg's `jpeg_start_compress` still runs (SOI and JFIF APP0), the markers still go through libjpeg into
+  the destination, the rows are copied into an I420 image, and at the finish the hardware stream after its SOI and any APPn
+  (`src/jpeg_stream.h`, `findBody`: one baseline frame of the right size, the EOI found from the end) is written through the
+  caller's destination manager, followed by `term_destination` and `jpeg_abort_compress`, as libjpeg's finish does. The
+  quantization tables are libjpeg's own (`jpeg_set_quality`), so the quality is the one the request asked for.
+
+Taken by the hardware: raw 4:2:0 YCbCr, 8-bit, one sequential Huffman scan, no restart markers, tables 0 (luma) and 1 (chroma),
+even sizes of 16 to 16368 pixels, at least 1 MP (thumbnails stay on libjpeg). Anything else, a hardware failure or a stream that
+does not parse hands the rows already received to libjpeg, which finishes the photo. `/data/vendor/camera/hyos_jpeg_software`
+present keeps every compression on libjpeg (for an A/B test). Logs: `logcat -s HyosJpeg HyosSmfc` (one line per photo with the
+hardware time, the row copy time and the stream size).
+
+Checks: `tests/jpeg_stream_test.cpp` (host, in `scripts/micam_adapter_build.sh`): annex K tables in zig-zag order equal the
+driver's default tables, libjpeg quality scaling, stream parsing (APPn and COM skipped, padding after the EOI, progressive or
+truncated streams refused). The build and static audit passed (the service exports the five entry points and does not link
+libjpeg). **Not tested on a device.** The device test (`tests/smfc_test.cpp`, `hyos_smfc_test`, published in `test/`, outside
+vendor) encodes a synthetic image on the hardware and with libjpeg (same quality, same raw input as the plugin), decodes both and
+prints time, size and PSNR per plane; it fails when the hardware fails or its luma PSNR is more than 1 dB below libjpeg's:
+
+```
+adb push out/micam-adapter/y2slte/current/test/hyos_smfc_test /data/local/tmp/
+adb shell su -c '/data/local/tmp/hyos_smfc_test 4032 3024 95 3 /data/local/tmp'
+```
+
+Then the camera app with the new service (kit or image) and `logcat -s HyosJpeg HyosSmfc`. Open points for that test: the
+table order the hardware expects (zig-zag assumed from the driver's tables; a wrong order shows as a low PSNR), what the
+hardware leaves after the EOI, and the time of pinning the 48 MiB output buffer.
+
+Next steps toward no CPU copy: the plugin still turns the NV21 frame into planar rows and the service copies them (about 18 MB per
+photo); the SMFC reads NV21 (`V4L2_PIX_FMT_NV21`) straight from a DMA-BUF, so a later step can take the frame's DMA-BUF from
+`JpegCompressor::compressImage` instead of the rows.
+
+### Other CPU steps and the Exynos blocks (22/12/2026)
+
+The owner asked about an "MPI" for the CPU steps: there is no block of that name on the Exynos 990 (kernel
+`drivers/media/platform/exynos`, LineageOS vendor and the rodin and nezha blobs searched). The blocks the kernel exposes and
+the CPU steps they could take:
+
+| CPU step today | Block | Kernel interface |
+|---|---|---|
+| Photo JPEG (`swjpegencode`) | SMFC (Still MFC) | `/dev/video12`, V4L2 m2m (above) |
+| Scaling, crop past 8x, copy to the NV12M recording buffer | MSCL, our client since 08/12 (`src/hwscaler.cpp`), CPU fallback | `/dev/video50`, V4L2 m2m |
+| NV21 to NV12 of the photo frames (`swapChroma`) | MSCL (same-size format conversion) | `/dev/video50` |
+| Front camera mirror (`swflip`) | MSCL (`V4L2_CID_HFLIP`, `VFLIP`, `ROTATE`) | `/dev/video50` |
+| Lens distortion of the ultra-wide | GDC (`camera-pp/gdc`, firmware `gdc.bin`) | V4L2 m2m (camera-pp) |
+| JPEG size tuning | JSQZ (quantization tables from the image) | `/dev/jsqz` (`jsqz_device`) |
+| MFNR and RAW burst merge (`hwproc`) | GPU (OpenCL, as Raw2Yuv) or the NPU; no ISP path exposed for it | OpenCL / EDEN |
+
+The MFC block is the video codec (H.264, HEVC, VP9), already used by the recording through Codec2.

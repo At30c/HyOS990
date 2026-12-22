@@ -40,6 +40,7 @@ media="$HYOS_TOOLS_DIR/camera-hyos/src/system/media/camera/include"
 camhw="$HYOS_TOOLS_DIR/camera-hyos/src/hardware/samsung/aidl/camera/libhardware_headers/include"
 opencl="$HYOS_TOOLS_DIR/camera-hyos/src/opencl/headers"
 nlohmann="$HYOS_TOOLS_DIR/camera-hyos/src/third_party/nlohmann_json/single_include"
+jpegturbo="$HYOS_TOOLS_DIR/camera-hyos/src/external/libjpeg-turbo"
 base="$HYOS_TOOLS_DIR/audio-lineage/base-lineage-20.0"
 # The rodin files (blobs/rodin recipe, copied into out/blobs/rodin by scripts/blobs.sh fetch rodin).
 rodin=$(bash "$root/scripts/blobs.sh" path rodin 2>/dev/null) || {
@@ -62,12 +63,12 @@ step() {
 # The header sources are fetched here when missing (camera_build.sh --sources-only), so a clean machine
 # does not need the camera.unihal wrapper build first.
 if [[ ! -f $media/system/camera_metadata.h || ! -f $camhw/hardware/camera_common.h || ! -f $opencl/CL/cl.h ||
-      ! -f $nlohmann/nlohmann/json.hpp ]]; then
+      ! -f $nlohmann/nlohmann/json.hpp || ! -f $jpegturbo/jpeglib.h ]]; then
     bash "$root/scripts/camera_build.sh" "$device" --sources-only --port-dir "$port" ||
         { echo 'Error: fetching the camera header sources failed.' >&2; exit 1; }
 fi
 [[ -f $media/system/camera_metadata.h && -f $camhw/hardware/camera_common.h && -f $opencl/CL/cl.h &&
-   -f $nlohmann/nlohmann/json.hpp ]] || {
+   -f $nlohmann/nlohmann/json.hpp && -f $jpegturbo/jpeglib.h && -f $jpegturbo/jconfig.h ]] || {
     echo 'Error: camera headers missing; run scripts/camera_build.sh first.' >&2; exit 1;
 }
 for header in "$base/system/logging/liblog/include/log/log.h" \
@@ -123,11 +124,16 @@ step raw2yuv-test-run "$out_dir/raw2yuv_test"
 # Host tool: a developed frame against the Samsung ISP's YUV of the same moment (docs/micam-raw2yuv.md).
 step raw2yuv-compare g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$out_dir/raw2yuv_compare" \
     "$module/tests/raw2yuv_compare.cpp"
+# The hardware JPEG stream and table helpers: zig-zag order against the SMFC default tables, the
+# libjpeg quality scaling, and the part of a stream that follows its SOI and application segments.
+step jpeg-stream-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$out_dir/jpeg_stream_test" \
+    "$module/tests/jpeg_stream_test.cpp"
+step jpeg-stream-test-run "$out_dir/jpeg_stream_test"
 
 # 3. Link inputs.
 link="$out_dir/link-input"
 rm -rf -- "$link"; mkdir -p "$link"
-inputs=("$vendorlib/libc++.so" "$vendorlib/libhardware.so" "$vendorlib/libcutils.so" "$system/lib64/libcamera_metadata.so"
+inputs=("$vendorlib/libc++.so" "$vendorlib/libjpeg.so" "$vendorlib/libhardware.so" "$vendorlib/libcutils.so" "$system/lib64/libcamera_metadata.so"
     "$system/lib64/liblog.so" "$system/lib64/libnativewindow.so"
     "$system/lib64/libbinder_ndk.so" "$rodin/vendor/lib64/libmicamera_aidl_provider.so"
     "$rodin/vendor/lib64/libcom.xiaomi.metadatautils.so" "$rodin/vendor/lib64/libcom.xiaomi.pluginutils.so")
@@ -144,7 +150,7 @@ sha256sum "${inputs[@]}" "$rodin/vendor/lib64/libui.so" > "$out_dir/logs/link-in
 # The LineageOS camera3 headers first: they replace the AOSP hardware/camera_common.h.
 includes="$camhw;$media;$base/hardware/libhardware/include;$base/system/core/libsystem/include"
 includes+=";$base/system/logging/liblog/include;$base/system/core/libcutils/include"
-includes+=";$base/frameworks/native/libs/binder/ndk/include_platform;$opencl;$nlohmann"
+includes+=";$base/frameworks/native/libs/binder/ndk/include_platform;$opencl;$nlohmann;$jpegturbo"
 # A CMake cache made from another checkout path (the move from Ubuntu to WSL, 08/12/2026) refuses
 # to configure: the object directory starts again.
 if [[ -f $objects/CMakeCache.txt ]] && \
@@ -161,6 +167,7 @@ library="$objects/libmicamera_adapter.so"
 service="$objects/hyos_micam_service"
 probe="$objects/hyos_micam_probe"
 mscl_test="$objects/hyos_mscl_test"
+smfc_test="$objects/hyos_smfc_test"
 custom="$objects/libmialgoengine_custom.so"
 misys="$objects/hyos_misys_service"
 hwproc="$objects/com.xiaomi.plugin.hwproc.so"
@@ -181,7 +188,7 @@ done
 
 # 5. Static audit: architecture, no NDK runtime or search path, the exact exports the framework
 # looks up, and every platform symbol exported by the port (or the rodin provider library).
-for binary in "$library" "$service" "$probe" "$mscl_test" "$misys" "$custom" "$hwproc" "$raw2yuv" "$neuron" \
+for binary in "$library" "$service" "$probe" "$mscl_test" "$smfc_test" "$misys" "$custom" "$hwproc" "$raw2yuv" "$neuron" \
               "$nezha_adapter" "$capbokeh" "$capdepth" "${fusions[@]}"; do
     header=$("$tc/bin/llvm-readelf" -h "$binary")
     [[ $header == *ELF64* && $header == *AArch64* ]] || { echo "Error: $binary is not ARM64." >&2; exit 1; }
@@ -214,6 +221,15 @@ extra=$(grep -vxE "GetInstance|hyos_micam_fusion_zoom|hyos_micam_fusion_crop|$co
 "$tc/bin/llvm-nm" -D --defined-only "$service" | awk '{print $3}' | grep -qx SetTaskProfiles || {
     echo 'Error: hyos_micam_service does not export SetTaskProfiles.' >&2; exit 1;
 }
+# The hardware JPEG path: the service defines the libjpeg entry points every library binds to
+# (service/jpeg_compat.cpp) and reaches the vendor libjpeg.so at run time only.
+service_exports=$("$tc/bin/llvm-nm" -D --defined-only "$service" | awk '{print $3}')
+for symbol in jpeg_start_compress jpeg_write_raw_data jpeg_finish_compress jpeg_abort_compress jpeg_destroy_compress; do
+    grep -qx "$symbol" <<< "$service_exports" || { echo "Error: hyos_micam_service does not export $symbol." >&2; exit 1; }
+done
+if grep -qF 'Shared library: [libjpeg.so]' <<< "$("$tc/bin/llvm-readelf" -d "$service")"; then
+    echo 'Error: hyos_micam_service must not link libjpeg.so.' >&2; exit 1
+fi
 # The engine customization library exports GetInstance only.
 [[ $("$tc/bin/llvm-nm" -D --defined-only "$custom" | awk '{print $3}') == GetInstance ]] || {
     echo "Error: libmialgoengine_custom.so must export GetInstance only." >&2; exit 1;
@@ -253,7 +269,7 @@ bionic="$tc/sysroot/usr/lib/aarch64-linux-android/$HYOS_CAMERA_API"
 "$tc/bin/llvm-readelf" --dyn-syms --wide "$link"/*.so "$library" "$bionic"/lib{c,m,dl}.so | \
     awk '$7 != "UND" && ($5 == "GLOBAL" || $5 == "WEAK") { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-available.txt"
-"$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$mscl_test" "$custom" "$misys" "$hwproc" "$raw2yuv" "$neuron" \
+"$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$mscl_test" "$smfc_test" "$custom" "$misys" "$hwproc" "$raw2yuv" "$neuron" \
     "$nezha_adapter" "$capbokeh" "$capdepth" "${fusions[@]}" | \
     awk '$7 == "UND" && ($5 == "GLOBAL" || $5 == "WEAK") && $8 != "" { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-required.txt"
@@ -280,11 +296,11 @@ cp -- "${stubs[@]}" "$published/odm/lib64/"
 # The nezha-layout adapter (scripts/micam_stack.sh points the nezha plugins at it).
 cp -- "$nezha_adapter" "$published/odm/lib64/"
 cp -- "$service" "$misys" "$published/vendor/bin/hw/"
-# The session probe, the MSCL test, the Raw2Yuv test and the Neuron stand-in (copied into the
+# The session probe, the MSCL and SMFC tests, the Raw2Yuv test and the Neuron stand-in (copied into the
 # kit's /odm/lib64 for the ArcSoft super night test) are test tools: outside vendor/, never
 # installed by the port.
 mkdir -p "$published/test"
-cp -- "$probe" "$mscl_test" "$raw2yuv" "$neuron" "$published/test/"
+cp -- "$probe" "$mscl_test" "$smfc_test" "$raw2yuv" "$neuron" "$published/test/"
 cp -- "$module/hyos_micam.conf" "$published/vendor/etc/"
 {
     printf 'libmicamera_adapter.so, libmialgoengine_custom.so, com.xiaomi.plugin.hwproc.so,\n'
@@ -292,7 +308,8 @@ cp -- "$module/hyos_micam.conf" "$published/vendor/etc/"
     printf 'hyos_misys_service, libhyos_nezha.so: HyOS990 Exynos MIVI adapter\n'
     printf '(modules/exynos990/micam_adapter, At30c), GPL-3.0-or-later, written from the binary analysis\n'
     printf 'of the Xiaomi MIVI framework of the rodin HyperOS %s (docs/micam-adapter.md).\n' "$rodin_version"
-    printf 'Headers: AOSP system/media camera metadata, liblog and binder NDK (Apache-2.0):\n'
+    printf 'Headers: AOSP system/media camera metadata, liblog and binder NDK (Apache-2.0), libjpeg-turbo\n'
+    printf '(IJG and BSD-3-Clause; libjpeg-turbo Project, Independent JPEG Group):\n'
     for project in "${HYOS_CAMERA_SOURCE_PROJECTS[@]}"; do printf '  %s\n' "$project"; done
     printf 'libtriplepreview_interface.so, libtriplecapture_interface.so: HyOS990 pass-through for the\n'
     printf 'Samsung triple fusion UniPlugins (modules/exynos990/camera/fusion, At30c), GPL-3.0-or-later,\n'

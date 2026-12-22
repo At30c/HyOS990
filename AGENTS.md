@@ -8429,3 +8429,27 @@ Reason: the y2slte port of the bases 0.4.0 printed "Build finished." and then hu
 open, so the tees never saw EOF and `hyos_log_run` waited for them forever. Unblocked by stopping that adb server (the phone is
 on the Windows adb). New `tests/test_logging_daemon.sh` (a script that leaves a daemon with its stdio closed: 20 s of wait
 before, none after); `tests/test_build.sh` passes.
+
+## 22/12/2026 — MIVI photo JPEG on the Exynos hardware encoder (branch bases-0.4.0)
+
+- Reason: the owner asked to move the camera's CPU work to the Exynos hardware, starting with the JPEG; rodin's `swjpegencode`
+  encoded the 12 MP photo with libjpeg-turbo on one CPU core.
+- New `modules/exynos990/micam_adapter/src/hwjpeg.{h,cpp}`: our own client of the SMFC JPEG encoder (`/dev/video12`, kernel
+  `exynos-jpeg` driver; I420 user-pointer buffers, custom zig-zag tables through `V4L2_CID_JPEG_QTABLES2`, 4 B/px output buffer
+  because the driver sets no stream limit for compression). New `src/jpeg_stream.h` (zig-zag order, libjpeg quality scaling,
+  stream body parser). New `service/jpeg_compat.cpp`: `hyos_micam_service` defines and exports `jpeg_start_compress`,
+  `jpeg_write_raw_data`, `jpeg_finish_compress`, `jpeg_abort_compress` and `jpeg_destroy_compress`; large raw 4:2:0 compressions
+  (the photo) go to the hardware with libjpeg's own tables, markers (EXIF APP1, ICC APP2) still written by libjpeg, libjpeg
+  fallback on any failure, `/data/vendor/camera/hyos_jpeg_software` keeps everything on libjpeg. Layout pinned by `static_assert`
+  to what `swjpegencode` was built with (API 62, struct 520 bytes).
+- New `tests/jpeg_stream_test.cpp` (host, in the build script) and `tests/smfc_test.cpp` (`hyos_smfc_test`, device test against
+  libjpeg: time, size, PSNR per plane; published in `test/`).
+- `scripts/dependencies.sh`: AOSP `external/libjpeg-turbo` android16-release `6cedbd6f` (2.1.5.1, headers only, IJG and
+  BSD-3-Clause) in `HYOS_CAMERA_SOURCE_PROJECTS`. `scripts/micam_adapter_build.sh`: its headers, the vendor `libjpeg.so` as a
+  link input of the test, the host test, the audit (the five exports; the service must not link libjpeg) and the publication.
+  `configs/micam-adapter/CMakeLists.txt`: the service sources and exports, the `smfc_test` target.
+- Checks: `scripts/micam_adapter_build.sh y2slte --jobs 4` passed (all host tests, the new 21 stream checks, the static audit;
+  `out/logs/micam-jpeg-20261222T213024Z.log`). Not tested on a device: run `hyos_smfc_test`, then the camera app
+  (`docs/micam-adapter.md`, "Hardware JPEG").
+- The "MPI" the owner mentioned does not exist on the Exynos 990; the blocks for the remaining CPU steps (MSCL, GDC, JSQZ, GPU,
+  NPU) are listed in the same doc section.

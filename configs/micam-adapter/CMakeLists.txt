@@ -41,6 +41,8 @@ endforeach()
 target_link_libraries(micamera_adapter PRIVATE dl)
 
 add_executable(service "${MICAM_SOURCE_DIR}/service/main.cpp"
+    "${MICAM_SOURCE_DIR}/service/jpeg_compat.cpp"
+    "${MICAM_SOURCE_DIR}/src/hwjpeg.cpp"
     "${MICAM_SOURCE_DIR}/service/mapper_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/nezha_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/processgroup_compat.cpp"
@@ -87,6 +89,14 @@ set(MAPPER_COMPAT_EXPORTS)
 foreach(symbol ${MAPPER_COMPAT_SYMBOLS})
     list(APPEND MAPPER_COMPAT_EXPORTS "-Wl,--export-dynamic-symbol=${symbol}")
 endforeach()
+# The libjpeg entry points of service/jpeg_compat.cpp: the photo JPEG of rodin's swjpegencode goes to
+# the Exynos hardware encoder (src/hwjpeg.cpp); the rest stays on the vendor libjpeg.so.
+set(JPEG_COMPAT_SYMBOLS jpeg_start_compress jpeg_write_raw_data jpeg_finish_compress jpeg_abort_compress
+    jpeg_destroy_compress)
+set(JPEG_COMPAT_EXPORTS)
+foreach(symbol ${JPEG_COMPAT_SYMBOLS})
+    list(APPEND JPEG_COMPAT_EXPORTS "-Wl,--export-dynamic-symbol=${symbol}")
+endforeach()
 # The rodin provider library pulls in the whole MIVI stack, which is not a link input.
 # SetTaskProfiles: the rodin libprocessgroup entry point, exported for libcameraopt.
 # libui: rodin's, from /vendor/lib64/mivi (RUNPATH), as the first NEEDED. The MIVI core was built
@@ -97,6 +107,7 @@ target_link_options(service PRIVATE -Wl,--allow-shlib-undefined
     -Wl,--export-dynamic-symbol=SetTaskProfiles
     -Wl,--export-dynamic-symbol=hyos_mapper_nv12m_chroma
     ${MAPPER_COMPAT_EXPORTS}
+    ${JPEG_COMPAT_EXPORTS}
     -Wl,--export-dynamic-symbol=hyos_micam_resize
     -Wl,--export-dynamic-symbol=_ZNK5mihal13CameraManager15getCameraDeviceEi
     -Wl,--export-dynamic-symbol=_ZZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance
@@ -121,6 +132,14 @@ add_executable(mscl_test "${MICAM_SOURCE_DIR}/tests/mscl_test.cpp" "${MICAM_SOUR
 set_target_properties(mscl_test PROPERTIES OUTPUT_NAME hyos_mscl_test)
 foreach(lib libnativewindow liblog libc++)
     target_link_libraries(mscl_test PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
+endforeach()
+
+# Device test of the SMFC hardware JPEG client against libjpeg (tests/smfc_test.cpp, src/hwjpeg.cpp):
+# test kit only. Links the vendor libjpeg.so (encode and decode for the comparison).
+add_executable(smfc_test "${MICAM_SOURCE_DIR}/tests/smfc_test.cpp" "${MICAM_SOURCE_DIR}/src/hwjpeg.cpp")
+set_target_properties(smfc_test PROPERTIES OUTPUT_NAME hyos_smfc_test)
+foreach(lib libjpeg liblog libc++)
+    target_link_libraries(smfc_test PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
 endforeach()
 
 # Device test of the RAW to YUV development on the GPU and the CPU (tests/raw2yuv_tool.cpp,

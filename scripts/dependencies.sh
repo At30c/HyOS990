@@ -193,6 +193,11 @@ HYOS_CAMERA_SOURCE_PROJECTS=(
     # libmiphone_capture_depth.so its parameters as this JSON type (the library's aisp_json is a
     # renamed nlohmann basic_json 3.11.0-3.11.2 with the default template arguments; same layout).
     'third_party/nlohmann_json|https://github.com/nlohmann/json.git|bc889afb4c5bf1c0d8ee29ef35eaaf4c8bef8a5d|single_include'
+    # libjpeg-turbo 2.1.5.1 of AOSP android16-release (IJG and BSD-3-Clause), headers only (the root:
+    # jpeglib.h, jconfig.h, jmorecfg.h): the libjpeg entry points of the hardware JPEG path of the
+    # MIVI service (service/jpeg_compat.cpp) and the SMFC device test, against the vendor libjpeg.so
+    # (the same libjpeg-turbo 2.1.5.1, API 62).
+    'external/libjpeg-turbo|https://android.googlesource.com/platform/external/libjpeg-turbo|6cedbd6ff13946bef76a015693d02723b0d3226e|'
 )
 HYOS_CAMERA_API=33
 # The same group builds the Exynos MIVI adapter (scripts/micam_adapter_build.sh,
