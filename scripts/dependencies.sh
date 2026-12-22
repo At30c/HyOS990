@@ -276,23 +276,24 @@ declare -A HYOS_SOURCE=([lpunpack]=android-tools [lpmake]=android-tools [mkfs.er
 # pinned commit is checked in the clone; the commit used for the build is
 # v3.4.0-legacy (UAPI 4, pairs with Manager v3.4.0), requested by the user on 19/11/2026.
 # LineageOS kernel for the LineageOS vendor base (docs/lineage-base.md); same commit as the
-# official lineage-24.0 y2s boot.img (4.19.325-cip126-st10-g97369af7bbd6).
+# official lineage-24.0 y2s boot.img of the pinned nightly (20261219: 4.19.325-cip126-st10-g1a781d0331ae;
+# MFC Codec2 support and fixes since 97369af7bbd6, the commit of the 21/11 nightly).
 # Official LineageOS 24.0 y2s nightly whose vendor is the LineageOS vendor base
 # (scripts/lineage_vendor.sh). Nightlies leave the mirror after a few weeks: the local copy in
 # out/downloads/lineage/y2s/ is the reference; the URL only serves while it is listed. A copy is kept as an
 # asset of the draft release "inputs-lineage-y2s-20261121" of At30c/HyOS990 (never published: proprietary
 # Samsung files), which .github/workflows/build.yml downloads. Newer nightlies (since 28-29/11/2026) moved to
 # gralloc4 and Codec2, which the graphics, OMX and camera modules do not support yet.
-HYOS_LINEAGE_VENDOR_VERSION=lineage-24.0-20261121-nightly-y2s-signed
-HYOS_LINEAGE_VENDOR_URL=https://mirrorbits.lineageos.org/full/y2s/20261121/lineage-24.0-20261121-nightly-y2s-signed.zip
-HYOS_LINEAGE_VENDOR_SHA256=78ec9eb7066612d0933ab8fa9d2cb5524b7214e5921c25203588c64db22365d8
+HYOS_LINEAGE_VENDOR_VERSION=lineage-24.0-20261219-nightly-y2s-signed
+HYOS_LINEAGE_VENDOR_URL=https://mirrorbits.lineageos.org/full/y2s/20261219/lineage-24.0-20261219-nightly-y2s-signed.zip
+HYOS_LINEAGE_VENDOR_SHA256=6bc1a2a2720b3b754fbdb00695aa9478e205bc6b7550000e2d950ccdfdc728e5
 # LineageOS 24.0 of the Galaxy F41/M21s by Parbindar7 (unofficial build of 24/10/2026, release of Parbindar7/OTA): vendor and
 # odm of the exynos9611 platform. SHA-256 computed on the first download (the release publishes none).
 HYOS_LINEAGE_VENDOR_F41_VERSION=lineage-24.0-20261024-UNOFFICIAL-f41
 HYOS_LINEAGE_VENDOR_F41_URL=https://github.com/Parbindar7/OTA/releases/download/LineageOS_24-10-2026/lineage-24.0-20261024-UNOFFICIAL-f41.zip
 HYOS_LINEAGE_VENDOR_F41_SHA256=27f5924257e826d68b0b04894336feea45215f4f925881ebc7d39d87de8c9de5
 HYOS_LINEAGE_KERNEL_URL=https://github.com/LineageOS/android_kernel_samsung_universal9830.git
-HYOS_LINEAGE_KERNEL_COMMIT=97369af7bbd66581d3e993fea083f3eed02d3c20
+HYOS_LINEAGE_KERNEL_COMMIT=1a781d0331ae4bf4dea6d99be05af1df8c333310
 # Exynos 9611 (Galaxy F41/M21s) kernel 4.14, LineageOS 24.0 branch of Parbindar7 (scripts/exynos9611_kernel.sh).
 # The commit is the last one before the move from ION to DMA-BUF heaps (03/11/2026): the f41 build above (24/10) has an ION
 # vendor, and the newer kernel gives it no graphics memory.

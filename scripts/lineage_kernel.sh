@@ -45,8 +45,9 @@ if [[ ! -d $src/.git ]]; then
     git -C "$src" fetch -q --depth=1 origin "$kernel_commit"
     git -C "$src" checkout -q --detach FETCH_HEAD
 fi
-[[ $(git -C "$src" rev-parse HEAD) == "$kernel_commit" ]] || fail "$src is not at the pinned commit."
-series=$( { cat "$series_dir"/*.patch 2>/dev/null || true; } | sha256sum | cut -c1-64)
+# The pinned commit is part of the series key: a new pin (base update, 22/12/2026) reapplies the
+# series below, after moving the checkout to it.
+series=$( { printf '%s\n' "$kernel_commit"; cat "$series_dir"/*.patch 2>/dev/null || true; } | sha256sum | cut -c1-64)
 # Device kernel patches (device.conf KERNEL_DEVICE_PATCHES, optional): the devices of a platform
 # share the checkout above, so a device with its own patches gets its own git worktree of it
 # (out/kernel/<KERNEL_TREE>-<device>, same pinned commit) with the platform series and then its own.
@@ -59,8 +60,7 @@ if [[ -n ${HYOS_DEV_KERNEL_DEVICE_PATCHES:-} ]]; then
         git -C "$src" worktree prune
         git -C "$src" worktree add -q --detach "$tree" "$kernel_commit"
     fi
-    [[ -f $tree/.git && $(git -C "$tree" rev-parse HEAD) == "$kernel_commit" ]] ||
-        fail "$tree is not a worktree of $src at the pinned commit."
+    [[ -f $tree/.git ]] || fail "$tree is not a worktree of $src."
     src=$tree
     series=$( { printf '%s\n' "$series"; for p in "$device_series_dir"/*.patch; do
         [[ -f $p ]] && { printf '%s\n' "${p##*/}"; cat -- "$p"; }; done; } | sha256sum | cut -c1-64)
@@ -80,6 +80,12 @@ if [[ $(cat "$src/.hyos-series" 2>/dev/null) != "$series" ]]; then
         printf '%s %s %s\0' "$(sha256sum < "$src/$path" | cut -c1-64)" "$(stat -c %.9Y -- "$src/$path")" "$path"
     done > "$stamps"
     git -C "$src" checkout -q -- . && git -C "$src" clean -q -fd -e .hyos-series
+    if [[ $(git -C "$src" rev-parse HEAD) != "$kernel_commit" ]]; then
+        git -C "$src" cat-file -e "$kernel_commit^{commit}" 2>/dev/null ||
+            git -C "$src" fetch -q --depth=1 origin "$kernel_commit"
+        git -C "$src" checkout -q --detach "$kernel_commit" || fail "cannot check out the pinned commit $kernel_commit."
+        echo "Kernel source moved to the pinned commit ${kernel_commit:0:12}."
+    fi
     for patch_file in "$series_dir"/*.patch ${device_series_dir:+"$device_series_dir"/*.patch}; do
         [[ -f $patch_file ]] || continue
         git -C "$src" apply --whitespace=nowarn "$patch_file" || fail "patch failed: ${patch_file#"$root/"}"
@@ -97,6 +103,7 @@ if [[ $(cat "$src/.hyos-series" 2>/dev/null) != "$series" ]]; then
     echo "Series reapplied: $kept files with the same content kept their mtime, $changed changed."
     printf '%s\n' "$series" > "$src/.hyos-series"
 fi
+[[ $(git -C "$src" rev-parse HEAD) == "$kernel_commit" ]] || fail "$src is not at the pinned commit."
 
 # 2. Build: exynos9830_defconfig + <device>.config + hyos990.config (our fragment, patch 0010),
 # the project Android Clang (LLVM=1), the
