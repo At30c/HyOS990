@@ -272,7 +272,9 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
      ran past the 300 s kernel boot timer, which rebooted to OrangeFox (`last copy bootloader at 299 s`).
   2. Second `_b` boot: timer confirmed by hand at 80 s (`echo 1 > /proc/hyos_boot_watchdog`), then at 179.99 s
      `init: Service vold has 'reboot_on_failure' option and failed, shutting down system`; the collector recorded `motivo=RescueParty`.
-     Why vold fails on `_b` is not known yet (next: its log in that boot's `dmesg-current.txt`/`pmsg-ramoops-0`).
+     Read on 22/12: vold did not fail by itself. A shutdown was already running at 179.35 s (init stopped keystore2 and the
+     keymaster, then SIGKILLed vold), requested by RescueParty, Android's reboot after a system process crash loop; vold's
+     `reboot_on_failure` only makes its kill show up as a failure. Which process crash-looped is not known yet.
   3. Third `_b` boot: rebooted to recovery by hand (shell) at ~100 s.
   4. ShitBootloader 0.3.6 counted every one of these boots as confirmed (`failed boots in a row: 0`): the collector's last copy at a
      reboot writes `boot=confirmed` even when the boot timer or init caused the reboot. To fix in the collector or the SBL check.
