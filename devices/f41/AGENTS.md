@@ -238,3 +238,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   docs/miui-keyboard-bar.md): tested live by bind mounts, owner confirmed the bar and the spacing. Live, the changed
   miui-framework.jar made zygote drop the framework boot image; check odrefresh after the next image. While testing, force-stopping
   Gboard made the system switch the default keyboard to com.xiaomi.type (killing the process keeps it).
+- 21/12/2026 — dm-user for compressed virtual A/B: kernel patch `0041` backports `dm-user` (from the 4.19 universal9830 tree, Android
+  Common Kernel module by Palmer Dabbelt / Google) with the 4.14 mempool API; `CONFIG_DM_USER=y`. Compiled locally on the 4.14 tree
+  (W=1, no warnings) and the whole series applies from the pinned commit; kernel built on Actions, not flashed yet.
+  `port/vendor/Virtual A-B` now forces `ro.virtual_ab.io_uring.enabled=false` (no io_uring on 4.14; mist said true). With both, OTAs
+  can use the default VABC payload like the S20+, instead of a legacy `--no-vabc` one.

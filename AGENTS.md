@@ -8379,3 +8379,12 @@ miui-framework.jar) and `port/product/Gboard keyboard bar` (Gboard in the bar pl
 switch and clipboard bar with Gboard. Checks: both compile.sh run against the f41 port, class counts checked, the jar dex is
 identical to the one tested on the M21s, plan of f41 and y2slte, tests/test_port.sh; owner confirmed on the M21s. The boot classpath
 change and pending odrefresh check are in docs/miui-keyboard-bar.md. Not tested on the S20+.
+
+## 21/12/2026 — dm-user on the Exynos 9611 kernel; io_uring off in the virtual A/B props
+
+`patches/kernel/lineage-universal9611/0041-dm-user-for-snapuserd.patch`: dm-user (Android Common Kernel, Palmer Dabbelt / Google,
+GPL-2.0+, taken from the 4.19 LineageOS universal9830 tree) on the 4.14 kernel, the embedded mempool (4.18+) turned into a
+`mempool_create_kmalloc_pool` pointer; `CONFIG_DM_USER=y`. `port/vendor/Virtual A-B` forces `ro.virtual_ab.io_uring.enabled=false`
+(neither HyOS990 kernel has io_uring; nezha already said false, mist true). Reason: compressed virtual A/B OTAs (snapuserd) on the
+M21s, as on the S20+. Checks: dm-user.o compiled with the 4.14 tree and W=1; the series applies from the pinned commit; SHA256SUMS;
+tests/test_port.sh. Kernel build on Actions; device test pending.

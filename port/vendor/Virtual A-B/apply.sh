@@ -37,6 +37,9 @@ donor="${HYOS_EXTRACT_HYPEROS:-}/fs/vendor/build.prop"
 [[ -n ${HYOS_EXTRACT_HYPEROS:-} && -f $donor ]] || { echo "Error: HyperOS vendor build.prop missing: $donor" >&2; exit 1; }
 mapfile -t ab_props < <(grep -E '^ro\.(build\.ab_update|virtual_ab\.[A-Za-z0-9_.]+)=' "$donor")
 (( ${#ab_props[@]} > 0 )) || { echo 'Error: no A/B props in the HyperOS vendor.' >&2; exit 1; }
+# The HyOS990 kernels (LineageOS 4.19 and 4.14) have no io_uring: snapuserd must not ask for it (the nezha vendor already
+# says false, the mist one true; 21/12/2026).
+for i in "${!ab_props[@]}"; do [[ ${ab_props[$i]} != ro.virtual_ab.io_uring.enabled=* ]] || ab_props[$i]=ro.virtual_ab.io_uring.enabled=false; done
 prop="$vendor/build.prop"
 [[ -f $prop ]] || { echo "Error: vendor build.prop missing: $prop" >&2; exit 1; }
 grep -Ev '^(ro\.(build\.ab_update|virtual_ab\.[A-Za-z0-9_.]+)=|# HyOS990 Virtual A-B: A/B props of the HyperOS vendor$)' "$prop" > "$prop.new" || true
