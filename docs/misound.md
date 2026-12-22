@@ -121,7 +121,29 @@ it.
   `AudioEffectCenter` (used by `AudioServiceStubImpl`, `DolbyEffectController`, `MiSoundEffectController`) gets the Franklin
   presenter and holds the effect after the app closes; `presenter-off` deletes the prop.
 
+## Phase 3: the other MiSound controls (22/12/2026)
+
+Read from the app and the framework (nezha), then turned into processing in the same library:
+
+| Control (who sends it) | Parameter | What our effect does |
+|---|---|---|
+| Scenario, "misound_effect_setting" (app; values 4 auto, 1 music, 2 video, 3 vocal; 6, 60 and 61 for speaker modes) | 15 | Our tone curves on the 10 bands: music a gentle V, video a little bass and presence plus widening (0.35) and a voice lift (+2 dB), vocal less bass and more 1–4 kHz, auto a lighter music curve; other values flat |
+| Speaker "super effect" (MiAudioService → MiSoundEffectController → AudioEffectCenter → `setSuperEffectProfile`: bass 1, voice 2) | 31 | 1: bass boost (+5 dB at 31–62 Hz, +3 at 125 Hz); 2: clear voice curve plus a +2 dB voice lift |
+| Virtual surround switch (app `effect_3d_surround_switch` → `set3dSurround`) | 20 | Stereo widener: the side signal above 200 Hz × 1.7 (+4.6 dB), the bass stays mono; off while the no-spatial flag (29) is set |
+| Customized sound, the hearing test (app `CustomizedSoundFragment`; tones of 250 Hz to 8 kHz in `assets/`; `setEarsCompensationAllEQLeft/Right`: bands 1..5 with the `_SAVE` id, band 6 with the plain id; age presets from "-42,-42,-42,-42,-39,-36") | 9, 10–13 | Per-ear peaking gains on our 250 Hz..8 kHz bands: half of the threshold above -42 (half-gain rule, 12 dB at most), the newer of the two ids per band; per ear on headphones, the mean of both ears on the earpiece and speaker (`EFFECT_CMD_SET_DEVICE`) and on non-stereo streams |
+| SoundID (app `SoundIdUtil`: `setSoundIdEnable`, `setSoundIdGain` with 9 gains) | 24, 23 | The 9 gains added on our bands from 62.5 Hz (assumption: the app does not name their frequencies) |
+| Ear canal scan (`EarCanalCompleteActivity` → `setEarScanValues`, 1024 raw floats, 4096 bytes) | 27 | Kept and saved, not processed (it needs Xiaomi earphones) |
+| Volume index (system_server `MiSoundEffectController`, only with `mi_multilevel_volume`), headset type | 30, 1 | Kept |
+
+The movie levels (16–18) are not sent by this app version. The DSP grew a curve per side, a mid/side stage (widener with a 200 Hz
+Butterworth crossover on the side, 2.5 kHz peaking voice lift on the mid, widening moved at 2/s) and a pre-gain that includes the
+voice lift. The parameter store keeps a write order (for the two compensation ids) and a separate 4 KB value; the state file is
+version 2 (version 1 files are ignored). The processing threads read the derived settings from two buffers published with a
+version counter. `tests/test_misound_effect.sh` gained a check per control (vocal tilt 5.8 dB between 2 kHz and 62.5 Hz, bass
+profile 6.5 dB, SoundID band 5.95 dB, ears compensation 6.0 dB left over right on headphones and 0 on the speaker, newer id wins,
+surround +4.74 dB on a side signal and nothing on a centred one or with the no-spatial flag, video widening 2.3 dB, ear scan
+read back and restored).
 Not tested on a device yet. To check there: the effect selector offers MiSound; `dumpsys media.audio_flinger` shows
 "HyOS990 MiSound" on session 0 and the log (`HyosMiSound`) shows the band values when the equalizer moves; the effect keeps
 running after the app is closed (if not: the Franklin presenter through `ro.audio.effect.center.support.xring=true`, or a holder
-of our own); the sound on the speaker and on headphones, and the band frequencies against how the curve looks.
+of our own); the sound on the speaker and on headphones, and the band frequencies against how the curve looks; the scenario, surround, customized sound and SoundID screens (phase 3) and whether the hearing test values fit the -42 reference.

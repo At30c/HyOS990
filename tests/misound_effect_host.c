@@ -63,7 +63,8 @@ static int32_t cmd(effect_handle_t h, uint32_t c, uint32_t size, void *data, uin
 }
 
 static int32_t set_param(effect_handle_t h, const int32_t *key, uint32_t klen, const void *v, uint32_t vlen) {
-    uint32_t buf[64] = {0};
+    static uint32_t buf[1100];
+    memset(buf, 0, sizeof(buf));
     effect_param_t *p = (effect_param_t *)buf;
     p->psize = klen * 4;
     p->vsize = vlen;
@@ -83,7 +84,9 @@ static int32_t set_text(effect_handle_t h, int32_t id, int32_t sub, const char *
 }
 
 static int32_t get_param(effect_handle_t h, const int32_t *key, uint32_t klen, void *v, uint32_t vlen) {
-    uint32_t buf[128] = {0}, rbuf[128] = {0};
+    static uint32_t buf[64], rbuf[1100];
+    memset(buf, 0, sizeof(buf));
+    memset(rbuf, 0, sizeof(rbuf));
     effect_param_t *p = (effect_param_t *)buf, *rp = (effect_param_t *)rbuf;
     p->psize = klen * 4;
     p->vsize = vlen;
@@ -178,6 +181,133 @@ static double play_sine16(effect_handle_t h, double hz, double amp, double secon
     return 10 * log10(sout_acc / sin_acc);
 }
 
+// Plays a float stereo sine with its own amplitude per channel (a negative right amplitude makes a
+// side signal) and returns the output/input RMS ratio of each channel in dB over the second half.
+static void play_stereo(effect_handle_t h, double hz, double amp_l, double amp_r, double seconds, double gain[2]) {
+    const int rate = 48000, block = 480, blocks = (int)(seconds * rate / block);
+    static float buf[480 * 2];
+    double in2[2] = {0}, out2[2] = {0}, ph = 0;
+    for (int b = 0; b < blocks; b++) {
+        for (int f = 0; f < block; f++, ph += 2 * M_PI * hz / rate) {
+            buf[2 * f] = (float)(amp_l * sin(ph));
+            buf[2 * f + 1] = (float)(amp_r * sin(ph));
+        }
+        double i2[2] = {0};
+        for (int f = 0; f < block; f++)
+            for (int c = 0; c < 2; c++) i2[c] += (double)buf[2 * f + c] * buf[2 * f + c];
+        audio_buffer_t ab = {block, buf};
+        (*h)->process(h, &ab, &ab);
+        if (b >= blocks / 2)
+            for (int c = 0; c < 2; c++) {
+                in2[c] += i2[c];
+                for (int f = 0; f < block; f++) out2[c] += (double)buf[2 * f + c] * buf[2 * f + c];
+            }
+    }
+    for (int c = 0; c < 2; c++) gain[c] = 10 * log10(out2[c] / in2[c]);
+}
+
+static double play_mono_db(effect_handle_t h, double hz) {
+    double g[2];
+    play_stereo(h, hz, 0.1, 0.1, 0.6, g);
+    return 0.5 * (g[0] + g[1]);
+}
+
+static void set_device(effect_handle_t h, uint32_t device) {
+    int32_t st = 1;
+    CHECK(cmd(h, 9, sizeof(device), &device, 4, &st) == 0 && st == 0, "set device %#x", device);
+}
+
+// The MiSound controls beyond the equalizer (phase 3).
+static void test_controls(effect_handle_t h) {
+    float zero[10] = {0};
+    int32_t st;
+    double g[2];
+    CHECK(configure(h, 48000, 0x3, 5) == 0, "float stereo for the controls");
+    set_bands(h, zero);
+    CHECK(cmd(h, 3, 0, NULL, 4, &st) == 0, "enable for the controls");
+    set_device(h, 0x8);  // wired headphones
+
+    // Scenario vocal: +2.5 dB at 2 kHz, -2 dB at 62.5 Hz (with the neighbouring bands).
+    CHECK(set_int(h, 15, 3) == 0, "vocal scenario");
+    double v2k = play_mono_db(h, 2000), v62 = play_mono_db(h, 62.5);
+    printf("vocal scenario: 2 kHz %+.2f dB, 62.5 Hz %+.2f dB\n", v2k, v62);
+    CHECK(v2k - v62 > 4.0 && v2k - v62 < 7.5, "vocal scenario tilt %.2f", v2k - v62);
+    CHECK(set_int(h, 15, 0) == 0, "default scenario");
+    CHECK(fabs(play_mono_db(h, 1000)) < 0.1, "default scenario is flat");
+
+    // Super effect profile 1 (bass).
+    CHECK(set_int(h, 31, 1) == 0, "bass profile");
+    double b62 = play_mono_db(h, 62.5), b1k = play_mono_db(h, 1000);
+    printf("bass profile: 62.5 Hz %+.2f dB, 1 kHz %+.2f dB\n", b62, b1k);
+    CHECK(b62 - b1k > 5.0 && b62 - b1k < 9.0, "bass profile tilt %.2f", b62 - b1k);
+    CHECK(set_int(h, 31, 0) == 0, "default profile");
+
+    // SoundID: gain 4 is the 1 kHz band; only while SoundID is on.
+    for (int i = 0; i < 9; i++) CHECK(set_text(h, 23, i, i == 4 ? "6" : "0") == 0, "SoundID gain %d", i);
+    CHECK(fabs(play_mono_db(h, 1000)) < 0.1, "SoundID off: flat");
+    CHECK(set_int(h, 24, 1) == 0, "SoundID on");
+    double s1k = play_mono_db(h, 1000), s125 = play_mono_db(h, 125);
+    printf("SoundID: 1 kHz %+.2f dB, 125 Hz %+.2f dB\n", s1k, s125);
+    CHECK(s1k - s125 > 5.5 && s1k - s125 < 6.5, "SoundID band %.2f", s1k - s125);
+    CHECK(set_int(h, 24, 0) == 0, "SoundID off");
+
+    // Ears compensation, as setEarsCompensationAllEQLeft sends it (bands 1..5 with the _SAVE id, 6
+    // with the plain id): 12 dB of loss at 4 kHz on the left gives 6 dB more there on headphones.
+    const char *left[6] = {"-42", "-42", "-42", "-42", "-30", "-42"};
+    for (int b = 1; b <= 6; b++) {
+        CHECK(set_text(h, b < 6 ? 12 : 10, b, left[b - 1]) == 0, "left band %d", b);
+        CHECK(set_text(h, b < 6 ? 13 : 11, b, "-42") == 0, "right band %d", b);
+    }
+    play_stereo(h, 4000, 0.1, 0.1, 0.6, g);
+    CHECK(fabs(g[0] - g[1]) < 0.1, "compensation off: same on both ears");
+    CHECK(set_int(h, 9, 1) == 0, "compensation on");
+    play_stereo(h, 4000, 0.1, 0.1, 0.6, g);
+    printf("ears compensation, headphones: left %+.2f dB, right %+.2f dB\n", g[0], g[1]);
+    CHECK(g[0] - g[1] > 5.5 && g[0] - g[1] < 6.5, "left ear lift %.2f", g[0] - g[1]);
+    set_device(h, 0x2);  // speaker: the mean of both ears
+    play_stereo(h, 4000, 0.1, 0.1, 0.6, g);
+    printf("ears compensation, speaker: left %+.2f dB, right %+.2f dB\n", g[0], g[1]);
+    CHECK(fabs(g[0] - g[1]) < 0.2, "speaker uses the mean (%.2f)", g[0] - g[1]);
+    set_device(h, 0x8);
+    CHECK(set_text(h, 10, 5, "-42") == 0, "newer plain value of band 5");
+    play_stereo(h, 4000, 0.1, 0.1, 0.6, g);
+    CHECK(fabs(g[0] - g[1]) < 0.2, "the newer of the two ids wins (%.2f)", g[0] - g[1]);
+    CHECK(set_int(h, 9, 0) == 0, "compensation off");
+
+    // 3D surround: a side signal gets 20*log10(1.7) = 4.6 dB above 200 Hz, a centred one nothing.
+    CHECK(set_int(h, 20, 1) == 0, "3D surround on");
+    play_stereo(h, 1000, 0.1, -0.1, 1.0, g);
+    printf("3D surround: side signal %+.2f/%+.2f dB\n", g[0], g[1]);
+    CHECK(g[0] > 4.0 && g[0] < 5.0 && fabs(g[0] - g[1]) < 0.1, "widened side %.2f", g[0]);
+    play_stereo(h, 1000, 0.1, 0.1, 0.6, g);
+    CHECK(fabs(g[0]) < 0.2, "centred signal untouched (%.2f)", g[0]);
+    play_stereo(h, 60, 0.1, -0.1, 0.6, g);
+    CHECK(g[0] < 1.0, "bass side stays narrow (%.2f)", g[0]);
+    CHECK(set_int(h, 29, 1) == 0, "no-spatial flag");
+    play_stereo(h, 1000, 0.1, -0.1, 1.0, g);
+    CHECK(fabs(g[0]) < 0.2, "no-spatial flag turns the widener off (%.2f)", g[0]);
+    CHECK(set_int(h, 29, 0) == 0 && set_int(h, 20, 0) == 0, "surround off");
+
+    // Video scenario: lighter widening (side 2.6 dB more than the centre at 1 kHz).
+    CHECK(set_int(h, 15, 2) == 0, "video scenario");
+    double side[2], mid[2];
+    play_stereo(h, 1000, 0.1, -0.1, 1.0, side);
+    play_stereo(h, 1000, 0.1, 0.1, 0.6, mid);
+    printf("video scenario: side %+.2f dB, centre %+.2f dB\n", side[0], mid[0]);
+    CHECK(side[0] - mid[0] > 2.1 && side[0] - mid[0] < 3.1, "video widening %.2f", side[0] - mid[0]);
+    CHECK(set_int(h, 15, 0) == 0, "default scenario again");
+
+    // Ear scan values: 1024 raw floats.
+    static float scan[1024], back[1024];
+    for (int i = 0; i < 1024; i++) scan[i] = (float)i * 0.25f;
+    int32_t id = 27;
+    CHECK(set_param(h, &id, 1, scan, sizeof(scan)) == 0, "ear scan values (4096 bytes)");
+    CHECK(get_param(h, &id, 1, back, sizeof(back)) == 0 && !memcmp(scan, back, sizeof(scan)), "ear scan read back");
+
+    // Values the reload run expects.
+    CHECK(set_text(h, 2, 5, "6.0") == 0 && set_text(h, 23, 2, "3.5") == 0, "values for the reload run");
+}
+
 static void test_write(const char *state_dir) {
     effect_descriptor_t d;
     CHECK(AELI.tag == 0x41454c54, "library tag %#x", AELI.tag);
@@ -206,7 +336,8 @@ static void test_write(const char *state_dir) {
     CHECK(set_text(h, 2, 1, "1.0E-4") == 0 && fabsf(get_text(h, 2, 1, NULL)) < 1e-3f, "exponent text");
     CHECK(set_text(h, 2, 1, "abc") == -EINVAL, "text that is not a number refused");
     CHECK(set_text(h, 23, 2, "3.5") == 0 && get_text(h, 23, 2, NULL) == 3.5f, "SoundID gain");
-    CHECK(set_int(h, 15, 2) == 0 && get_int(h, 15) == 2, "scenario");
+    CHECK(set_int(h, 15, 2) == 0 && get_int(h, 15) == 2 && set_int(h, 15, 0) == 0, "scenario");
+    CHECK(set_int(h, 1, 6) == 0 && get_int(h, 1) == 6, "headset type");
     CHECK(get_int(h, 20) == 0, "unset int reads 0");
     CHECK(set_int(h, 25, 1) == 0 && get_int(h, 25) == 1, "enable parameter");
     int32_t bad[3] = {2, 1, 0};
@@ -277,6 +408,7 @@ static void test_write(const char *state_dir) {
     double g16 = play_sine16(h, 1000, 0.1, 1.0);
     printf("16-bit: %+.2f dB at 1 kHz\n", g16);
     CHECK(fabs(g16 - 3.0) < 0.4, "16-bit gain %.2f", g16);
+    test_controls(h);
     CHECK(AELI.release_effect(h) == 0, "release");
 
     char path[512];
@@ -290,7 +422,10 @@ static void test_reload(void) {
     CHECK(AELI.create_effect(UUID, 0, 13, &h) == 0, "create");
     CHECK(fabsf(get_text(h, 2, 5, NULL) - 6.0f) < 1e-4f, "band 5 restored");
     CHECK(get_text(h, 23, 2, NULL) == 3.5f, "SoundID gain restored");
-    CHECK(get_int(h, 15) == 2, "scenario restored");
+    CHECK(get_int(h, 1) == 6, "headset type restored");
+    static float back[1024];
+    int32_t id = 27;
+    CHECK(get_param(h, &id, 1, back, sizeof(back)) == 0 && back[1023] == 1023 * 0.25f, "ear scan restored");
     CHECK(get_int(h, 25) == 0, "enable parameter not restored");
     CHECK(configure(h, 44100, 0x3, 5) == 0, "44.1 kHz config");
     int32_t st;

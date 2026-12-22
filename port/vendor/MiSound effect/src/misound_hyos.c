@@ -16,8 +16,16 @@
 // The parameters except "enabled" are saved in /data/vendor/hyos_dolby/misound (directory, rc and
 // SELinux type of vendor/HyperOS Dolby control), so the equalizer survives a reboot.
 //
-// DSP: misound_dsp.c (equalizer, pre-gain, limiter). The effect fades in on enable and fades out on
-// disable, then answers -ENODATA so AudioFlinger stops calling it.
+// What the parameters do (settings_publish): the equalizer (2) plus the curves of the scenario
+// (15: music, video, vocal, auto), of the super effect profile (31: 1 bass, 2 clear voice) and of
+// SoundID (24 on, 23 nine gains), one curve for both sides; the ears compensation (9 on, 10 to 13:
+// hearing thresholds at 250 Hz..8 kHz per ear) per side on headphones and averaged on the
+// loudspeakers; the 3D surround switch (20) and the video scenario widen the stereo image unless the
+// no-spatial flag (29) is set; video and clear voice lift centred voices. The ear scan values (27,
+// 1024 floats) are kept but not used.
+//
+// DSP: misound_dsp.c (equalizer per side, mid/side stage, pre-gain, limiter). The effect fades in on
+// enable and fades out on disable, then answers -ENODATA so AudioFlinger stops calling it.
 //
 // Credits: effect library ABI from AOSP hardware/audio_effect.h (Apache-2.0), with the structures
 // redeclared here with the fields used; parameter ids from android.media.audiofx.MiSound (Xiaomi),
@@ -113,8 +121,9 @@ enum { FORMAT_PCM_16 = 1, FORMAT_PCM_FLOAT = 5, ACCESS_ACCUMULATE = 2 };
 
 // ---- MiSound parameters (android.media.audiofx.MiSound constants) -----------------------------
 enum {
-    P_HEADSET_TYPE = 1, P_EQ_LEVEL = 2, P_EQ_COMP_LEFT = 10, P_EQ_COMP_RIGHT_SAVE = 13, P_SOUNDID_GAIN = 23,
-    P_ENABLE = 25,
+    P_HEADSET_TYPE = 1, P_EQ_LEVEL = 2, P_EQ_COMP_ENABLE = 9, P_EQ_COMP_LEFT = 10, P_EQ_COMP_RIGHT = 11,
+    P_EQ_COMP_LEFT_SAVE = 12, P_EQ_COMP_RIGHT_SAVE = 13, P_SCENARIO = 15, P_3DSURROUND = 20, P_SOUNDID_GAIN = 23,
+    P_SOUNDID_ENABLE = 24, P_ENABLE = 25, P_EARSCAN_VALUES = 27, P_NO_SPATIAL = 29, P_SUPER_EFFECT_PROFILE = 31,
 };
 // Parameters whose value travels as the text of a float (setLevel, ears compensation, SoundID).
 static int text_float(int32_t id) {
@@ -129,16 +138,18 @@ struct kv {
     int32_t id, sub;  // sub: second int of an 8-byte parameter, NO_SUB for a 4-byte one
     uint32_t len;
     int32_t text;  // value kept as a float, answered as text
+    uint32_t seq;  // order of the writes (the ears compensation has two ids per band)
     uint8_t val[KV_VAL];
 };
 static struct kv g_kv[KV_MAX];
 static int g_kv_n;
+static uint32_t g_seq;
+// setEarScanValues sends 1024 raw floats (EarCanalCompleteActivity): kept apart, not processed.
+#define BIG_MAX 4096
+static uint8_t g_big[BIG_MAX];
+static uint32_t g_big_len;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_state_loaded;
-
-// Equalizer gains read by the processing threads: written under g_lock, published with g_eq_ver.
-static float g_eq_db[MSD_BANDS];
-static volatile uint32_t g_eq_ver = 1;
 
 static struct kv *kv_find(int32_t id, int32_t sub) {
     for (int i = 0; i < g_kv_n; i++)
@@ -146,20 +157,109 @@ static struct kv *kv_find(int32_t id, int32_t sub) {
     return NULL;
 }
 
-static void eq_publish(void) {
-    for (int k = 0; k < MSD_BANDS; k++) {
-        struct kv *e = kv_find(P_EQ_LEVEL, k);
-        float g = 0;
-        if (e) memcpy(&g, e->val, sizeof(g));
-        g_eq_db[k] = g;
-    }
-    __atomic_add_fetch(&g_eq_ver, 1, __ATOMIC_RELEASE);
+static float kv_float(int32_t id, int32_t sub, float def) {
+    struct kv *e = kv_find(id, sub);
+    float f = def;
+    if (e && e->text) memcpy(&f, e->val, sizeof(f));
+    return f;
 }
 
-// State file: magic, version, count, then the entries as kept in memory.
+static int32_t kv_int(int32_t id, int32_t def) {
+    struct kv *e = kv_find(id, NO_SUB);
+    int32_t v = def;
+    if (e && !e->text && e->len >= 4) memcpy(&v, e->val, sizeof(v));
+    return v;
+}
+
+// ---- What the parameters mean for the processing ----------------------------------------------
+// Bands: 31.25, 62.5, 125, 250, 500 Hz, 1, 2, 4, 8, 16 kHz (misound_dsp.c). Our own tuning.
+static const float scenario_curve[5][MSD_BANDS] = {
+    {0},                                                      // 0 default
+    {2.5f, 2.5f, 1.5f, 0, -0.5f, 0, 0.5f, 1, 1.5f, 2},        // 1 music
+    {2, 2, 1, 0, 0, 0.5f, 1, 1, 0.5f, 0},                     // 2 video (plus widener and voice lift)
+    {-2, -2, -1.5f, -0.5f, 0.5f, 1.5f, 2.5f, 2, 0.5f, 0},     // 3 vocal
+    {1.5f, 1.5f, 1, 0, 0, 0, 0.5f, 0.5f, 1, 1},               // 4 auto ("intelligent")
+};
+// Super effect profile (speaker effects; MiSoundEffectController maps bass to 1, voice to 2).
+static const float bass_curve[MSD_BANDS] = {5, 5, 3, 1, 0, 0, 0, 0, 0, 0};
+static const float voice_curve[MSD_BANDS] = {-2, -2, -1, 0, 0, 1, 2, 1.5f, 0, 0};
+#define SURROUND_WIDTH 0.7f
+#define VIDEO_WIDTH 0.35f
+#define VIDEO_VOICE_DB 2.0f
+#define CLEAR_VOICE_DB 2.0f
+// Ears compensation: the hearing test plays 250 Hz to 8 kHz (bands 1..6 = our bands 3..8) and stores
+// the threshold heard on each ear; the age presets start at -42, so -42 is taken as no loss and
+// half of the loss above it is given back (the half-gain rule of hearing aid fitting).
+#define COMP_REFERENCE -42.0f
+#define COMP_MAX_DB 12.0f
+
+struct settings {
+    float eq[MSD_BANDS];  // user equalizer + scenario + super effect + SoundID, both sides
+    float comp[2][MSD_BANDS];  // ears compensation per side (zero when off)
+    float width, voice_db;
+};
+// Published to the processing threads in two buffers: written under g_lock, g_set_ver says which.
+static struct settings g_set[2];
+static volatile uint32_t g_set_ver = 1;
+
+static float comp_threshold(int side, int band) {
+    struct kv *a = kv_find(side ? P_EQ_COMP_RIGHT : P_EQ_COMP_LEFT, band);
+    struct kv *b = kv_find(side ? P_EQ_COMP_RIGHT_SAVE : P_EQ_COMP_LEFT_SAVE, band);
+    struct kv *e = !a ? b : !b ? a : a->seq >= b->seq ? a : b;
+    float v = COMP_REFERENCE;
+    if (e && e->text) memcpy(&v, e->val, sizeof(v));
+    return v;
+}
+
+// Called with g_lock held after every change.
+static void settings_publish(void) {
+    struct settings s;
+    memset(&s, 0, sizeof(s));
+    int32_t scenario = kv_int(P_SCENARIO, 0), super = kv_int(P_SUPER_EFFECT_PROFILE, 0);
+    int spatial = !kv_int(P_NO_SPATIAL, 0);
+    for (int k = 0; k < MSD_BANDS; k++) {
+        float g = kv_float(P_EQ_LEVEL, k, 0);
+        if (scenario >= 0 && scenario < 5) g += scenario_curve[scenario][k];
+        if (super == 1) g += bass_curve[k];
+        if (super == 2) g += voice_curve[k];
+        // SoundID: 9 gains, taken as octave bands from 62.5 Hz.
+        if (kv_int(P_SOUNDID_ENABLE, 0) && k >= 1) g += kv_float(P_SOUNDID_GAIN, k - 1, 0);
+        s.eq[k] = g;
+    }
+    if (kv_int(P_EQ_COMP_ENABLE, 0)) {
+        for (int side = 0; side < 2; side++)
+            for (int b = 1; b <= 6; b++) {
+                float g = 0.5f * (comp_threshold(side, b) - COMP_REFERENCE);
+                s.comp[side][b + 2] = g < 0 ? 0 : g > COMP_MAX_DB ? COMP_MAX_DB : g;
+            }
+    }
+    if (spatial && kv_int(P_3DSURROUND, 0)) s.width = SURROUND_WIDTH;
+    else if (spatial && scenario == 2) s.width = VIDEO_WIDTH;
+    if (scenario == 2) s.voice_db += VIDEO_VOICE_DB;
+    if (super == 2) s.voice_db += CLEAR_VOICE_DB;
+    uint32_t ver = g_set_ver;
+    g_set[(ver + 1) & 1] = s;
+    __atomic_store_n(&g_set_ver, ver + 1, __ATOMIC_RELEASE);
+}
+
+static void settings_read(struct settings *s, uint32_t *ver) {
+    for (int tries = 0; tries < 8; tries++) {
+        uint32_t v = __atomic_load_n(&g_set_ver, __ATOMIC_ACQUIRE);
+        *s = g_set[v & 1];
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&g_set_ver, __ATOMIC_RELAXED) == v) {
+            *ver = v;
+            return;
+        }
+    }
+    *ver = 0;  // still changing: read again on the next buffer
+}
+
+// State file: magic, version, count, entry size, size of the large value, then the entries as
+// kept in memory and the large value.
 #define STATE_MAGIC 0x53494d48u  // "HMIS"
-#define STATE_VERSION 1u
-struct state_head { uint32_t magic, version, count, entry_size; };
+#define STATE_VERSION 2u
+struct state_head { uint32_t magic, version, count, entry_size, big_len; };
 
 // Called with g_lock held (the buffers are static for that reason).
 static struct kv g_io[KV_MAX];
@@ -169,7 +269,7 @@ static void state_save(void) {
     uint32_t n = 0;
     for (int i = 0; i < g_kv_n; i++)
         if (g_kv[i].id != P_ENABLE) out[n++] = g_kv[i];
-    struct state_head h = {STATE_MAGIC, STATE_VERSION, n, sizeof(struct kv)};
+    struct state_head h = {STATE_MAGIC, STATE_VERSION, n, sizeof(struct kv), g_big_len};
     const char *tmp = STATE_FILE ".tmp";
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0660);
     if (fd < 0) {
@@ -177,7 +277,8 @@ static void state_save(void) {
         return;
     }
     size_t body = n * sizeof(struct kv);
-    int ok = write(fd, &h, sizeof(h)) == (ssize_t)sizeof(h) && write(fd, out, body) == (ssize_t)body && fsync(fd) == 0;
+    int ok = write(fd, &h, sizeof(h)) == (ssize_t)sizeof(h) && write(fd, out, body) == (ssize_t)body &&
+             write(fd, g_big, g_big_len) == (ssize_t)g_big_len && fsync(fd) == 0;
     close(fd);
     if (!ok || rename(tmp, STATE_FILE)) {
         LOGE("cannot save %s: %s", STATE_FILE, strerror(errno));
@@ -196,9 +297,11 @@ static void state_load(void) {
     }
     struct state_head h;
     struct kv *in = g_io;
+    static uint8_t big[BIG_MAX];
     int ok = read(fd, &h, sizeof(h)) == (ssize_t)sizeof(h) && h.magic == STATE_MAGIC && h.version == STATE_VERSION &&
-             h.entry_size == sizeof(struct kv) && h.count <= KV_MAX &&
-             read(fd, in, h.count * sizeof(struct kv)) == (ssize_t)(h.count * sizeof(struct kv));
+             h.entry_size == sizeof(struct kv) && h.count <= KV_MAX && h.big_len <= BIG_MAX &&
+             read(fd, in, h.count * sizeof(struct kv)) == (ssize_t)(h.count * sizeof(struct kv)) &&
+             read(fd, big, h.big_len) == (ssize_t)h.big_len;
     close(fd);
     if (!ok) {
         LOGE("ignoring invalid %s", STATE_FILE);
@@ -207,8 +310,13 @@ static void state_load(void) {
     for (uint32_t i = 0; i < h.count; i++) {
         if (in[i].len > KV_VAL || in[i].id == P_ENABLE || kv_find(in[i].id, in[i].sub) || g_kv_n >= KV_MAX) continue;
         g_kv[g_kv_n++] = in[i];
+        if (in[i].seq > g_seq) g_seq = in[i].seq;
     }
-    eq_publish();
+    if (!g_big_len) {
+        memcpy(g_big, big, h.big_len);
+        g_big_len = h.big_len;
+    }
+    settings_publish();
     LOGI("%u parameters restored", h.count);
 }
 
@@ -239,9 +347,19 @@ static int param_set(const effect_param_t *p, uint32_t size) {
     int32_t id, sub;
     if (param_key(p, size, &id, &sub)) return -EINVAL;
     uint32_t voff = (p->psize + 3) & ~3u;
-    if (p->vsize > KV_VAL || size < sizeof(effect_param_t) + voff + p->vsize) return -EINVAL;
+    uint32_t limit = id == P_EARSCAN_VALUES && sub == NO_SUB ? BIG_MAX : KV_VAL;
+    if (p->vsize > limit || size < sizeof(effect_param_t) + voff + p->vsize) return -EINVAL;
     const uint8_t *v = (const uint8_t *)p->data + voff;
-    struct kv e = {id, sub, p->vsize, 0, {0}};
+    if (id == P_EARSCAN_VALUES && sub == NO_SUB) {
+        pthread_mutex_lock(&g_lock);
+        memcpy(g_big, v, p->vsize);
+        g_big_len = p->vsize;
+        state_save();
+        pthread_mutex_unlock(&g_lock);
+        LOGI("ear scan values: %u bytes", p->vsize);
+        return 0;
+    }
+    struct kv e = {id, sub, p->vsize, 0, 0, {0}};
     if (text_float(id)) {
         char buf[33];
         uint32_t n = p->vsize < 32 ? p->vsize : 32;
@@ -274,8 +392,9 @@ static int param_set(const effect_param_t *p, uint32_t size) {
         LOGE("parameter table full, %d dropped", id);
         return -ENOMEM;
     }
+    e.seq = ++g_seq;
     *slot = e;
-    if (id == P_EQ_LEVEL) eq_publish();
+    settings_publish();
     if (id != P_ENABLE) state_save();
     pthread_mutex_unlock(&g_lock);
     return 0;
@@ -293,7 +412,9 @@ static int param_get(const effect_param_t *p, uint32_t size, effect_param_t *rp,
     memset(v, 0, p->vsize);
     pthread_mutex_lock(&g_lock);
     struct kv *e = kv_find(id, sub);
-    if (text_float(id)) {
+    if (id == P_EARSCAN_VALUES && sub == NO_SUB) {
+        memcpy(v, g_big, g_big_len < p->vsize ? g_big_len : p->vsize);
+    } else if (text_float(id)) {
         float f = 0;
         if (e && e->text) memcpy(&f, e->val, sizeof(f));
         format_float(f, (char *)v, p->vsize);
@@ -313,7 +434,7 @@ struct fx {
     effect_config_t config;
     int state;
     int configured;
-    uint32_t eq_ver;
+    uint32_t set_ver;  // settings version applied (0: apply again)
     uint32_t device;
     struct msd dsp;
     float scratch_in[CHUNK * MSD_MAX_CH], scratch_out[CHUNK * MSD_MAX_CH];
@@ -337,13 +458,25 @@ static const effect_descriptor_t fx_desc = {
 
 static int channels_of(uint32_t mask) { return __builtin_popcount(mask); }
 
-static void eq_sync(struct fx *e) {
-    uint32_t ver = __atomic_load_n(&g_eq_ver, __ATOMIC_ACQUIRE);
-    if (ver == e->eq_ver) return;
-    e->eq_ver = ver;
-    float db[MSD_BANDS];
-    for (int k = 0; k < MSD_BANDS; k++) db[k] = g_eq_db[k];
-    msd_set_target(&e->dsp, db);
+// Loudspeaker outputs (earpiece, speaker, safe speaker): both ears hear both channels, so the ears
+// compensation uses the mean of the two sides there, as on mono and multichannel streams.
+#define DEVICE_LOUDSPEAKERS 0x400003u
+static int loudspeaker(uint32_t device) { return (device & DEVICE_LOUDSPEAKERS) && !(device & ~DEVICE_LOUDSPEAKERS); }
+
+static void settings_sync(struct fx *e) {
+    uint32_t ver = __atomic_load_n(&g_set_ver, __ATOMIC_ACQUIRE);
+    if (ver == e->set_ver) return;
+    struct settings s;
+    settings_read(&s, &ver);
+    e->set_ver = ver;
+    int mean = loudspeaker(e->device) || e->dsp.ch != 2;
+    struct msd_target t;
+    for (int side = 0; side < 2; side++)
+        for (int k = 0; k < MSD_BANDS; k++)
+            t.db[side][k] = s.eq[k] + (mean ? 0.5f * (s.comp[0][k] + s.comp[1][k]) : s.comp[side][k]);
+    t.width = s.width;
+    t.voice_db = s.voice_db;
+    msd_set_target(&e->dsp, &t);
 }
 
 static int set_config(struct fx *e, const effect_config_t *c) {
@@ -359,8 +492,8 @@ static int set_config(struct fx *e, const effect_config_t *c) {
     if (r) return r;
     e->config = *c;
     e->configured = 1;
-    e->eq_ver = 0;
-    eq_sync(e);
+    e->set_ver = 0;
+    settings_sync(e);
     msd_reset(&e->dsp);
     msd_fade(&e->dsp, e->state == ST_ACTIVE);
     e->dsp.mix = e->state == ST_ACTIVE ? 1.0f : 0.0f;
@@ -384,7 +517,7 @@ static int32_t fx_process(effect_handle_t self, void *i, void *o) {
         if (e->configured) copy_through(e, in, out, frames);
         return -ENODATA;
     }
-    eq_sync(e);
+    settings_sync(e);
     const int ch = e->dsp.ch;
     const int acc = e->config.out.access_mode == ACCESS_ACCUMULATE;
     if (e->config.in.format == FORMAT_PCM_FLOAT && !acc) {
@@ -448,7 +581,7 @@ static int32_t fx_command(effect_handle_t self, uint32_t cmd, uint32_t size, voi
             return 0;
         case CMD_ENABLE:
             if (e->state == ST_IDLE && e->configured) {
-                eq_sync(e);
+                settings_sync(e);
                 msd_reset(&e->dsp);
                 e->dsp.mix = 0;
             }
@@ -479,6 +612,7 @@ static int32_t fx_command(effect_handle_t self, uint32_t cmd, uint32_t size, voi
         case CMD_SET_DEVICE:
             if (data && size >= sizeof(uint32_t)) {
                 memcpy(&e->device, data, sizeof(uint32_t));
+                e->set_ver = 0;  // the ears compensation depends on the output
                 LOGI("device %#x", e->device);
             }
             reply_status(reply_size, reply, 0);

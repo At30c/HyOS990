@@ -131,7 +131,8 @@ equalizer, neutral misoundfx and Dolby without the offload proxy). It worked liv
 MiSound with our own effects (22/12/2026, `docs/misound.md`): with `soundfx.type=mi` the MiSound app sends its 10-band
 equalizer to the misoundfx effect (`setLevel`, floats as text), not to the audio HAL. `vendor/MiSound effect` replaces the neutral
 misoundfx with our library (equalizer, pre-gain, limiter, state in `/data/vendor/hyos_dolby/misound`); the host test passes and
-`scripts/misound_test_kit.sh` tries it on a phone without an image. Not tested on a device.
+`scripts/misound_test_kit.sh` tries it on a phone without an image. Phase 3 (same day) added the scenario, speaker super effect,
+virtual surround (mid/side widener), hearing test compensation per ear and SoundID. Not tested on a device.
 
 The isolated HDR10+ probe logs the LUT write in MCD L5. It was checked with `git apply --check`
 and still has to run on the device.

@@ -227,7 +227,7 @@ bash scripts/misound_test_kit.sh presenter-on       # HyperOS Franklin presenter
 ```
 
 `port/vendor/MiSound effect` builds `libmisoundfx_hyos.so`, our implementation of the effect behind the MiSound sound effects
-(the app's 10-band equalizer, a pre-gain and a limiter), and points the `misoundfx` entry of `audio_effects.xml` to it. The
+(the app's equalizer, scenarios, speaker effects, virtual surround, hearing test compensation and SoundID, with a pre-gain and a limiter), and points the `misoundfx` entry of `audio_effects.xml` to it. The
 kit does the same over a running phone (nothing written to the partitions; a reboot undoes it). See `docs/misound.md`.
 ### Exynos adapter for the Xiaomi camera framework (MIVI)
 

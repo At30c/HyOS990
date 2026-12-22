@@ -8432,3 +8432,16 @@ refusal to run twice), `scripts/port.sh plan` for y2slte and f41. Not built into
 selector, the holder of the effect once the app closes (no AudioEffectCenter presenter on Exynos and the app is not persistent;
 the kit's `presenter-on` tries the Franklin presenter live through `ro.audio.effect.center.support.xring`) and the sound are to check.
 Details in `docs/misound.md`.
+
+## 22/12/2026 — MiSound with our own effects: phase 3 (the other controls)
+
+`port/vendor/MiSound effect` now processes the other MiSound controls, read from the nezha app, miui-framework and miui-services:
+scenario (15: music, video, vocal, auto curves; video also widens and lifts voices), speaker super effect profile (31: bass boost,
+clear voice), virtual surround (20: mid/side widener above 200 Hz, off with the no-spatial flag 29), the hearing test of
+"customized sound" (9 and 10–13: per-ear gains at 250 Hz..8 kHz, half of the threshold above -42, per ear on headphones and averaged
+on the speaker through `EFFECT_CMD_SET_DEVICE`) and SoundID (24, 23: 9 gains on our bands from 62.5 Hz, frequencies assumed). The
+ear scan values (27, 4096 bytes) are kept, not processed. Files: `src/misound_dsp.{h,c}` (curve per side, mid/side stage, pre-gain
+with the voice lift), `src/misound_hyos.c` (write order, large value, derived settings in two buffers, state file version 2),
+`tests/misound_effect_host.c` (a check per control; all pass, ARM builds too). Also found: a PowerShell array with `+` inside
+dropped three test lines during the edit (comma binds tighter than `+`); fixed and rechecked. Not tested on a device. Details in
+`docs/misound.md`.
