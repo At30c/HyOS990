@@ -261,3 +261,20 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   and booted: kernel `#1 SMP PREEMPT Tue Dec 22 00:55:58 UTC 2026` (run 50937840108), `dm_user_init` in kallsyms, SBL 0.3.6 judged the
   previous boot confirmed (0 failures) and started Android on this kernel, this boot confirmed in the CACHE logs. `ro.virtual_ab.io_uring.enabled`
   is still true until the new vendor (the OTA) is installed. Next: apply the VABC OTA to `_b`.
+- 21-22/12/2026 — **In progress (stopped at the owner's request): first VABC OTA on the M21s, slot `_b` does not finish booting.**
+  Done: `HyOS990_f41_0.3.3_ota.zip` pushed to `/data/ota_package` (SHA-256 2ae17662... on both sides, `ota_package_file`), applied with
+  `update_engine_client --update --offset=720 --size=3877863903 --headers=...`: VABC writer, snapshots of `_b` created, `kSuccess` and
+  `UPDATED_NEED_REBOOT` in 491 s (warnings only: one otacerts key tried before the right one, no AVB slot data). misc before the reboot:
+  `_a` priority 14 successful, `_b` priority 15, 6 tries, not successful. `_b` boots through first-stage snapuserd
+  (`-user_snapshot -io_uring` from the snapshot state written by the old vendor; the 4.14 kernel has no io_uring).
+  Errors seen (CACHE logs in `/cache/hyos990-logs`, copied to the session scratchpad):
+  1. First `_b` boot: on-device boot image compile (dex2oat `dirty-image-objects`, the changed miui-framework.jar) and app dexopt
+     ran past the 300 s kernel boot timer, which rebooted to OrangeFox (`last copy bootloader at 299 s`).
+  2. Second `_b` boot: timer confirmed by hand at 80 s (`echo 1 > /proc/hyos_boot_watchdog`), then at 179.99 s
+     `init: Service vold has 'reboot_on_failure' option and failed, shutting down system`; the collector recorded `motivo=RescueParty`.
+     Why vold fails on `_b` is not known yet (next: its log in that boot's `dmesg-current.txt`/`pmsg-ramoops-0`).
+  3. Third `_b` boot: rebooted to recovery by hand (shell) at ~100 s.
+  4. ShitBootloader 0.3.6 counted every one of these boots as confirmed (`failed boots in a row: 0`): the collector's last copy at a
+     reboot writes `boot=confirmed` even when the boot timer or init caused the reboot. To fix in the collector or the SBL check.
+  State now: phone in OrangeFox, `_b` tries left unknown (each unconfirmed boot uses one; at 0 the kernel picks `_a`, never tested);
+  the merge never started, so `_a` is untouched. The dm-user boot itself is fine (booted `_a` before the OTA). Live bind-mount tests are gone.
