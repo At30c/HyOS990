@@ -8404,3 +8404,13 @@ own mods, visual ones such as the status bar size and its start/end paddings; so
 `platforms/exynos9611/port/vendor/Linear GPU-only buffers`) created `vendor/vendor/build.prop`, so the M21s 21/12 vendor lost the 512m Dalvik heap
 and system_server died with OutOfMemoryError in a loop after the first VABC OTA (devices/f41/AGENTS.md). Both props.txt fixed. Checks: bash -n,
 tests/test_port.sh, every remaining `@` line in the modules reviewed.
+
+## 22/12/2026 — MiSound with our own effects: phase 1 (protocol)
+
+Owner's request: replace Xiaomi's MiSound engines with an effect of our own on both phones. New `docs/misound.md`: the MiSound
+app reaches its effect through two channels, the `android.media.audiofx.MiSound` effect object (implementation UUID
+`5b8e36a5-…`, driven by the framework `AudioEffectCenter` presenters and `MiSoundEffectController`: enable, 3D surround, no
+spatial, profile, volume index; parameter table read from miui-framework.jar) and audio HAL parameters sent by the app
+(`diracband=<band>;value=<float>` for the 7-band equalizer, `dirac=`, `dirac_enabled=`). On Exynos `AudioEffectCenter` has no
+presenter ("Unsupported Device"; candidate `ro.audio.effect.center.support.xring=true`). Read-only analysis of the nezha
+extraction (decompiled into `out/analysis/misound/`); no code yet. Phase 2 (equalizer and limiter) follows in the same document.
