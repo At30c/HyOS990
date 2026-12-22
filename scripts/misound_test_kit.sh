@@ -70,7 +70,9 @@ case $1 in
         restart_audio ;;
     remove)
         for m in /vendor/etc/audio_effects.xml /vendor/lib/soundfx /vendor/lib64/soundfx; do
-            mounted $m && umount $m && echo "unmounted $m"
+            # Lazy: the running audio HAL still holds the libraries (22/12/2026: "Device or resource
+            # busy" left /vendor/lib64/soundfx mounted over a directory the next install deleted).
+            mounted $m && umount -l $m && echo "unmounted $m"
         done
         restart_audio ;;
     presenter-on|presenter-off)

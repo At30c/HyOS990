@@ -59,6 +59,23 @@
 #endif
 #define STATE_FILE MISOUND_STATE_DIR "/misound"
 
+// The MiSound app draws its virtual surround switch from this property (HeadsetSettings reads it
+// after its own ACTION_3D_SURROUND_STATE_CHANGED broadcast) and never reads parameter 20 back;
+// Xiaomi's vendor effect writes it when the parameter changes (libmisoundfx_aosp_aidl_ext.so on
+// nezha, vendor_audio_prop). Without it the switch went back to off on every tap (22/12/2026).
+#define SURROUND_PROP "persist.vendor.audio.3dsurround.enable"
+#ifdef HYOS_HOST_TEST
+char misound_host_surround_prop[8];  // read by tests/misound_effect_host.c
+static int property_write(const char *name, const char *value) {
+    (void)name;
+    snprintf(misound_host_surround_prop, sizeof(misound_host_surround_prop), "%s", value);
+    return 0;
+}
+#else
+#include <sys/system_properties.h>
+#define property_write __system_property_set
+#endif
+
 // ---- Stable ABI from hardware/audio_effect.h (only what is needed) ----------------------------
 struct effect_interface_s;
 typedef struct effect_interface_s **effect_handle_t;
@@ -343,6 +360,18 @@ static int param_key(const effect_param_t *p, uint32_t size, int32_t *id, int32_
     return 0;
 }
 
+// Publishes the surround switch for the app (SURROUND_PROP), when it changes (g_lock held).
+static void surround_prop(int on) {
+    static int written = -1;
+    if (on == written) return;
+    if (property_write(SURROUND_PROP, on ? "true" : "false") == 0) {
+        written = on;
+        LOGI("%s = %s", SURROUND_PROP, on ? "true" : "false");
+    } else {
+        LOGE("cannot set %s", SURROUND_PROP);
+    }
+}
+
 static int param_set(const effect_param_t *p, uint32_t size) {
     int32_t id, sub;
     if (param_key(p, size, &id, &sub)) return -EINVAL;
@@ -396,6 +425,7 @@ static int param_set(const effect_param_t *p, uint32_t size) {
     *slot = e;
     settings_publish();
     if (id != P_ENABLE) state_save();
+    if (id == P_3DSURROUND) surround_prop(kv_int(P_3DSURROUND, 0) != 0);
     pthread_mutex_unlock(&g_lock);
     return 0;
 }
@@ -660,6 +690,7 @@ static int32_t lib_create(const void *uuid, int32_t session, int32_t io, effect_
     e->state = ST_IDLE;
     pthread_mutex_lock(&g_lock);
     state_load();
+    surround_prop(kv_int(P_3DSURROUND, 0) != 0);  // the saved switch, for the app
     pthread_mutex_unlock(&g_lock);
     *handle = (effect_handle_t)e;
     LOGI("created (session %d, io %d)", session, io);

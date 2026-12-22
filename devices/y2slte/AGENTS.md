@@ -782,3 +782,14 @@ newest last.
 - The height fix reads the Gboard `InputView` padding at run time, so the S20+ navigation bar inset needs nothing else.
 - Not in 0.3.3 (built 20/12); the next S20+ build carries it. Not tested on the device; after installing, check the bar and
   that odrefresh compiles a new framework boot image (`miui-framework.jar` is on the boot classpath, docs/miui-keyboard-bar.md).
+
+## 22/12/2026 — MiSound effect tested with the kit (0.3.3)
+
+- `scripts/misound_test_kit.sh install` (main worktree, through the Windows adb with a path-converting wrapper; the
+  phone is on Windows): the effect loads on session 0 and the app enables it; the equalizer is audible on the speaker.
+- Without headphones the app shows only the equalizer (its design). With Bluetooth headphones the other controls were
+  hidden: missing vendor properties, unreadable as `vendor_default_prop` (fixed in the module, see the root AGENTS).
+- Live with the properties set by resetprop and SELinux permissive for the test (owner agreed; `setenforce 1` after):
+  SoundID and the virtual surround work on Bluetooth headphones; the surround switch turns on and off once the effect
+  writes `persist.vendor.audio.3dsurround.enable`. Owner: the surround is one of the best features so far.
+- The kit is still mounted until a reboot; the resetprop values also go away with the reboot.

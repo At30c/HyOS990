@@ -10,6 +10,9 @@
 #include <string.h>
 #include <sys/stat.h>
 
+// What the effect last wrote to persist.vendor.audio.3dsurround.enable (host build of misound_hyos.c).
+extern char misound_host_surround_prop[8];
+
 struct effect_interface_s;
 typedef struct effect_interface_s **effect_handle_t;
 struct effect_interface_s {
@@ -276,6 +279,8 @@ static void test_controls(effect_handle_t h) {
 
     // 3D surround: a side signal gets 20*log10(1.7) = 4.6 dB above 200 Hz, a centred one nothing.
     CHECK(set_int(h, 20, 1) == 0, "3D surround on");
+    CHECK(!strcmp(misound_host_surround_prop, "true"), "surround switch published for the app (%s)",
+          misound_host_surround_prop);
     play_stereo(h, 1000, 0.1, -0.1, 1.0, g);
     printf("3D surround: side signal %+.2f/%+.2f dB\n", g[0], g[1]);
     CHECK(g[0] > 4.0 && g[0] < 5.0 && fabs(g[0] - g[1]) < 0.1, "widened side %.2f", g[0]);
@@ -287,6 +292,8 @@ static void test_controls(effect_handle_t h) {
     play_stereo(h, 1000, 0.1, -0.1, 1.0, g);
     CHECK(fabs(g[0]) < 0.2, "no-spatial flag turns the widener off (%.2f)", g[0]);
     CHECK(set_int(h, 29, 0) == 0 && set_int(h, 20, 0) == 0, "surround off");
+    CHECK(!strcmp(misound_host_surround_prop, "false"), "surround off published for the app (%s)",
+          misound_host_surround_prop);
 
     // Video scenario: lighter widening (side 2.6 dB more than the centre at 1 kHz).
     CHECK(set_int(h, 15, 2) == 0, "video scenario");

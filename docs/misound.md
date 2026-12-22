@@ -147,3 +147,54 @@ Not tested on a device yet. To check there: the effect selector offers MiSound; 
 "HyOS990 MiSound" on session 0 and the log (`HyosMiSound`) shows the band values when the equalizer moves; the effect keeps
 running after the app is closed (if not: the Franklin presenter through `ro.audio.effect.center.support.xring=true`, or a holder
 of our own); the sound on the speaker and on headphones, and the band frequencies against how the curve looks; the scenario, surround, customized sound and SoundID screens (phase 3) and whether the hearing test values fit the -42 reference.
+## Device test on the S20+ and the app's feature switches (22/12/2026)
+
+Kit test on the S20+ LTE (0.3.3, `scripts/misound_test_kit.sh install`, run through the Windows adb):
+
+- The effect loads on session 0 ("HyOS990 MiSound", active; the Dolby DAX3 effect stays disabled while MiSound is
+  selected), the app enables it, the equalizer reaches it (parameter 2, ten bands, presets and drags) and the owner
+  heard the changes on the speaker.
+- Without headphones the app shows only the equalizer and the headset controls: that is the app's design
+  (`HeadsetSettings.refreshEnabled`).
+- With Bluetooth headphones it still hid the rest: the MiSound app gates every control on vendor properties (`z/m` and
+  `d0/c` of the app), which the HyperOS donors set and the LineageOS vendor does not:
+
+  | Property | Control | Donors |
+  |---|---|---|
+  | `ro.vendor.audio.misound.bluetooth.enable` | effects on Bluetooth headphones (`z/m.A()`) | nezha, mist, rodin: true |
+  | `ro.vendor.audio.sfx.earadj` | customized sound, the hearing test (`d0/c.l()`) | all: true |
+  | `ro.vendor.audio.support.sound.id` | SoundID; when true the app removes the hearing test (they exclude each other) | nezha, rodin: true |
+  | `ro.vendor.audio.feature.spatial` | bit 1: virtual surround (`z/m.x()`, `EffectUtils.isSupportSurround`) | nezha, rodin: 5 (bits 0 and 2, their spatial audio, no surround) |
+  | `ro.vendor.audio.sfx.scenario` | scenario selector, removed anyway while `ro.vendor.audio.dolby.dax.support` is true (as on nezha) | all: true |
+  | `ro.vendor.audio.soundfx.usb` | USB-C headphones count as headphones (`d0/c.n()`) | all: true |
+
+  Even set, they were `vendor_default_prop`, which the app cannot read: it runs in `platform_app_36` (the Android 17
+  domain of platform apps targeting SDK 36), "Access denied finding property".
+- The virtual surround switch is drawn from `persist.vendor.audio.3dsurround.enable` (HeadsetSettings reads it after its
+  own `ACTION_3D_SURROUND_STATE_CHANGED` broadcast) and parameter 20 is never read back; Xiaomi's vendor effect writes
+  the property when the parameter changes (`libmisoundfx_aosp_aidl_ext.so` on nezha, `vendor_audio_prop`). Ours did not,
+  so the switch went back to off on every tap (the app only ever sent 1).
+- Live check, with the properties set by `resetprop`, SELinux permissive during the test (the owner agreed; enforcing
+  restored after) and the app restarted: SoundID ("Efeitos personalizados") and the virtual surround ("Som imersivo
+  virtual") appeared and worked on Bluetooth headphones (so the session-0 effect follows the music to the Bluetooth
+  output); with the effect writing the property, the switch turns on and off. Owner: the surround "funciona bem demais".
+
+Fix in the module:
+
+- `props.txt`: the Bluetooth, hearing test, SoundID, surround (`feature.spatial=2`) and USB properties. The scenario
+  property is left out: the app hides the selector while Dolby is offered.
+- `property_contexts.txt`, appended by `apply.sh`: `build_vendor_prop` (readable by every domain) for the fixed ones;
+  for the switch our public vendor property type `hyos_misound_prop`, set by `hal_audio_default` and read by
+  `platform_app`, `platform_app_36`, `priv_app`, `priv_app_36`, `system_app` and `system_server` (versioned attributes,
+  as `vendor/Display feature properties on LineageOS` and `vendor/Xiaomi MIVI camera` do).
+- `src/misound_hyos.c`: writes the switch property on parameter 20 and when the first instance is created (the saved
+  value), only when it changes.
+- Checks: `tests/test_misound_effect.sh` (new: the switch published as true and false), `apply.sh` on a copy of the
+  y2slte port vendor (applied, refused a second time) and the whole policy (the port's system, system_ext and product
+  CIL with the new vendor and odm) compiled with secilc as init does (this phone does not use the vendor
+  `precompiled_sepolicy`).
+- `scripts/misound_test_kit.sh remove`: lazy unmount; the running HAL kept `/vendor/lib64/soundfx` busy and the next
+  install deleted the directory still mounted there.
+
+Pending: the image test (OTA), and the hearing test screen, which the app offers only with
+`ro.vendor.audio.support.sound.id` unset.

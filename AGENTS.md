@@ -8454,3 +8454,21 @@ Reason: the y2slte port of the bases 0.4.0 printed "Build finished." and then hu
 open, so the tees never saw EOF and `hyos_log_run` waited for them forever. Unblocked by stopping that adb server (the phone is
 on the Windows adb). New `tests/test_logging_daemon.sh` (a script that leaves a daemon with its stdio closed: 20 s of wait
 before, none after); `tests/test_build.sh` passes.
+
+## 22/12/2026 — MiSound effect: the app's feature properties and the surround switch
+
+- Reason: the kit test on the S20+ (0.3.3) showed only the equalizer, even with Bluetooth headphones. The MiSound app
+  gates every control on vendor properties the donors set and the LineageOS vendor does not, and as `vendor_default_prop`
+  the app (`platform_app_36`) could not read them; its surround switch reads `persist.vendor.audio.3dsurround.enable`,
+  which Xiaomi's vendor effect writes and ours did not. Details in `docs/misound.md` ("Device test on the S20+").
+- `port/vendor/MiSound effect`: new `props.txt` (`ro.vendor.audio.misound.bluetooth.enable`, `sfx.earadj`,
+  `support.sound.id`, `feature.spatial=2`, `soundfx.usb`) and `property_contexts.txt`; `apply.sh` appends the contexts
+  (`build_vendor_prop`; the switch on the new public vendor property type `hyos_misound_prop`, set by `hal_audio_default`,
+  read by the platform, privileged and system apps, their `_36` domains and system_server); `src/misound_hyos.c` writes
+  the switch property on parameter 20 and at creation.
+- `tests/misound_effect_host.c`: the switch published as true and false. `scripts/misound_test_kit.sh remove`: lazy
+  unmount (a busy `/vendor/lib64/soundfx` stayed mounted over a deleted directory).
+- Checks: `tests/test_misound_effect.sh` passed (host and ARM builds); `apply.sh` on a copy of the y2slte port vendor
+  (applied, refused twice) and the whole policy compiled with secilc as init does. Live (properties by resetprop,
+  SELinux permissive during the test with the owner's consent, enforcing restored): SoundID and the virtual surround
+  appear and work on Bluetooth headphones, the switch turns on and off. Image test pending (OTA).
