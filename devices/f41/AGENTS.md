@@ -257,3 +257,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
 - 21/12/2026 — Live testing notes: shell-fabricated overlays cannot hold dimensions and vanish at a framework restart (tests used
   bind-mounted rebuilt overlays); stacked bind mounts over one target mixed their sources (use a new file per version); the PC had
   8.4 GB free on `out/` before the build, the bring-up copies `out/tmp-img` and `out/tmp-dex` of 20/12 were removed (16 GB free).
+- 21/12/2026 — `dm-user` boot flashed (root dd after checking the flashed one was SBL 0.3.6 7a165c38...; read back 0293f3d8..., WRITE OK)
+  and booted: kernel `#1 SMP PREEMPT Tue Dec 22 00:55:58 UTC 2026` (run 50937840108), `dm_user_init` in kallsyms, SBL 0.3.6 judged the
+  previous boot confirmed (0 failures) and started Android on this kernel, this boot confirmed in the CACHE logs. `ro.virtual_ab.io_uring.enabled`
+  is still true until the new vendor (the OTA) is installed. Next: apply the VABC OTA to `_b`.
