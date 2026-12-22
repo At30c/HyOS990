@@ -288,10 +288,25 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   the same way. Slot `_a` worked because those props were applied by hand to the installed vendor on 20/12. Fixed: both props.txt
   without the `@` line, and `scripts/port.sh` now refuses `@<partition>/...` that would create a new file inside that partition
   (system excepted). Needs a new vendor image and OTA. Still open: the first boot after an OTA ran past the 300 s boot timer.
-- 22/12/2026 — **Intended next steps (not done; the phone is in OrangeFox, misc untouched):**
+- 22/12/2026 — **Intended next steps (1 and 2 done the same day, see the next entry):**
   1. Return to slot `_a`: the owner chose editing the slot table in `misc` from the recovery so `_b` is marked unbootable and the kernel
      picks `_a` (alternative: boot the system until `_b` runs out of tries). Back up `misc` first and read it back after the write.
   2. On `_a`, cancel the pending update (`update_engine_client --reset_status`) so the `_b` snapshots are dropped.
   3. Rebuild from the patches stage (vendor with the Dalvik heap and the AFBC prop in its main build.prop) and generate a new VABC OTA.
   4. Before applying it again, keep the first boot after an update from hitting the 300 s kernel boot timer (on-device boot image
      compile and dexopt took longer), for example a longer deadline for the first boot after an update.
+- 22/12/2026 — **Back on slot `_a`, pending update cancelled** (steps 1 and 2 above, at the owner's request).
+  - misc is `/dev/block/sda18` (1 MiB). Its `bootloader_control` (offset 2048) before the write, CRC valid: suffix `_b`, `_a` priority 14,
+    tries 1, successful; `_b` priority 15, **2 tries left**, not successful; merge_status 0.
+  - Backup of the whole partition (SHA-256 480f774aebb87775...) in `out/backup/f41-misc-20261221/misc_before.img`, with the 32-byte tables
+    before and after and the decoder used (`bcab.pl`), and on the phone in `/cache/hyos990-misc-before-slot-a.img`. To undo, write it back to
+    misc.
+  - Written from OrangeFox (root `dd` of the 32 bytes): suffix `_a`, `_a` priority 15 (still successful), `_b` priority 0, tries 0, not
+    successful, CRC recomputed (`d73fd87c`). Read back from the disk after dropping the caches: 7 bytes changed in the whole partition, all in the
+    table (suffix, the two slot bytes, CRC); partition SHA-256 ef305d1da6bb2bd6...
+  - Rebooted to the system: the kernel picked `_a` (`ro.boot.slot_suffix=_a`), `sys.boot_completed=1` about a minute after the reboot, 0.3.3.
+    libsnapshot had already handled the boot as a rollback: `Update state: none`, `/metadata/ota/snapshots` and `/data/gsi/ota` empty,
+    `persist.sys.abreuse.otastatus=ota_rolledBack`.
+  - `update_engine_client --reset_status` (root): exit 0; update_engine logged "Slot switch cancelled", "ResetUpdate resetting update state and
+    deleting snapshots" and cleared the update complete marker. The misc table was not changed by it (same CRC).
+  - Next: steps 3 and 4.
