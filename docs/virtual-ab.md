@@ -360,3 +360,24 @@ snapuserd/dm-user on kernel 4.19 under load.
   signature and FilesystemVerifierAction OK ("Update successfully applied"), reboot to `_b` with the
   new `ro.hyos.timestamp`, merge completed in seconds, no kernel warning besides the usual SELinux
   one. Updater integration (manifest incrementals, `UpdateQuery` choice) not done yet.
+
+## Galaxy M21s / F41 (Exynos 9611, 21/12/2026)
+
+Already in place on the phone (read-only check, devices/f41/AGENTS.md): slot `_a` partitions in `super` with the groups
+`group_basic_a`/`_b`, `slotselect` mounts, the kernel slot choice from `misc` (patch `0001` of the 9611 series), the AIDL
+boot control HAL, `update_engine`, and `/data` on device-mapper (LineageOS metadata encryption, `dm-default-key`), so COW
+images can live in `/data/gsi/ota`.
+
+Missing for an update that boots, both added on 21/12/2026:
+- **`dm-user`:** the 4.14 kernel had `DM_SNAPSHOT` only. snapuserd serves the compressed snapshots through `dm-user`, so
+  the new slot could not be mounted after a VABC update. Patch `0041` of the 9611 series backports it (see
+  `patches/kernel/lineage-universal9611/README.md`); kernel built on Actions (run 50937840108).
+- **`io_uring`:** the mist vendor declares `ro.virtual_ab.io_uring.enabled=true`; neither HyOS990 kernel has io_uring.
+  `vendor/Virtual A-B` now writes it as false on every device (the nezha vendor already said false).
+
+A legacy payload (`--no-vabc`, `dm-snapshot` in the kernel, no snapuserd) was considered so the kernel would not change,
+and a run was started; it was stopped once the `dm-user` kernel was built, to keep the path validated on the S20+.
+
+First M21s payload: `HyOS990_f41_0.3.3_ota.zip`, full, VABC, xz, release key, 3,877,865,091 bytes (payload at offset 720),
+34 minutes on the PC. It does not carry `boot` (single boot partition holding the ShitBootloader menu and the kernel), so
+the `dm-user` kernel is flashed first. Not applied yet.

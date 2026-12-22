@@ -8388,3 +8388,11 @@ GPL-2.0+, taken from the 4.19 LineageOS universal9830 tree) on the 4.14 kernel, 
 (neither HyOS990 kernel has io_uring; nezha already said false, mist true). Reason: compressed virtual A/B OTAs (snapuserd) on the
 M21s, as on the S20+. Checks: dm-user.o compiled with the 4.14 tree and W=1; the series applies from the pinned commit; SHA256SUMS;
 tests/test_port.sh. Kernel build on Actions; device test pending.
+
+## 21/12/2026 — Documentation of the M21s work (no code change)
+
+`docs/virtual-ab.md` (M21s section: what was in place, `dm-user` and io_uring, first VABC payload), `docs/porting.md` (kernel needs
+`DM_USER` and no io_uring for VABC), `docs/misound-exynos9611.md` (MiSound settings closed without Dolby props), `docs/windows-wsl2.md`
+(wsl.exe timeouts during heavy stages), testing notes in `docs/d2tw-aod-samsung.md` and `docs/miui-keyboard-bar.md`, README device
+table (the M21s boots HyperOS) and VABC kernel note. Planned by the owner (not started): a HyOS section in Settings for the project's
+own mods, visual ones such as the status bar size and its start/end paddings; some of the suggested ones already exist in HyperOS.

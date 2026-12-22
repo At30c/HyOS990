@@ -50,3 +50,12 @@ libmis6 through shared memory, and our own translation of the handled `t_misound
 Expected result: personalized hearing (ear canal scan, per-ear compensation), Sound ID and the HD EQ; not the DSP-only
 features. Already on the M21s without work: the AOSP spatializer and haptic generator; the Samsung Dolby DAP
 (`libswdap`, 32-bit) can reuse the S20+ wrapper.
+
+## MiSound settings closed on the M21s (21/12/2026)
+
+Opening Settings > Sound effects closed MiSound (`NullPointerException` on `String.equals` in the headset settings
+fragment, `h.i.Q0`). The fragment builds its effect list from two checks: Dolby, when
+`ro.vendor.audio.dolby.dax.support` is true, and MiSound, when the `support_dirac` resource is true (Dirac). The installed
+vendor (images of 20/12) did not have the Dolby props yet and the M21s has no Dirac, so the list was empty and the selected
+value null. `vendor/HyperOS Dolby control` sets the props (relabelled `build_vendor_prop`, readable by the app) from the next
+image on; the label is read by init at boot, so it could not be tested by changing the props live.

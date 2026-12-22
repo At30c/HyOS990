@@ -172,6 +172,8 @@ Every HyOS990 device uses the same install and update path. A new device should 
   - It needs dynamic partitions, a slot selector before init (kernel patch `0001` or the
     ShitBootloader loader), the AOSP boot control HAL, the HyperOS first stage with snapuserd and
     `/data` on device-mapper (metadata encryption).
+  - Kernel: `DM_USER` for snapuserd (the Galaxy M21s 4.14 kernel needed a backport, patch `0041` of the 9611
+    series) and no io_uring (`vendor/Virtual A-B` writes `ro.virtual_ab.io_uring.enabled=false`).
   - The LineageOS kernel and vendor already cover most of it, another reason to prefer them.
 
 ## Who changes what

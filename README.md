@@ -170,6 +170,9 @@ compressed virtual A/B (VABC, lz4) by default (`--no-vabc` for legacy, `--method
 operations for empty blocks. It is signed with `security/aosp_testkey` (`HYOS_OTA_KEY`), whose
 certificate `port/system/OTA payload certificate` adds to `otacerts.zip`.
 `payload_properties.txt` holds the four `--headers` lines for `update_engine_client`.
+A VABC update needs `dm-user` in the kernel (snapuserd mounts the new slot through it); the Galaxy M21s/F41 4.14 kernel has it since
+patch `0041` of the 9611 series (21/12/2026). The payload never carries `boot`: on the S20+ its postinstall writes the new slot kernel to prism; the M21s has no kernel
+slots, so a new kernel there is flashed separately.
 The payload is packed (stored) in an A/B OTA ZIP for the HyperOS Updater; `ota_info.txt` gives its
 offset and size (`update_engine_client --payload=file://...zip --offset=N --size=M`), and
 `scripts/ota_publish.sh prepare` publishes it with the `payload` entry the Updater needs.
@@ -478,7 +481,7 @@ only shows the download commands.
 |---|---|---|
 | `y2s` | Galaxy S20+ 5G (default) | `SM-G986B` |
 | `y2slte` | Galaxy S20+ LTE | `SM-G985F` |
-| `f41` | Galaxy M21s / Galaxy F41 (Exynos 9611, in development, not yet booted) | `SM-F415F` |
+| `f41` | Galaxy M21s / Galaxy F41 (Exynos 9611, in development; boots HyperOS since 20/12/2026) | `SM-F415F` |
 
 The devices are data, not code (01/12/2026): `devices/<device>/device.conf` (model, maintainer, platform,
 LineageOS vendor, kernel fragment, DTBO table, optional device kernel patches, partitions (scheme,

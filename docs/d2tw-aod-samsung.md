@@ -151,3 +151,9 @@ DevicesAndroidOverlay and a framework restart: `Dozing` kept `enabled=0` over th
 confirmed double tap wakes from the AOD. Not tested on the S20+. On the M21s the switch in HyperOS
 settings does not reach the driver yet (no `ITouchFeature` HAL there; `aot_enable` comes only from the
 AOSP `double_tap_to_wake` mode).
+
+Testing notes (21/12/2026): a `cmd overlay fabricate` overlay made from the shell only takes value types 16–31 (no
+dimensions) and is dropped when the framework restarts, so resource tests used the rebuilt product overlay
+(DevicesAndroidOverlay) bind-mounted over the original and a framework restart. The libperfmgr power HAL runs as root with the
+system group; its single `dac_override` denial at boot is an early write before the sysfs nodes get their owners, and the later
+writes to `/sys/class/sec/tsp/input/enabled` and `cmd` work.

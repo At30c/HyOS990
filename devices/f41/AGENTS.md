@@ -243,3 +243,17 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   (W=1, no warnings) and the whole series applies from the pinned commit; kernel built on Actions, not flashed yet.
   `port/vendor/Virtual A-B` now forces `ro.virtual_ab.io_uring.enabled=false` (no io_uring on 4.14; mist said true). With both, OTAs
   can use the default VABC payload like the S20+, instead of a legacy `--no-vabc` one.
+- 21/12/2026 — Kernel with `dm-user`: Actions run 50937840108 (series b8e495e7..., `CONFIG_DM_USER=y`), now in
+  `out/kernel/out-lineage/f41`; the phone's kernel (run 50690406015) kept in `out/kernel/out-lineage/f41-20261220`. Kernel ZIP
+  `HyOS990_kernel_f41_20261221.zip` (boot SHA-256 0293f3d8...): against the flashed SBL 0.3.6 boot (7a165c38...) only the kernel
+  differs (DTB, ramdisk with the SBL and command line identical, partition size, AVB footer). Not flashed.
+- 21/12/2026 — Images with every module of the day (corners, fingerprint, double tap over the AOD, Gboard keyboard bar, Dolby, Lite 1,
+  memory tuning, app removals, io_uring off): base→images 20:50–21:19, then patches→images 21:45–22:12 (all 63 modules redone), no
+  `--fast`. First VABC OTA `out/ota/f41-lineage/HyOS990_f41_0.3.3_ota.zip` (3.9 GB, xz, release key, 34 min); a legacy `--no-vabc`
+  run was stopped. Not applied: the `dm-user` boot goes first, the payload never carries `boot` (docs/virtual-ab.md). The bring-up
+  debugging module is still enabled (test build).
+- 21/12/2026 — MiSound settings closed on the phone: empty effect list (no Dolby props in the installed vendor, no Dirac); fixed by the
+  Dolby module in the next image (docs/misound-exynos9611.md).
+- 21/12/2026 — Live testing notes: shell-fabricated overlays cannot hold dimensions and vanish at a framework restart (tests used
+  bind-mounted rebuilt overlays); stacked bind mounts over one target mixed their sources (use a new file per version); the PC had
+  8.4 GB free on `out/` before the build, the bring-up copies `out/tmp-img` and `out/tmp-dex` of 20/12 were removed (16 GB free).

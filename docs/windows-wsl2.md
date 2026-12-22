@@ -203,6 +203,9 @@ name) starts with an empty memory, unless the memory folder is copied from
   under wine: without WSL it offers the install; with a fake `wsl.exe` it called `--status`,
   `--version`, `--list --quiet`, `--import HyOS990 ... --version 2` and opened
   `-d HyOS990 --cd ~ -- hyos990-setup`. Not yet run on a real Windows. Published the same day as the pre-release `wsl-1` on At30c/HyOS990 (image, installer, SHA256SUMS); the installer's built-in URL answers.
+- 21/12/2026: while the images stage and payload generation ran, `wsl.exe -d HyOS990 -- ...` calls from Windows timed
+  out a few times (`Wsl/Service/WSAETIMEDOUT`); the build kept running and a retry a minute later worked. Long jobs run in a
+  window of their own (`Start-Process wsl.exe -d HyOS990 -- bash -l <script>`) that writes a log and an exit status file.
 - Not yet tested on Windows. The first WSL session should run `scripts/wsl_check.sh`, then
   `./build.sh deps` and an incremental build, and should check adb and Heimdall through usbipd.
   Record what breaks here.

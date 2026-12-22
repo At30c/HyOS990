@@ -44,3 +44,13 @@ On the M21s (bind mounts of the rebuilt jar and APK, framework restart): the bar
 the switch and clipboard buttons are there, and with the padding fix Gboard sits right on the bar
 (confirmed by the owner). The module build was checked against the port: its `miui-framework.jar` dex
 is identical to the tested one. Not tested on the S20+.
+
+## Testing notes
+
+- `cmd window dump-visible-window-views` writes a zip with one view hierarchy per visible window (the binary
+  `ViewHierarchyEncoder` format: maps of property index to value, and the index to name table in the last map). That is
+  where the 55 px `paddingBottom` of the Gboard `InputView` and the 151 px of the bar were read.
+- Bind mounts stacked on the same target, with shared mount propagation, made the earlier source files show the newest
+  content: each new version was pushed as a new file in its own directory before mounting it.
+- `am force-stop` on the current keyboard made the system pick `com.xiaomi.type` as the default keyboard; killing the
+  process keeps the choice.
