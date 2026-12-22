@@ -1,0 +1,3 @@
+# MIUIFrequentPhrase.apk is replaced by the apps stage; its AOT files belong to the original APK.
+app/MIUIFrequentPhrase/oat/arm64/MIUIFrequentPhrase.odex
+app/MIUIFrequentPhrase/oat/arm64/MIUIFrequentPhrase.vdex

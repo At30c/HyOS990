@@ -8370,3 +8370,12 @@ HyperOS AOD in DOZE, so double tap to wake did not work over the AOD (reported o
 module builds and its APK carries only that bool; plan of f41, y2s and y2slte lists it; tests/test_port.sh; tested on the M21s
 with the same resource bind-mounted (owner confirmed). Not tested on the S20+. Details in docs/d2tw-aod-samsung.md. Same day
 (device layer): `devices/f41/port/vendor/Fingerprint on HyperOS` (persist.vendor.sys.fp.vendor, see devices/f41/AGENTS.md).
+
+## 21/12/2026 — MIUI keyboard bar for Gboard
+
+New shared modules `port/system_ext/Gboard keyboard bar` (Gboard in the `InputMethodServiceInjector` keyboard table of
+miui-framework.jar) and `port/product/Gboard keyboard bar` (Gboard in the bar plugin table of MIUIFrequentPhrase and the own
+`HyosGboardBar` smali that clears Gboard's navigation bar padding while the bar shows). Reason: the owner asked for the keyboard
+switch and clipboard bar with Gboard. Checks: both compile.sh run against the f41 port, class counts checked, the jar dex is
+identical to the one tested on the M21s, plan of f41 and y2slte, tests/test_port.sh; owner confirmed on the M21s. The boot classpath
+change and pending odrefresh check are in docs/miui-keyboard-bar.md. Not tested on the S20+.

@@ -1,0 +1,2 @@
+# miui-framework.jar is replaced by the apps stage; its fs-verity metadata belongs to the original jar.
+framework/miui-framework.jar.fsv_meta

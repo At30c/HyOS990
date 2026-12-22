@@ -234,3 +234,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   `port/product/Touch low power during AOD` (docs/d2tw-aod-samsung.md); confirmed by the owner with the resource bind-mounted.
   Pending: the HyperOS double tap switch has no effect here (no ITouchFeature HAL; the exynos990 module could serve the Melfas
   driver, which has `aot_enable`, `singletap_enable` and `glove_mode`).
+- 21/12/2026 — MIUI keyboard bar for Gboard (`port/system_ext/Gboard keyboard bar` and `port/product/Gboard keyboard bar`,
+  docs/miui-keyboard-bar.md): tested live by bind mounts, owner confirmed the bar and the spacing. Live, the changed
+  miui-framework.jar made zygote drop the framework boot image; check odrefresh after the next image. While testing, force-stopping
+  Gboard made the system switch the default keyboard to com.xiaomi.type (killing the process keeps it).
