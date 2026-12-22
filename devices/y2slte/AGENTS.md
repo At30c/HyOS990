@@ -771,3 +771,14 @@ newest last.
   `ro.hyos.device=y2slte` and `ro.hyos.model=SM-G985F` set by init; the OTA manifest URL keeps `{device}`.
 - zram `lz4`, `/dev/xr_fbt` and the SurfaceFlinger cores as in 0.3.2. Known: `com.android.se` crashes twice at start.
 - Pending: an Updater query on 0.3.3, a clean install (Format Data) with this ZIP, and the publication.
+
+## 22/12/2026 — Gboard keyboard bar on the S20+ (checked off the device)
+
+- The two base modules `system_ext/Gboard keyboard bar` and `product/Gboard keyboard bar` (21/12, written and tested on the
+  M21s, mist donor) are in the y2slte plan (items 32 and 46 of 85; no `PLATFORMS=`/`DEVICES=`/`REQUIRES=`).
+- Both `compile.sh` run against the nezha files of the y2slte port (`out/port/y2slte-lineage`, temporary build and output
+  directories, the port untouched): every smali pattern matched once, `miui-framework.jar` kept its class count and
+  `MIUIFrequentPhrase.apk` gained the two `HyosGboardBar` classes. No other module touches these two files.
+- The height fix reads the Gboard `InputView` padding at run time, so the S20+ navigation bar inset needs nothing else.
+- Not in 0.3.3 (built 20/12); the next S20+ build carries it. Not tested on the device; after installing, check the bar and
+  that odrefresh compiles a new framework boot image (`miui-framework.jar` is on the boot classpath, docs/miui-keyboard-bar.md).
