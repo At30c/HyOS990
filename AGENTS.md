@@ -8445,3 +8445,12 @@ with the voice lift), `src/misound_hyos.c` (write order, large value, derived se
 `tests/misound_effect_host.c` (a check per control; all pass, ARM builds too). Also found: a PowerShell array with `+` inside
 dropped three test lines during the edit (comma binds tighter than `+`); fixed and rechecked. Not tested on a device. Details in
 `docs/misound.md`.
+
+## 22/12/2026 — Log wrapper no longer waits for daemons started by a script
+
+`scripts/logging.sh` (`hyos_log_run`) closes its two tee fds in the wrapped script after duplicating them to stdout and stderr.
+Reason: the y2slte port of the bases 0.4.0 printed "Build finished." and then hung for an hour: `scripts/wsl_check.sh` runs
+`adb devices`, which starts the adb server in the background; the server inherited the tee pipes (fds 10 and 11) and kept them
+open, so the tees never saw EOF and `hyos_log_run` waited for them forever. Unblocked by stopping that adb server (the phone is
+on the Windows adb). New `tests/test_logging_daemon.sh` (a script that leaves a daemon with its stdio closed: 20 s of wait
+before, none after); `tests/test_build.sh` passes.
