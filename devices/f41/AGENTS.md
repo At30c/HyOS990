@@ -326,3 +326,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   - Installed recovery: run 51012879804 (`ddfd86b4…`). Key check afterwards (owner's approval): the system booted on `_a`
     (boot completed in about a minute), `/data` on `dm-48`, and `cmd lock_settings verify` with the PIN unlocked user 0
     (`sys.user.0.ce_available=true`, `/data/media/0` with its real names): the recovery did not break the keys.
+- 22/12/2026 — OrangeFox_f41 fastbootd now uses the HyOS990 slots (AOSP HIDL boot control HAL in the recovery, OrangeFox_f41
+  `2a258e0`, image `e097e97b…`): `current-slot a`, `slot-count 2`, `slot-unbootable:b yes` from the misc table; decryption and
+  the PIN still work in that recovery. An intermediate image (`7b00ed5f…`) had a VINTF manifest that did not parse (passthrough
+  HAL without `arch`), which kept the keymaster from registering in the recovery only. Logical partitions can now be flashed
+  from fastbootd to the right slot (not tried yet).

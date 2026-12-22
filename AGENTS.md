@@ -3229,7 +3229,6 @@
   out/analysis/selinux-hyperos. Validation of the boot and of dynamic denials is still pending
   after generating/installing the package.
 
-
 ### 16/11/2026 — Loop logs after the AIDL graphics integration
 
 - User request: pull logs from the device still in a loop. ADB found recovery; the logs persisted
@@ -3246,7 +3245,6 @@
   expiring and sending to recovery, after the failures. last_kmsg and some ramoops empty; data
   only has a partial dmesg. New document docs/boot-loop-20261116-aidl.md, CLAUDE updated. Fixes
   not applied yet.
-
 
 ### 16/11/2026 — AIDL graphics chain built and integrated into the builder
 
@@ -3284,7 +3282,6 @@
   BPF/tethering APEX finished. The real resume kept the 16 modules without redoing them; hashes of
   the 17 installed graphics files checked from the fs root.
 
-
 ### 16/11/2026 — Integration of the built audio into the port
 
 - User request: install the service, RC/libraries and integrate SELinux to test; the routine was
@@ -3311,7 +3308,6 @@
 - Final checks: syntax, catalog tests, audio dependencies, real isolated install and the port
   suite passed. A direct --stage install call also passed on the real port; a new run of patches
   kept all 15 modules without redoing them. Install/suite logs under out/ and out/logs/.
-
 
 ### 16/11/2026 — Per-run logs, dependency cache and persistent extraction
 
@@ -4799,7 +4795,6 @@ handled progressively with the user:
   `ro.hyos.timestamp=1795403408`, `hyos_build_info.txt` with `fs_config`/`file_context`, 6
   `ro.hyos.*` contexts. The images stage repeated without changes: "system: kept" and the same
   timestamp. `system.img` regenerated; nothing tested on the device.
-
 
 ## 23/11/2026 — LineageOS vendor archived
 
@@ -7605,7 +7600,6 @@ User request: continue the OTA project (ShitStockMod model).
   calibration (EEPROM), the meaning of the last byte, our `GetInstance` holder in the adapter
   and a converter.
 
-
 ## 10/12/2026 — Rear portrait: logical camera, dual session, nezha-layout adapter and stack
 
 - **Reason:** the owner asked for the whole portrait adaptation, so it can be tested on the device
@@ -8420,6 +8414,46 @@ tests/test_port.sh, every remaining `@` line in the modules reviewed.
   compat mapper. Checks: `scripts/micam_adapter_build.sh y2slte` (host tests and static audit) passed; the service exports the seven
   symbols; the adapter's NEEDED is unchanged. Not tested on a device (`docs/micam-adapter.md`, "The gralloc4 vendor").
 
+## 22/12/2026 — MiSound with our own effects: phase 1 (protocol)
+
+Owner's request: replace Xiaomi's MiSound engines with an effect of our own on both phones. New `docs/misound.md`: the MiSound
+app reaches its effect through two channels, the `android.media.audiofx.MiSound` effect object (implementation UUID
+`5b8e36a5-…`, driven by the framework `AudioEffectCenter` presenters and `MiSoundEffectController`: enable, 3D surround, no
+spatial, profile, volume index; parameter table read from miui-framework.jar) and audio HAL parameters sent by the app
+(`diracband=<band>;value=<float>` for the 7-band equalizer, `dirac=`, `dirac_enabled=`). On Exynos `AudioEffectCenter` has no
+presenter ("Unsupported Device"; candidate `ro.audio.effect.center.support.xring=true`). Read-only analysis of the nezha
+extraction (decompiled into `out/analysis/misound/`); no code yet. Phase 2 (equalizer and limiter) follows in the same document.
+
+## 22/12/2026 — MiSound with our own effects: phase 2 (equalizer and limiter)
+
+New module `port/vendor/MiSound effect` (priority 41, after `vendor/HyperOS Dolby control`, Exynos 990 and 9611): our own
+`misoundfx` (`5b8e36a5-…`), `libmisoundfx_hyos.so` for ARM32 and ARM64 (`src/misound_hyos.c` effect and parameters,
+`src/misound_dsp.c` 10-band octave peaking equalizer, half-boost pre-gain and a 1 ms look-ahead limiter at -0.5 dBFS);
+`apply.sh` points the `misoundfx` entry of `audio_effects.xml` to it. Finding that changed the plan: with
+`ro.vendor.audio.soundfx.type=mi` the MiSound app (`MiSoundUtils`) sends its 10-band equalizer (-6..+6 dB) to the effect through
+`MiSound.setLevel` (floats as ASCII text), not to the audio HAL (the `diracband` text is only logged), so no HAL hook is needed.
+Parameters are kept for every instance and saved, except "enabled", in `/data/vendor/hyos_dolby/misound` (Dolby module directory
+and SELinux type). Enable and disable fade over 10 ms; disable ends with `-ENODATA`. New `tests/test_misound_effect.sh` (host test
+`tests/misound_effect_host.c`, then the ARM builds; all checks pass: +3.03 dB at 1 kHz for a +6 dB band with the -3 dB pre-gain,
+limiter peak 0.9440, 480-frame fade, 16-bit path, saved state) and `scripts/misound_test_kit.sh` (bind mounts over /vendor and an
+audio HAL restart, no image). Also checked: `apply.sh` on the LineageOS y2s `audio_effects.xml` after the Dolby module (and its
+refusal to run twice), `scripts/port.sh plan` for y2slte and f41. Not built into an image, not tested on a device: the effect
+selector, the holder of the effect once the app closes (no AudioEffectCenter presenter on Exynos and the app is not persistent;
+the kit's `presenter-on` tries the Franklin presenter live through `ro.audio.effect.center.support.xring`) and the sound are to check.
+Details in `docs/misound.md`.
+
+## 22/12/2026 — MiSound with our own effects: phase 3 (the other controls)
+
+`port/vendor/MiSound effect` now processes the other MiSound controls, read from the nezha app, miui-framework and miui-services:
+scenario (15: music, video, vocal, auto curves; video also widens and lifts voices), speaker super effect profile (31: bass boost,
+clear voice), virtual surround (20: mid/side widener above 200 Hz, off with the no-spatial flag 29), the hearing test of
+"customized sound" (9 and 10–13: per-ear gains at 250 Hz..8 kHz, half of the threshold above -42, per ear on headphones and averaged
+on the speaker through `EFFECT_CMD_SET_DEVICE`) and SoundID (24, 23: 9 gains on our bands from 62.5 Hz, frequencies assumed). The
+ear scan values (27, 4096 bytes) are kept, not processed. Files: `src/misound_dsp.{h,c}` (curve per side, mid/side stage, pre-gain
+with the voice lift), `src/misound_hyos.c` (write order, large value, derived settings in two buffers, state file version 2),
+`tests/misound_effect_host.c` (a check per control; all pass, ARM builds too). Also found: a PowerShell array with `+` inside
+dropped three test lines during the edit (comma binds tighter than `+`); fixed and rechecked. Not tested on a device. Details in
+`docs/misound.md`.
 
 ## 22/12/2026 — Log wrapper no longer waits for daemons started by a script
 
@@ -8476,3 +8510,21 @@ before, none after); `tests/test_build.sh` passes.
   Not tested on a device: `hyos_mscl_test`, then a rear and a front photo in the app (`docs/micam-adapter.md`, "Chroma swap and
   front mirror on the MSCL").
 - Pending: the copy swflip makes with the mirror off and the other node-to-node `miCopyBuffer` copies are still on the CPU.
+
+## 22/12/2026 — MiSound effect: the app's feature properties and the surround switch
+
+- Reason: the kit test on the S20+ (0.3.3) showed only the equalizer, even with Bluetooth headphones. The MiSound app
+  gates every control on vendor properties the donors set and the LineageOS vendor does not, and as `vendor_default_prop`
+  the app (`platform_app_36`) could not read them; its surround switch reads `persist.vendor.audio.3dsurround.enable`,
+  which Xiaomi's vendor effect writes and ours did not. Details in `docs/misound.md` ("Device test on the S20+").
+- `port/vendor/MiSound effect`: new `props.txt` (`ro.vendor.audio.misound.bluetooth.enable`, `sfx.earadj`,
+  `support.sound.id`, `feature.spatial=2`, `soundfx.usb`) and `property_contexts.txt`; `apply.sh` appends the contexts
+  (`build_vendor_prop`; the switch on the new public vendor property type `hyos_misound_prop`, set by `hal_audio_default`,
+  read by the platform, privileged and system apps, their `_36` domains and system_server); `src/misound_hyos.c` writes
+  the switch property on parameter 20 and at creation.
+- `tests/misound_effect_host.c`: the switch published as true and false. `scripts/misound_test_kit.sh remove`: lazy
+  unmount (a busy `/vendor/lib64/soundfx` stayed mounted over a deleted directory).
+- Checks: `tests/test_misound_effect.sh` passed (host and ARM builds); `apply.sh` on a copy of the y2slte port vendor
+  (applied, refused twice) and the whole policy compiled with secilc as init does. Live (properties by resetprop,
+  SELinux permissive during the test with the owner's consent, enforcing restored): SoundID and the virtual surround
+  appear and work on Bluetooth headphones, the switch turns on and off. Image test pending (OTA).

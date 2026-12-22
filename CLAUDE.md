@@ -128,6 +128,12 @@ DAX3 through an effect wrapper (parameter translation, state across instances, i
 equalizer, neutral misoundfx and Dolby without the offload proxy). It worked live. Since 0.2.8 (04/12/2026) the wrapper saves the Dolby state in
 `/data/vendor/hyos_dolby/state` (own SELinux type), so Dolby Atmos stays on after a reboot (tested on the device).
 
+MiSound with our own effects (22/12/2026, `docs/misound.md`): with `soundfx.type=mi` the MiSound app sends its 10-band
+equalizer to the misoundfx effect (`setLevel`, floats as text), not to the audio HAL. `vendor/MiSound effect` replaces the neutral
+misoundfx with our library (equalizer, pre-gain, limiter, state in `/data/vendor/hyos_dolby/misound`); the host test passes and
+`scripts/misound_test_kit.sh` tries it on a phone without an image. Phase 3 (same day) added the scenario, speaker super effect,
+virtual surround (mid/side widener), hearing test compensation per ear and SoundID. Not tested on a device.
+
 The isolated HDR10+ probe logs the LUT write in MCD L5. It was checked with `git apply --check`
 and still has to run on the device.
 
@@ -1622,3 +1628,5 @@ On 21/12/2026 the MIUI keyboard bar (keyboard switch and clipboard below the key
 On 21/12/2026 the M21s kernel got dm-user (patch `0041` of the 9611 series) and `vendor/Virtual A-B` forces io_uring off, so M21s OTAs can be compressed virtual A/B like the S20+ (kernel built on Actions, not flashed yet).
 On 21/12/2026 the M21s kernel with dm-user was built (Actions run 50937840108), the M21s images were rebuilt with every module of the day and its first VABC OTA was generated (`out/ota/f41-lineage/HyOS990_f41_0.3.3_ota.zip`, 3.9 GB); the dm-user boot is flashed and booting, the OTA is not applied yet. Planned: a HyOS section in Settings for the project's own mods.
 On 22/12/2026 (branch bases-0.4.0) the MIVI camera was adapted to the gralloc4 vendor of the 19/12 nightly (import through rodin's libui `GraphicBufferMapper`, mapper queries answered by the service), and the photo JPEG moved to the Exynos hardware encoder (SMFC, `/dev/video12`): the service intercepts the libjpeg compression of rodin's `swjpegencode` (EXIF and ICC kept, libjpeg fallback, `/data/vendor/camera/hyos_jpeg_software` switch) and `hyos_smfc_test` compares it with libjpeg on the device; built and audited, not tested on a device. No Exynos block is called "MPI"; the blocks for the other CPU steps are listed in `docs/micam-adapter.md` ("Hardware JPEG"). The same day the NV21 to NV12 swap of the photo frames (in place, 1:1) and the front camera mirror of rodin's `swflip` (the service replaces `MiSwFlipPlugin::process`; DMA-BUFs found from the mapped addresses) moved to the MSCL hardware scaler, with the CPU as the fallback and `/data/vendor/camera/hyos_mscl_software` as the switch; built, not tested on a device (`hyos_mscl_test`).
+
+On 22/12/2026 the MiSound effect (`port/vendor/MiSound effect`) was tested on the S20+ with the kit: equalizer audible; the app hid its other controls because the vendor lacked the donors' properties (Bluetooth, hearing test, SoundID, surround bit, USB), unreadable as `vendor_default_prop` anyway, and its surround switch reads `persist.vendor.audio.3dsurround.enable`, which the effect now writes; the module now sets the properties with readable contexts (`hyos_misound_prop` for the switch). Live with resetprop and SELinux permissive for the test: SoundID and the surround work on Bluetooth headphones (the owner: one of the best features so far); image test pending (`docs/misound.md`).

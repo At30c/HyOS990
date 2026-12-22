@@ -1,0 +1,9 @@
+# Appended to vendor_property_contexts by apply.sh. The MiSound app (platform_app) reads them; on
+# vendor_default_prop it could not ("Access denied finding property", 22/12/2026).
+ro.vendor.audio.misound.bluetooth.enable u:object_r:build_vendor_prop:s0 exact bool
+ro.vendor.audio.sfx.earadj u:object_r:build_vendor_prop:s0 exact bool
+ro.vendor.audio.support.sound.id u:object_r:build_vendor_prop:s0 exact bool
+ro.vendor.audio.feature.spatial u:object_r:build_vendor_prop:s0 exact int
+ro.vendor.audio.soundfx.usb u:object_r:build_vendor_prop:s0 exact bool
+# Written by the effect (hal_audio_default), read by the app and the framework (MiEffectUtils).
+persist.vendor.audio.3dsurround.enable u:object_r:hyos_misound_prop:s0 exact bool

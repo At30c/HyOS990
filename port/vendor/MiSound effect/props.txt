@@ -1,0 +1,13 @@
+# The MiSound app shows each control only when the vendor declares it (z/m and d0/c of the app,
+# 22/12/2026); the HyperOS donors (nezha, mist, rodin) set these, the LineageOS vendor none.
+# Effects on Bluetooth headphones (z/m.A(); the donors' value).
+ro.vendor.audio.misound.bluetooth.enable=true
+# Customized sound, the hearing test (d0/c.l(); the donors' value). The app shows it only without SoundID.
+ro.vendor.audio.sfx.earadj=true
+# SoundID (z/m.w(); nezha and rodin), which the app shows instead of the hearing test.
+ro.vendor.audio.support.sound.id=true
+# Virtual surround: bit 1 (EffectUtils.isSupportSurround, z/m.x()). The donors set 5 (bits 0 and 2,
+# their spatial audio), without the surround switch.
+ro.vendor.audio.feature.spatial=2
+# USB-C headphones count as headphones (d0/c.n(); the donors' value).
+ro.vendor.audio.soundfx.usb=true
