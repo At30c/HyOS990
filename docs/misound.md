@@ -2,8 +2,8 @@
 
 Owner's request (22/12/2026): drive the HyperOS MiSound sound effects screens with an effect written by HyOS990 instead of
 Xiaomi's engines (the Qualcomm DSP path of nezha, the AArch64-only `libmis6` CPU engine of mist; see
-[misound-exynos9611.md](misound-exynos9611.md)), on both phones and tuned as we like. Phase 1 (this document so far):
-how the MiSound app reaches its effect. Phase 2: our effect with an equalizer and a limiter.
+[misound-exynos9611.md](misound-exynos9611.md)), on both phones and tuned as we like. Phase 1:
+how the MiSound app reaches its effect. Phase 2 (below): our effect with an equalizer and a limiter.
 
 ## Phase 1: the protocol (read from nezha OS4.0.5.0, 22/12/2026)
 
@@ -18,14 +18,18 @@ and `miui-services.jar` of nezha, decompiled with apktool into `out/analysis/mis
    - `BaseEffectPresenter` (behind `AudioEffectCenter`): `setEnabled`, `getEnabled`, `set3dSurround`, `setNoSpatialFlag`,
      `setSuperEffectProfile`, `hasControl`, `release`;
    - `MiSoundEffectController` (miui-services.jar): `setVolumeIndex`.
-   - The app itself only creates it by reflection and calls `setEnabled`.
+   - The app itself creates it by reflection (`MiSoundWrapper`, session 0) and calls `setEnabled`, and with
+     `ro.vendor.audio.soundfx.type=mi` also sends the equalizer to it (correction below).
 2. **Audio HAL parameters** (`AudioManager.setParameters`), sent by the app's Dirac helpers (`DiracUtils`, `WtDiracUtils`):
    - `diracband=<band>;value=<float>`: the 7-band equalizer of `DiracEqualizer` (bands 0..6);
    - `dirac=<state>`, `dirac_enabled=<bool>`, and the headset type through `dirac` as well;
    - unrelated keys of other screens: `hifi_mode`, `hifi_volume`, `old_volume_curve`, `dolby_mode`, `status_speaker_clean`,
      `sound_transmit_*` (hearing assist), `vpnr_*` (voiceprint), `set_spk_ring_filter_mask`.
 
-   So the equalizer reaches the audio HAL, not the effect: on Qualcomm the HAL hands it to the DSP.
+   **Correction (22/12/2026, phase 2):** that holds for the Dirac helpers only. With `ro.vendor.audio.soundfx.type=mi` (set by
+   `vendor/HyperOS Dolby control`) the app picks `MiSoundUtils` (`d0/d`), whose `setLevel` only writes the `diracband=…` text to
+   the log and calls `MiSound.setLevel(band, float)` on the effect. So on HyOS990 the equalizer reaches the effect, and the audio
+   HAL needs no hook.
 
 ### Effect parameters (`MiSound` class constants)
 
@@ -34,7 +38,7 @@ and `miui-services.jar` of nezha, decompiled with apktool into `out/analysis/mis
 | Id | Name | Value |
 |---|---|---|
 | 1 | HEADSET_TYPE | int (`MISOUND_HEADSET_*`: 0 none, 1 MEP100 … 0x1b EM037, 5 general, 6 general in-ear) |
-| 2 | EQ_LEVEL | param `[2, band]`, float |
+| 2 | EQ_LEVEL | param `[2, band]`, float as text (see below) |
 | 3 | MODE | int (0 music, 1 movie) |
 | 4 / 5 / 7 | MUSIC / MOVIE / MOVIE_MODE | int (movie: 0 cinema, 1 studio) |
 | 8 | HIFI_MODE | int |
@@ -68,15 +72,53 @@ Qualcomm DSP behind it) is the candidate, through `ro.audio.effect.center.suppor
 neutral effect so that MiSound can open (needed with the donor `ro.vendor.audio.soundfx.type=mi`), next to the Dolby DAX3
 wrapper.
 
-## Phase 2 plan: our effect, equalizer and limiter
+### Float values travel as text
 
-- A library of our own with the legacy effect interface (`effect_interface.h`), ARM32 and ARM64 (the HAL of each phone),
-  that takes over the `5b8e36a5-…` UUID from the neutral effect of the Dolby module. It keeps every parameter of the table
-  above (GET returns what SET stored), and processes float stereo at the stream rate.
-- DSP v1: the 7-band graphic equalizer (peaking biquads, formulas of Robert Bristow-Johnson's "Audio EQ Cookbook") and an
-  output limiter (no clipping with boosted bands).
-- The equalizer values arrive as `diracband` HAL parameters (channel 2): the audio HAL has to hand them to the effect library
-  loaded in the same process. On the S20+ the HIDL audio HAL implementation is built from source here
-  (`scripts/audio_build.sh`); on the M21s it is to check.
-- To read on a device first: which MiSound screens the app shows on Exynos (`support_dirac`, `ro.vendor.audio.soundfx.type`),
-  the "Unsupported Device" log, and the band frequencies and gain range of the equalizer (`EqualizerView`).
+`setLevel`, the ears compensation setters (10 to 13) and `setSoundIdGain` (23) send `String.valueOf(float).getBytes()`: the
+value of `effect_param_t` is ASCII text of variable length, without a terminator. `getLevel` reads 10 bytes and builds a `Float`
+from them (Java trims the trailing NULs; an empty answer throws `NumberFormatException` in the app). `setEarScanValues` (27)
+sends the raw little-endian floats. `getEnabled` reads parameter 25, which `setEnabled` writes before `AudioEffect.setEnabled`.
+
+### The equalizer screen
+
+`GeqView` (`layout_dolby_geq`, the sound effects equalizer) has 10 bands from -6 to +6 (dB; labels -100%..100%) and no frequency
+labels. On every change it calls `setLevel` on the MiSound helper and, when Dolby is supported, also writes the 20-band Dolby
+equalizer (value × 16, the odd Dolby bands interpolated). The presets are `dax_geq_preset_values` (10 values each). So the
+Dolby wrapper and the MiSound effect both receive the curve; the effect selector (Dolby, MiSound, none) turns one of them on.
+
+### Who holds the effect
+
+`BaseEffectPresenter.getMiSoundInstanceSafely()` creates `new MiSound(0, 0)` (session 0, the output mix) and keeps it;
+`mIsMisoundSupported` is always true in the base class. On Exynos no presenter is picked (see above), so the effect lives only
+while the app keeps its own `MiSoundWrapper`. The nezha vendor sets `persist.vendor.audio.misound.disable=true` (Dolby device),
+which the LineageOS vendor of HyOS990 does not carry.
+
+## Phase 2: our effect (22/12/2026)
+
+`port/vendor/MiSound effect` (priority 41, after `vendor/HyperOS Dolby control`, Exynos 990 and 9611): `libmisoundfx_hyos.so`
+for ARM32 and ARM64 (`compile.sh`, NDK of the audio group, only `AELI` exported, only libc/libm/liblog/libdl needed). `apply.sh`
+adds the library to `audio_effects.xml` and points the `misoundfx` entry (declared by the Dolby module for its neutral effect) to
+it.
+
+- `src/misound_hyos.c`, the effect: legacy effect API 2.0 (library 3.0), descriptor insert/last with device indication. Every
+  parameter is stored (64-bit keys `[id, index]`, values up to 128 bytes) and GET answers what SET stored; text floats are parsed
+  and answered as text that fits the read size (`"0.0000"` when unset). The store is shared by the instances (AudioFlinger
+  recreates the HAL instance on output changes) and saved, except "enabled", in `/data/vendor/hyos_dolby/misound` (directory, rc
+  and SELinux type of the Dolby module; magic `HMIS`, version 1). Float and 16-bit streams, 1 to 8 channels. Enable fades in over
+  10 ms; disable fades out over 10 ms and then answers `-ENODATA`, so AudioFlinger stops calling it.
+- `src/misound_dsp.c`, the processing: 10 peaking biquads (31.25, 62.5, 125, 250, 500 Hz, 1, 2, 4, 8, 16 kHz, Q = √2, RBJ
+  "Audio EQ Cookbook", double precision), gains clamped to ±12 dB and moved at 48 dB/s; a pre-gain of half the highest boost of
+  the whole curve (64-point log grid); a look-ahead peak limiter linked across channels (1 ms sliding minimum plus 1 ms moving
+  average, 80 ms release, ceiling -0.5 dBFS).
+- `tests/test_misound_effect.sh` (host build plus `tests/misound_effect_host.c`, then the ARM builds): band 1 kHz at +6 dB gives
+  +3.03 dB at 1 kHz and -2.92 dB at 125 Hz (pre-gain -3 dB); flat is unity; every band at +6 dB with a full-scale sine peaks at
+  0.9440; the fade out ends in 480 frames with no step above 0.006; the 16-bit path matches; the saved state comes back in a new
+  process; foreign UUIDs, 12-byte parameters, non-numeric text and unsupported configurations are refused.
+- `scripts/misound_test_kit.sh install|status|remove`: device test without an image. It builds the library, rewrites the
+  phone's `audio_effects.xml` like `apply.sh`, bind-mounts (root, init's mount namespace) a copy of the soundfx directories with the
+  library and the rewritten file over `/vendor`, and restarts the audio HAL; a reboot or `remove` undoes it.
+
+Not tested on a device yet. To check there: the effect selector offers MiSound; `dumpsys media.audio_flinger` shows
+"HyOS990 MiSound" on session 0 and the log (`HyosMiSound`) shows the band values when the equalizer moves; the effect keeps
+running after the app is closed (if not: the Franklin presenter through `ro.audio.effect.center.support.xring=true`, or a holder
+of our own); the sound on the speaker and on headphones, and the band frequencies against how the curve looks.

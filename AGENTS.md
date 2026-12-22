@@ -8414,3 +8414,20 @@ spatial, profile, volume index; parameter table read from miui-framework.jar) an
 (`diracband=<band>;value=<float>` for the 7-band equalizer, `dirac=`, `dirac_enabled=`). On Exynos `AudioEffectCenter` has no
 presenter ("Unsupported Device"; candidate `ro.audio.effect.center.support.xring=true`). Read-only analysis of the nezha
 extraction (decompiled into `out/analysis/misound/`); no code yet. Phase 2 (equalizer and limiter) follows in the same document.
+
+## 22/12/2026 — MiSound with our own effects: phase 2 (equalizer and limiter)
+
+New module `port/vendor/MiSound effect` (priority 41, after `vendor/HyperOS Dolby control`, Exynos 990 and 9611): our own
+`misoundfx` (`5b8e36a5-…`), `libmisoundfx_hyos.so` for ARM32 and ARM64 (`src/misound_hyos.c` effect and parameters,
+`src/misound_dsp.c` 10-band octave peaking equalizer, half-boost pre-gain and a 1 ms look-ahead limiter at -0.5 dBFS);
+`apply.sh` points the `misoundfx` entry of `audio_effects.xml` to it. Finding that changed the plan: with
+`ro.vendor.audio.soundfx.type=mi` the MiSound app (`MiSoundUtils`) sends its 10-band equalizer (-6..+6 dB) to the effect through
+`MiSound.setLevel` (floats as ASCII text), not to the audio HAL (the `diracband` text is only logged), so no HAL hook is needed.
+Parameters are kept for every instance and saved, except "enabled", in `/data/vendor/hyos_dolby/misound` (Dolby module directory
+and SELinux type). Enable and disable fade over 10 ms; disable ends with `-ENODATA`. New `tests/test_misound_effect.sh` (host test
+`tests/misound_effect_host.c`, then the ARM builds; all checks pass: +3.03 dB at 1 kHz for a +6 dB band with the -3 dB pre-gain,
+limiter peak 0.9440, 480-frame fade, 16-bit path, saved state) and `scripts/misound_test_kit.sh` (bind mounts over /vendor and an
+audio HAL restart, no image). Also checked: `apply.sh` on the LineageOS y2s `audio_effects.xml` after the Dolby module (and its
+refusal to run twice), `scripts/port.sh plan` for y2slte and f41. Not built into an image, not tested on a device: the effect
+selector, the holder of the effect once the app closes (no AudioEffectCenter presenter on Exynos) and the sound are to check.
+Details in `docs/misound.md`.

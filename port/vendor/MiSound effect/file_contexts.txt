@@ -1,0 +1,2 @@
+/vendor/lib/soundfx/libmisoundfx_hyos\.so u:object_r:vendor_file:s0
+/vendor/lib64/soundfx/libmisoundfx_hyos\.so u:object_r:vendor_file:s0

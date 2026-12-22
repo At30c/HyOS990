@@ -216,6 +216,18 @@ out/tools/npu-convert/venv/bin/python modules/exynos990/npu/convert/convert.py \
     --mean 0.485 0.456 0.406 --std 0.229 0.224 0.225
 ```
 
+### MiSound effect (our own equalizer and limiter)
+
+```bash
+bash tests/test_misound_effect.sh                   # host test of the effect, then the ARM32/ARM64 builds
+bash scripts/misound_test_kit.sh install            # try it on the phone without an image (root, bind mounts)
+bash scripts/misound_test_kit.sh status             # mounts, AudioFlinger effects, HyosMiSound log
+bash scripts/misound_test_kit.sh remove             # unmount and restart the audio HAL
+```
+
+`port/vendor/MiSound effect` builds `libmisoundfx_hyos.so`, our implementation of the effect behind the MiSound sound effects
+(the app's 10-band equalizer, a pre-gain and a limiter), and points the `misoundfx` entry of `audio_effects.xml` to it. The
+kit does the same over a running phone (nothing written to the partitions; a reboot undoes it). See `docs/misound.md`.
 ### Exynos adapter for the Xiaomi camera framework (MIVI)
 
 ```bash

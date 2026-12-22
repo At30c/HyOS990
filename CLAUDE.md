@@ -128,6 +128,11 @@ DAX3 through an effect wrapper (parameter translation, state across instances, i
 equalizer, neutral misoundfx and Dolby without the offload proxy). It worked live. Since 0.2.8 (04/12/2026) the wrapper saves the Dolby state in
 `/data/vendor/hyos_dolby/state` (own SELinux type), so Dolby Atmos stays on after a reboot (tested on the device).
 
+MiSound with our own effects (22/12/2026, `docs/misound.md`): with `soundfx.type=mi` the MiSound app sends its 10-band
+equalizer to the misoundfx effect (`setLevel`, floats as text), not to the audio HAL. `vendor/MiSound effect` replaces the neutral
+misoundfx with our library (equalizer, pre-gain, limiter, state in `/data/vendor/hyos_dolby/misound`); the host test passes and
+`scripts/misound_test_kit.sh` tries it on a phone without an image. Not tested on a device.
+
 The isolated HDR10+ probe logs the LUT write in MCD L5. It was checked with `git apply --check`
 and still has to run on the device.
 
