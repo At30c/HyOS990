@@ -9,8 +9,9 @@
 // (0x105, NV12 with the luma and the chroma in two buffers), the format the Samsung camera records
 // in. The encoders' input port is multi-plane: the single-buffer NV12 0x123 was shared with the
 // metadata buffer as its chroma and the MFC refused it (VIDIOC_QBUF EFAULT, 06/12/2026). The core
-// keeps treating the stream as NV21 and the engine maps the luma buffer only (the mapper sizes it,
-// graphics_aidl mapper.cpp nv12mLumaBytes); the scaler (service/scaler.cpp) maps the chroma buffer
+// keeps treating the stream as NV21 and the engine maps the luma buffer only (sized by the
+// service, service/mapper_compat.cpp; before 19/12/2026 by the compat mapper, graphics_aidl
+// mapper.cpp nv12mLumaBytes); the scaler (service/scaler.cpp) maps the chroma buffer
 // itself and writes it in U-V order. By At30c, GPL-3.0-or-later.
 #include <dlfcn.h>
 #include <elf.h>

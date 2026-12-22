@@ -41,6 +41,7 @@ endforeach()
 target_link_libraries(micamera_adapter PRIVATE dl)
 
 add_executable(service "${MICAM_SOURCE_DIR}/service/main.cpp"
+    "${MICAM_SOURCE_DIR}/service/mapper_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/nezha_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/processgroup_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/scaler.cpp"
@@ -73,6 +74,19 @@ set(NEZHA_COMPAT_EXPORTS)
 foreach(symbol ${NEZHA_COMPAT_SYMBOLS})
     list(APPEND NEZHA_COMPAT_EXPORTS "-Wl,--export-dynamic-symbol=${symbol}")
 endforeach()
+# The GraphicBufferMapper entry points of service/mapper_compat.cpp (the MIVI core and engine query
+# raw handles, which the HIDL mapper 4.0 of the LineageOS vendor of 19/12/2026 refuses).
+set(MAPPER_COMPAT_SYMBOLS
+    _ZN7android19GraphicBufferMapper17getAllocationSizeEPK13native_handlePm
+    _ZN7android19GraphicBufferMapper8getWidthEPK13native_handlePm
+    _ZN7android19GraphicBufferMapper9getHeightEPK13native_handlePm
+    _ZN7android19GraphicBufferMapper15getPlaneLayoutsEPK13native_handlePNSt3__16vectorIN4aidl7android8hardware8graphics6common11PlaneLayoutENS4_9allocatorISB_EEEE
+    _ZN7android19GraphicBufferMapper4lockEPK13native_handlejRKNS_4RectEPPv
+    _ZN7android19GraphicBufferMapper6unlockEPK13native_handlePNS_4base14unique_fd_implINS4_13DefaultCloserEEE)
+set(MAPPER_COMPAT_EXPORTS)
+foreach(symbol ${MAPPER_COMPAT_SYMBOLS})
+    list(APPEND MAPPER_COMPAT_EXPORTS "-Wl,--export-dynamic-symbol=${symbol}")
+endforeach()
 # The rodin provider library pulls in the whole MIVI stack, which is not a link input.
 # SetTaskProfiles: the rodin libprocessgroup entry point, exported for libcameraopt.
 # libui: rodin's, from /vendor/lib64/mivi (RUNPATH), as the first NEEDED. The MIVI core was built
@@ -81,6 +95,8 @@ endforeach()
 # libui.so per soname, so the whole process (core, adapter, Samsung HAL) uses this one.
 target_link_options(service PRIVATE -Wl,--allow-shlib-undefined
     -Wl,--export-dynamic-symbol=SetTaskProfiles
+    -Wl,--export-dynamic-symbol=hyos_mapper_nv12m_chroma
+    ${MAPPER_COMPAT_EXPORTS}
     -Wl,--export-dynamic-symbol=hyos_micam_resize
     -Wl,--export-dynamic-symbol=_ZNK5mihal13CameraManager15getCameraDeviceEi
     -Wl,--export-dynamic-symbol=_ZZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance

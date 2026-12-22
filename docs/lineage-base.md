@@ -15,7 +15,10 @@ change LineageOS reverted for the 990 on 30/11), but from the 28-29/11 device co
 nightlies use gralloc4 (allocator and mapper 4.0, no `gralloc.universal990`) and Exynos Codec2
 instead of OMX: `vendor/AIDL graphics`, `vendor/Legacy gralloc on LineageOS`, the LineageOS OMX
 libraries and the camera mapper compat would need porting (the 12/12 nightly failed the Actions
-build at `vendor/AIDL graphics`).
+build at `vendor/AIDL graphics`). Branch `bases-0.4.0` (22/12/2026) moves to the 19/12 nightly:
+`vendor/AIDL graphics` steps aside on a gralloc4 vendor, the port and images build, and the MIVI
+camera imports through libui and answers the mapper queries in its own service
+(`docs/micam-adapter.md`, "The gralloc4 vendor"); not tested on a device.
 
 Official `lineage-24.0-20261121-nightly-y2s-signed.zip` (SHA-256 `78ec9eb7…5d8`,
 `out/downloads/lineage/y2s/`, vendor extracted to `out/extract/lineage/y2s/lineage-24.0-20261121/`):

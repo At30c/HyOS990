@@ -1,8 +1,9 @@
 // HyOS990: gralloc buffer import for the Exynos MIVI adapter. The framework hands raw buffer
 // handles (fds duplicated from the AIDL NativeHandle by libmicamera_aidl_device, not imported),
 // while the Samsung camera HAL needs handles imported through the gralloc mapper, as the AOSP
-// camera providers do (HandleImporter). We use the port vendor's libui GraphicBufferMapper, the
-// same singleton the MIVI core uses. By At30c, GPL-3.0-or-later.
+// camera providers do (HandleImporter): on the vendor gralloc module when there is one (gralloc1),
+// otherwise through the process's libui GraphicBufferMapper, the singleton the MIVI core uses
+// (HIDL mapper 4.0 on the LineageOS vendor of 19/12/2026). By At30c, GPL-3.0-or-later.
 #pragma once
 
 #include <cutils/native_handle.h>

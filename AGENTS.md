@@ -8404,3 +8404,18 @@ own mods, visual ones such as the status bar size and its start/end paddings; so
 `platforms/exynos9611/port/vendor/Linear GPU-only buffers`) created `vendor/vendor/build.prop`, so the M21s 21/12 vendor lost the 512m Dalvik heap
 and system_server died with OutOfMemoryError in a loop after the first VABC OTA (devices/f41/AGENTS.md). Both props.txt fixed. Checks: bash -n,
 tests/test_port.sh, every remaining `@` line in the modules reviewed.
+
+## 22/12/2026 — Bases 0.4.0: port built; MIVI camera on the gralloc4 vendor (branch bases-0.4.0)
+
+- Kernel of the 19/12 nightly (1a781d0331ae) built for y2slte, real and loader (`out/logs/kernel-040-20261222T103735Z.log`, code 0).
+- `./build.sh y2slte --from base --to images` on the LineageOS 19/12 vendor: base, patches, apps and images finished
+  (`out/logs/port-040-20261222T150905Z.log`); `vendor/AIDL graphics` reported the gralloc4 vendor and installed nothing. No package,
+  no device test.
+- MIVI camera (`modules/exynos990/micam_adapter`, `configs/micam-adapter/CMakeLists.txt`): `src/gralloc.cpp` imports through
+  libui's `GraphicBufferMapper` singleton when the vendor has no gralloc module; new `service/mapper_compat.cpp` defines and exports
+  `GraphicBufferMapper::getAllocationSize` (size of the `data[0]` DMA-BUF), `getWidth`, `getHeight`, `getPlaneLayouts`, `lock` and
+  `unlock` (libui's answer, or a temporary import when the mapper 4.0 refuses a raw handle) and `hyos_mapper_nv12m_chroma` (NV12M
+  recording chroma, formerly in the compat Stable-C mapper); `service/scaler.cpp` calls it directly. Reason: the 19/12 vendor has the
+  HIDL allocator/mapper 4.0 only, whose mapper refuses buffers it did not import, and `vendor/AIDL graphics` no longer installs the
+  compat mapper. Checks: `scripts/micam_adapter_build.sh y2slte` (host tests and static audit) passed; the service exports the seven
+  symbols; the adapter's NEEDED is unchanged. Not tested on a device (`docs/micam-adapter.md`, "The gralloc4 vendor").

@@ -1540,3 +1540,31 @@ good, also after the session closed: 2.1 GB of 4032x3024 buffers in the service 
 failing rear camera sessions, the phone swapping. `processOne` now returns them with the
 companions (`giveBack`) on every failure path, and a second fetch that succeeds (it was only meant
 to log the refusal) is used instead of dropped.
+
+## The gralloc4 vendor (bases 0.4.0, 22/12/2026)
+
+The LineageOS 24.0 nightly of 19/12/2026 (branch `bases-0.4.0`, `docs/lineage-base.md`) has no gralloc module: allocator and
+mapper are HIDL 4.0 (Arm mali_gralloc over ION). Three things of the camera depended on the old vendor:
+
+- **The buffer import** (`src/gralloc.cpp`) went straight to the gralloc1 module (`gralloc.universal990`). Without a module it
+  now imports through the process's `GraphicBufferMapper` (rodin's libui in `hyos_micam_service`), the singleton the core uses:
+  `importBufferNoValidate` and `freeBuffer`, the instance taken from libui's exported `Singleton<GraphicBufferMapper>::sLock` and
+  `sInstance` (constructed there if still null, as the inline `getInstance()` does). rodin's libui (Android 16) has no API level
+  gate on the HIDL mappers (no `cmp #35` site) and picks its `Gralloc4Mapper` when no AIDL allocator is declared: the mapper 4.0
+  the Samsung HAL and the LineageOS provider use. With a gralloc module the old path is unchanged.
+- **The answers of the compat Stable-C mapper** (`vendor/AIDL graphics`, not installed on this vendor): the core
+  (`libmicamera_hal_core`) and the engine (`libcom.xiaomi.grallocutils`, `GrallocUtils`) call `GraphicBufferMapper`
+  `getAllocationSize`, `getWidth`, `getHeight`, `getPlaneLayouts` and `lock`/`unlock`, often on raw handles; the Arm mapper refuses
+  any buffer it did not import. `service/mapper_compat.cpp` defines these six entry points in the executable, exported like
+  `SetTaskProfiles`, so every MIVI library binds to them: `getAllocationSize` answers the size of the DMA-BUF in `data[0]` (the
+  buffer the engine maps; the luma of an NV12M recording buffer); the others answer libui's result, or the same call on a
+  temporary import when the mapper refuses the handle (a lock keeps its import until the unlock).
+- **The NV12M chroma** of the recording buffers (`src/record_format.cpp`): `getAllocationSize` of a handle with three or more fds
+  whose second DMA-BUF is larger than the 4 KiB metadata and not larger than the first keeps a duplicate of it under the luma
+  DMA-BUF's name, and the service exports `hyos_mapper_nv12m_chroma` (the entry point the compat mapper had), which
+  `service/scaler.cpp` now calls directly.
+
+Built and audited (`scripts/micam_adapter_build.sh y2slte`: host tests, static audit; the service exports the six entry points and
+`hyos_mapper_nv12m_chroma`, the adapter's NEEDED did not change). Not tested on a device: the import on the mapper 4.0, the
+engine's mappings (whether `data[0]` is still the image fd of the Arm handle), the recording with the Exynos Codec2 encoders
+(NV12M input) and the photo frame helpers (`swapChroma`, `copyFrame`: chroma right after the luma in `data[0]`).

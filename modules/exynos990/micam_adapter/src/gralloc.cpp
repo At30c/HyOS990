@@ -1,4 +1,5 @@
-// HyOS990: buffer import for the Samsung camera HAL, straight on the vendor gralloc module.
+// HyOS990: buffer import for the Samsung camera HAL: on the vendor gralloc module when there is one,
+// otherwise through libui's GraphicBufferMapper.
 //
 // The MIVI AIDL device hands the adapter raw handles (fds duplicated from the framework's
 // buffers); a camera3 HAL takes imported ones. The import is what the passthrough HIDL mapper
@@ -7,7 +8,13 @@
 // libui is not used: the service runs rodin's libui (the GraphicBuffer layout of the MIVI core),
 // whose mapper choice rejected the framework's handles (04/12/2026, importBuffer error 2 on every
 // buffer, black preview), while the gralloc module accepts both its own and the AIDL
-// allocator's handles. By At30c, GPL-3.0-or-later.
+// allocator's handles.
+// The LineageOS 24.0 vendor of 19/12/2026 has no gralloc module: allocator and mapper HIDL 4.0 (Arm
+// mali_gralloc). There the import goes through the process's GraphicBufferMapper (rodin's libui in
+// hyos_micam_service, which then uses the mapper 4.0, the one the Samsung HAL and the LineageOS
+// provider use too): importBufferNoValidate and freeBuffer on the libui singleton, taken from its
+// exported sLock/sInstance as Singleton<GraphicBufferMapper>::getInstance() does (the core does the
+// same). By At30c, GPL-3.0-or-later.
 #include "gralloc.h"
 
 #include <cutils/native_handle.h>
@@ -15,7 +22,9 @@
 #include <hardware/gralloc1.h>
 #include <hardware/hardware.h>
 
+#include <dlfcn.h>
 #include <linux/dma-buf.h>
+#include <pthread.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/uio.h>
@@ -33,8 +42,50 @@
 
 namespace {
 
+// libui's GraphicBufferMapper, for vendors without a gralloc module.
+struct LibuiMapper {
+    void* self = nullptr;
+    int (*import)(void*, const native_handle_t*, buffer_handle_t*) = nullptr;
+    int (*release)(void*, buffer_handle_t) = nullptr;
+};
+
+// Bytes given to a GraphicBufferMapper this file constructs (libui's has a mapper pointer and a
+// version: 16 bytes in Android 16).
+constexpr size_t kMapperBytes = 256;
+
+bool libuiMapper(LibuiMapper* m) {
+    void* lib = RTLD_DEFAULT;
+    // hyos_micam_service has rodin's libui as its first NEEDED; the probe loads the vendor's.
+    if (dlsym(lib, "_ZN7android19GraphicBufferMapperC1Ev") == nullptr) lib = dlopen("libui.so", RTLD_NOW);
+    if (lib == nullptr) return false;
+    auto* lock = static_cast<pthread_mutex_t*>(dlsym(lib, "_ZN7android9SingletonINS_19GraphicBufferMapperEE5sLockE"));
+    auto** instance = static_cast<void**>(dlsym(lib, "_ZN7android9SingletonINS_19GraphicBufferMapperEE9sInstanceE"));
+    auto construct = reinterpret_cast<void (*)(void*)>(dlsym(lib, "_ZN7android19GraphicBufferMapperC1Ev"));
+    m->import = reinterpret_cast<int (*)(void*, const native_handle_t*, buffer_handle_t*)>(
+            dlsym(lib, "_ZN7android19GraphicBufferMapper22importBufferNoValidateEPK13native_handlePS3_"));
+    m->release = reinterpret_cast<int (*)(void*, buffer_handle_t)>(
+            dlsym(lib, "_ZN7android19GraphicBufferMapper10freeBufferEPK13native_handle"));
+    if (lock == nullptr || instance == nullptr || construct == nullptr || m->import == nullptr || m->release == nullptr) {
+        ALOGE("gralloc: libui has no GraphicBufferMapper singleton or import entry points");
+        return false;
+    }
+    // android::Mutex holds only its pthread_mutex_t.
+    pthread_mutex_lock(lock);
+    if (*instance == nullptr) {
+        void* self = ::operator new(kMapperBytes);
+        memset(self, 0, kMapperBytes);
+        construct(self);
+        *instance = self;
+    }
+    m->self = *instance;
+    pthread_mutex_unlock(lock);
+    return true;
+}
+
 struct Gralloc {
     const hw_module_t* module = nullptr;
+    LibuiMapper libui;
+    bool useLibui = false;
     gralloc1_device_t* device = nullptr;  // gralloc1
     GRALLOC1_PFN_RETAIN retain = nullptr;
     GRALLOC1_PFN_RELEASE release = nullptr;
@@ -47,7 +98,9 @@ const Gralloc& gralloc() {
     static std::once_flag once;
     std::call_once(once, [] {
         if (hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &g.module) != 0 || g.module == nullptr) {
-            ALOGE("gralloc: no module");
+            g.module = nullptr;
+            g.useLibui = g.ready = libuiMapper(&g.libui);
+            ALOGI("gralloc: no module; %s", g.ready ? "libui GraphicBufferMapper" : "no libui mapper either");
             return;
         }
         uint32_t major = (g.module->module_api_version >> 8) & 0xff;
@@ -170,6 +223,16 @@ buffer_handle_t importBuffer(const native_handle_t* raw) {
             ALOGI("importBuffer: handle fds %d ints %d:%s", raw->numFds, raw->numInts, sizes);
         }
     }
+    if (g.useLibui) {
+        // The mapper clones the handle itself; its import is freed with freeBuffer.
+        buffer_handle_t imported = nullptr;
+        const int err = g.libui.import(g.libui.self, raw, &imported);
+        if (err != 0 || imported == nullptr) {
+            ALOGE("importBuffer: mapper %d (fds %d, ints %d)", err, raw->numFds, raw->numInts);
+            return nullptr;
+        }
+        return imported;
+    }
     native_handle_t* clone = native_handle_clone(raw);
     if (clone == nullptr) {
         ALOGE("importBuffer: clone failed (fds %d, ints %d, errno %d)", raw->numFds, raw->numInts,
@@ -194,6 +257,11 @@ buffer_handle_t importBuffer(const native_handle_t* raw) {
 void freeBuffer(buffer_handle_t handle) {
     if (handle == nullptr) return;
     const Gralloc& g = gralloc();
+    if (g.useLibui) {
+        const int err = g.libui.release(g.libui.self, handle);
+        if (err != 0) ALOGW("freeBuffer: mapper %d", err);
+        return;
+    }
     auto* clone = const_cast<native_handle_t*>(handle);
     if (g.device != nullptr) {
         int err = g.release(g.device, clone);

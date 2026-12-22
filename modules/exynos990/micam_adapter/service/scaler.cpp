@@ -35,6 +35,9 @@
 
 #include "../src/hwscaler.h"
 
+// service/mapper_compat.cpp
+extern "C" int hyos_mapper_nv12m_chroma(const char* name, int* fd, uint64_t* bytes, uint32_t* stride);
+
 namespace {
 
 struct ImageBuffer {  // mialgo2::MiImageBuffer, the fields used here
@@ -102,20 +105,12 @@ Region regionOf(const void* address) {
 
 // The chroma plane of an Exynos NV12M recording buffer (0x105) whose luma DMA-BUF is `name`,
 // mapped here once per buffer: the engine maps the luma only. The chroma DMA-BUF comes from
-// hyos_mapper_nv12m_chroma of the Stable-C mapper loaded in this process (graphics_aidl
-// mapper.cpp), looked up until the mapper is loaded. nullptr for any other buffer.
+// hyos_mapper_nv12m_chroma of this executable (service/mapper_compat.cpp, which sees the buffer
+// when the engine asks for its size; until 19/12/2026 the compat Stable-C mapper of the vendor
+// kept it). nullptr for any other buffer.
 using ChromaQuery = int (*)(const char*, int*, uint64_t*, uint32_t*);
 
-ChromaQuery chromaQuery() {
-    static std::atomic<ChromaQuery> query{nullptr};
-    ChromaQuery fn = query.load();
-    if (fn != nullptr) return fn;
-    void* lib = dlopen("/vendor/lib64/hw/mapper.exynos990_compat.so", RTLD_NOW | RTLD_NOLOAD);
-    if (lib == nullptr) lib = dlopen("mapper.exynos990_compat.so", RTLD_NOW | RTLD_NOLOAD);
-    if (lib != nullptr) fn = reinterpret_cast<ChromaQuery>(dlsym(lib, "hyos_mapper_nv12m_chroma"));
-    if (fn != nullptr) query.store(fn);
-    return fn;
-}
+ChromaQuery chromaQuery() { return hyos_mapper_nv12m_chroma; }
 
 // A new fd of the chroma DMA-BUF of the NV12M buffer whose luma DMA-BUF is `name` (the caller
 // closes it), or -1.
