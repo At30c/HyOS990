@@ -13,11 +13,14 @@ hyos_log_run() {
         printf 'Log: %s\n' "$file" >&2
     fi
     printf 'Start UTC: %s\nScript: %s\n' "$(date -u +%FT%TZ)" "$entry" >> "$file"
+    # The tee fds are closed in the child (after the dup to 1 and 2): a daemon it starts (the adb
+    # server of scripts/wsl_check.sh, 22/12/2026) would otherwise keep them open, and the waits below
+    # never end.
     exec {out_fd}> >(tee -a "$file")
     out_pid=$!
     exec {err_fd}> >(tee -a "$file" >&2)
     err_pid=$!
-    if HYOS_LOG_WRAPPED="$entry" HYOS_RUN_LOG="$file" bash "$entry" "$@" >&$out_fd 2>&$err_fd; then
+    if HYOS_LOG_WRAPPED="$entry" HYOS_RUN_LOG="$file" bash "$entry" "$@" >&$out_fd 2>&$err_fd {out_fd}>&- {err_fd}>&-; then
         status=0
     else
         status=$?

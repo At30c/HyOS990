@@ -8419,3 +8419,13 @@ tests/test_port.sh, every remaining `@` line in the modules reviewed.
   HIDL allocator/mapper 4.0 only, whose mapper refuses buffers it did not import, and `vendor/AIDL graphics` no longer installs the
   compat mapper. Checks: `scripts/micam_adapter_build.sh y2slte` (host tests and static audit) passed; the service exports the seven
   symbols; the adapter's NEEDED is unchanged. Not tested on a device (`docs/micam-adapter.md`, "The gralloc4 vendor").
+
+
+## 22/12/2026 — Log wrapper no longer waits for daemons started by a script
+
+`scripts/logging.sh` (`hyos_log_run`) closes its two tee fds in the wrapped script after duplicating them to stdout and stderr.
+Reason: the y2slte port of the bases 0.4.0 printed "Build finished." and then hung for an hour: `scripts/wsl_check.sh` runs
+`adb devices`, which starts the adb server in the background; the server inherited the tee pipes (fds 10 and 11) and kept them
+open, so the tees never saw EOF and `hyos_log_run` waited for them forever. Unblocked by stopping that adb server (the phone is
+on the Windows adb). New `tests/test_logging_daemon.sh` (a script that leaves a daemon with its stdio closed: 20 s of wait
+before, none after); `tests/test_build.sh` passes.
