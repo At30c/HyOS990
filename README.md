@@ -223,6 +223,7 @@ bash tests/test_misound_effect.sh                   # host test of the effect, t
 bash scripts/misound_test_kit.sh install            # try it on the phone without an image (root, bind mounts)
 bash scripts/misound_test_kit.sh status             # mounts, AudioFlinger effects, HyosMiSound log
 bash scripts/misound_test_kit.sh remove             # unmount and restart the audio HAL
+bash scripts/misound_test_kit.sh presenter-on       # HyperOS Franklin presenter (live prop, soft reboot)
 ```
 
 `port/vendor/MiSound effect` builds `libmisoundfx_hyos.so`, our implementation of the effect behind the MiSound sound effects

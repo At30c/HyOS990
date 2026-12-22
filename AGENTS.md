@@ -8429,5 +8429,6 @@ and SELinux type). Enable and disable fade over 10 ms; disable ends with `-ENODA
 limiter peak 0.9440, 480-frame fade, 16-bit path, saved state) and `scripts/misound_test_kit.sh` (bind mounts over /vendor and an
 audio HAL restart, no image). Also checked: `apply.sh` on the LineageOS y2s `audio_effects.xml` after the Dolby module (and its
 refusal to run twice), `scripts/port.sh plan` for y2slte and f41. Not built into an image, not tested on a device: the effect
-selector, the holder of the effect once the app closes (no AudioEffectCenter presenter on Exynos) and the sound are to check.
+selector, the holder of the effect once the app closes (no AudioEffectCenter presenter on Exynos and the app is not persistent;
+the kit's `presenter-on` tries the Franklin presenter live through `ro.audio.effect.center.support.xring`) and the sound are to check.
 Details in `docs/misound.md`.

@@ -8,6 +8,9 @@
 #            restarts the audio HAL. Nothing is written to the partitions; a reboot undoes it.
 #   status   shows the mounts, the MiSound effects AudioFlinger holds and the effect's log.
 #   remove   unmounts and restarts the audio HAL.
+#   presenter-on / presenter-off  sets ro.audio.effect.center.support.xring with resetprop (live only)
+#            and restarts zygote (soft reboot; the mounts stay): HyperOS then picks its Franklin effect
+#            presenter, which holds the MiSound effect in system_server (no presenter on Exynos otherwise).
 # Needs root on the phone (KernelSU su) and the HyperOS Dolby control module in the image (the
 # misoundfx entry and /data/vendor/hyos_dolby). By At30c, GPL-3.0-or-later.
 set -Eeuo pipefail
@@ -16,15 +19,15 @@ source "$root/scripts/dependencies.sh"
 action='' serial=''
 while (( $# )); do
     case $1 in
-        install|status|remove) action=$1; shift ;;
+        install|status|remove|presenter-on|presenter-off) action=$1; shift ;;
         --serial) (( $# >= 2 )) || { echo 'Error: missing value for --serial.' >&2; exit 2; }; serial=$2; shift 2 ;;
         --help|-h)
-            echo 'Usage: bash scripts/misound_test_kit.sh install|status|remove [--serial SERIAL]'
+            echo 'Usage: bash scripts/misound_test_kit.sh install|status|remove|presenter-on|presenter-off [--serial SERIAL]'
             exit 0 ;;
         *) echo "Error: unknown option: $1" >&2; exit 2 ;;
     esac
 done
-[[ -n $action ]] || { echo 'Error: install, status or remove.' >&2; exit 2; }
+[[ -n $action ]] || { echo 'Error: install, status, remove, presenter-on or presenter-off.' >&2; exit 2; }
 adb_cmd=(${ADB:-adb})
 [[ -z $serial ]] || adb_cmd+=(-s "$serial")
 module="$root/port/vendor/MiSound effect"
@@ -70,7 +73,17 @@ case $1 in
             mounted $m && umount $m && echo "unmounted $m"
         done
         restart_audio ;;
+    presenter-on|presenter-off)
+        rp=''
+        for c in /data/adb/ksu/bin/resetprop /data/adb/magisk/resetprop $(command -v resetprop); do
+            [ -x "$c" ] && { rp=$c; break; }
+        done
+        [ -n "$rp" ] || { echo 'resetprop not found'; exit 1; }
+        if [ $1 = presenter-on ]; then "$rp" ro.audio.effect.center.support.xring true; else "$rp" --delete ro.audio.effect.center.support.xring; fi
+        echo "ro.audio.effect.center.support.xring=[$(getprop ro.audio.effect.center.support.xring)], restarting zygote"
+        setprop ctl.restart zygote ;;
     status)
+        echo "xring presenter prop: [$(getprop ro.audio.effect.center.support.xring)]"
         grep -E 'soundfx|audio_effects' /proc/mounts || echo 'kit not mounted'
         grep -n misound /vendor/etc/audio_effects.xml
         echo '--- AudioFlinger effects'
@@ -97,7 +110,7 @@ case $action in
         "${adb_cmd[@]}" push "$work/out/vendor/lib64/soundfx/libmisoundfx_hyos.so" "$remote/lib64/" >/dev/null
         "${adb_cmd[@]}" push "$work/vendor/etc/audio_effects.xml" "$work/kit.sh" "$remote/" >/dev/null
         su_run install ;;
-    status|remove)
+    status|remove|presenter-on|presenter-off)
         "${adb_cmd[@]}" shell "mkdir -p $remote"
         "${adb_cmd[@]}" push "$work/kit.sh" "$remote/" >/dev/null
         su_run "$action" ;;

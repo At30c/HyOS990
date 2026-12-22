@@ -91,7 +91,7 @@ Dolby wrapper and the MiSound effect both receive the curve; the effect selector
 `BaseEffectPresenter.getMiSoundInstanceSafely()` creates `new MiSound(0, 0)` (session 0, the output mix) and keeps it;
 `mIsMisoundSupported` is always true in the base class. On Exynos no presenter is picked (see above), so the effect lives only
 while the app keeps its own `MiSoundWrapper`. The nezha vendor sets `persist.vendor.audio.misound.disable=true` (Dolby device),
-which the LineageOS vendor of HyOS990 does not carry.
+which the LineageOS vendor of HyOS990 does not carry. The MiSound app is not persistent (no `android:persistent`), and its `support_dirac` resource (read by `EffectUtils.isSupportMiSound`) is true.
 
 ## Phase 2: our effect (22/12/2026)
 
@@ -117,6 +117,9 @@ it.
 - `scripts/misound_test_kit.sh install|status|remove`: device test without an image. It builds the library, rewrites the
   phone's `audio_effects.xml` like `apply.sh`, bind-mounts (root, init's mount namespace) a copy of the soundfx directories with the
   library and the rewritten file over `/vendor`, and restarts the audio HAL; a reboot or `remove` undoes it.
+  `presenter-on` sets `ro.audio.effect.center.support.xring=true` live with resetprop and restarts zygote, so system_server's
+  `AudioEffectCenter` (used by `AudioServiceStubImpl`, `DolbyEffectController`, `MiSoundEffectController`) gets the Franklin
+  presenter and holds the effect after the app closes; `presenter-off` deletes the prop.
 
 Not tested on a device yet. To check there: the effect selector offers MiSound; `dumpsys media.audio_flinger` shows
 "HyOS990 MiSound" on session 0 and the log (`HyosMiSound`) shows the band values when the equalizer moves; the effect keeps
