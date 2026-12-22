@@ -8396,3 +8396,11 @@ tests/test_port.sh. Kernel build on Actions; device test pending.
 (wsl.exe timeouts during heavy stages), testing notes in `docs/d2tw-aod-samsung.md` and `docs/miui-keyboard-bar.md`, README device
 table (the M21s boots HyperOS) and VABC kernel note. Planned by the owner (not started): a HyOS section in Settings for the project's
 own mods, visual ones such as the status bar size and its start/end paddings; some of the suggested ones already exist in HyperOS.
+
+## 22/12/2026 — props.txt `@path` relative to the partition root (port.sh check)
+
+`scripts/port.sh` refuses an `@<partition>/...` line in a module of that partition when it would create a new file (system excepted, where
+`system/build.prop` is the main file). Reason: `@vendor/build.prop` in two Exynos 9611 vendor modules (`devices/f41/port/vendor/Dalvik heap`,
+`platforms/exynos9611/port/vendor/Linear GPU-only buffers`) created `vendor/vendor/build.prop`, so the M21s 21/12 vendor lost the 512m Dalvik heap
+and system_server died with OutOfMemoryError in a loop after the first VABC OTA (devices/f41/AGENTS.md). Both props.txt fixed. Checks: bash -n,
+tests/test_port.sh, every remaining `@` line in the modules reviewed.

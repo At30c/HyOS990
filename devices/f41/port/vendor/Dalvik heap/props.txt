@@ -1,6 +1,7 @@
 # AOSP phone-xhdpi-4096-dalvik-heap values. Without them the HyperOS system keeps dalvik.vm.heapsize=36m
 # and system_server runs out of memory during the first boot (Galaxy M21s, 20/12/2026).
-@vendor/build.prop
+# Vendor main build.prop (no @ line): "@vendor/build.prop" wrote a vendor/vendor/build.prop nothing reads, and the
+# 21/12/2026 images booted with the 36m heap again (system_server OutOfMemoryError loop, RescueParty).
 dalvik.vm.heapstartsize=8m
 dalvik.vm.heapgrowthlimit=192m
 dalvik.vm.heapsize=512m

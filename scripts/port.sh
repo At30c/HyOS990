@@ -730,7 +730,14 @@ apply_module() { # apply_module INDEX POSITION: applies the patch parts of a mod
         while IFS= read -r line || [[ -n $line ]]; do
             line=$(trim "$line")
             [[ -z $line || $line == \#* ]] && continue
-            if [[ $line == @* ]]; then target=${line#@}; target=${target#/}; continue; fi
+            if [[ $line == @* ]]; then
+                target=${line#@}; target=${target#/}
+                # @path is relative to the partition root: "@vendor/build.prop" in a vendor module would create
+                # vendor/vendor/build.prop, which nothing reads (the M21s lost its Dalvik heap that way, 22/12/2026).
+                [[ $part == system || $target != "$part"/* || -e $pdir/$target ]] || \
+                    fail "$dir/props.txt: @$target is relative to the $part partition root (@${target#"$part"/}?)"
+                continue
+            fi
             [[ $line == -* || $line == *=* ]] || fail "$dir/props.txt: invalid line: $line"
             line=$(expand_conf_keys "$line" "$dir/props.txt")
             if [[ ! -e $pdir/$target ]]; then

@@ -280,3 +280,11 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
      reboot writes `boot=confirmed` even when the boot timer or init caused the reboot. To fix in the collector or the SBL check.
   State now: phone in OrangeFox, `_b` tries left unknown (each unconfirmed boot uses one; at 0 the kernel picks `_a`, never tested);
   the merge never started, so `_a` is untouched. The dm-user boot itself is fine (booted `_a` before the OTA). Live bind-mount tests are gone.
+- 22/12/2026 — **Cause of the `_b` loop found** (logcat captured live over adb from a fresh `_b` boot): every system_server death is a
+  `java.lang.OutOfMemoryError` with growth limit 37748736 (36 MB heap) in several threads (NetworkBoost SLAAppLib, MiuiWifiService,
+  NetworkPolicy, AlarmManager, ConnectivityService); RescueParty counted the system_server crashes (4) and rebooted. The `Dalvik heap`
+  module wrote its props with `@vendor/build.prop`, a path relative to the vendor root, so they went to a `vendor/vendor/build.prop`
+  nothing reads, and the 21/12 vendor had the HyperOS 36m heap again; `Linear GPU-only buffers` lost `ro.vendor.hyos.gralloc.no_gpu_only_afbc`
+  the same way. Slot `_a` worked because those props were applied by hand to the installed vendor on 20/12. Fixed: both props.txt
+  without the `@` line, and `scripts/port.sh` now refuses `@<partition>/...` that would create a new file inside that partition
+  (system excepted). Needs a new vendor image and OTA. Still open: the first boot after an OTA ran past the 300 s boot timer.
