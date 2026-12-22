@@ -310,3 +310,17 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   - `update_engine_client --reset_status` (root): exit 0; update_engine logged "Slot switch cancelled", "ResetUpdate resetting update state and
     deleting snapshots" and cleared the update complete marker. The misc table was not changed by it (same CRC).
   - Next: steps 3 and 4.
+- 22/12/2026 — **OrangeFox_f41 opens the HyOS990 `/data` and follows the A/B slot** (owner's request, so a failed OTA can be
+  inspected and rolled back from the recovery; details in OrangeFox_f41 `AGENTS.md`, commits `2223ab6`, `6cce8f5`).
+  - Decryption as in OrangeFox_y2s, with the LineageOS f41 TEE files and a HIDL gatekeeper built here
+    (`bash scripts/gatekeeper_build.sh f41 --output out/gatekeeper/f41`, SHA-256 `c16de828…`). Tested: metadata decrypted
+    (`dm-8`), PIN accepted with `adb shell twrp decrypt <PIN>`, `/sdcard` readable.
+  - `hyos_slot` in the recovery reads and changes the `misc` slot table of the kernel (`hyos_slot`, `set-active _a|_b`,
+    `unbootable _a|_b`); the recovery mounts the last booted slot when confirmed, else the confirmed one, and its fstab and
+    `twrp.flags` now name the `_a`/`_b` logical partitions (the old bare LineageOS names no longer existed).
+  - Found on the way: the F41 S-Boot loads the recovery (and boot) ramdisk at `0x89000000` and writes the device tree at
+    `0x8a000000`, so a boot image ramdisk must stay at or below 16 MiB. The first image (17.4 MB) looped on the splash (xz
+    cut, kernel panic in `exynos_gpu_cooling_init`); the previous recovery was written back with Odin from Download mode
+    (`out/flash/f41/recovery-backup-20261222.img` and its `.tar`). The same limit applies to the HyOS990 f41 boot.img
+    (ShitBootloader menu ramdisk), not checked by `package.sh` yet; the installed one has 2,770,632 bytes.
+  - Installed recovery: run 51012879804 (`ddfd86b4…`). Pending: a system boot to confirm the keys still open `/data` there.
