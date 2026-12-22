@@ -323,4 +323,6 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     cut, kernel panic in `exynos_gpu_cooling_init`); the previous recovery was written back with Odin from Download mode
     (`out/flash/f41/recovery-backup-20261222.img` and its `.tar`). The same limit applies to the HyOS990 f41 boot.img
     (ShitBootloader menu ramdisk), not checked by `package.sh` yet; the installed one has 2,770,632 bytes.
-  - Installed recovery: run 51012879804 (`ddfd86b4…`). Pending: a system boot to confirm the keys still open `/data` there.
+  - Installed recovery: run 51012879804 (`ddfd86b4…`). Key check afterwards (owner's approval): the system booted on `_a`
+    (boot completed in about a minute), `/data` on `dm-48`, and `cmd lock_settings verify` with the PIN unlocked user 0
+    (`sys.user.0.ce_available=true`, `/data/media/0` with its real names): the recovery did not break the keys.
