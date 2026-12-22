@@ -8453,3 +8453,26 @@ before, none after); `tests/test_build.sh` passes.
   (`docs/micam-adapter.md`, "Hardware JPEG").
 - The "MPI" the owner mentioned does not exist on the Exynos 990; the blocks for the remaining CPU steps (MSCL, GDC, JSQZ, GPU,
   NPU) are listed in the same doc section.
+
+## 22/12/2026 — Photo chroma swap and front mirror on the MSCL (branch bases-0.4.0)
+
+- Reason: the owner asked to keep moving the camera's CPU work to the Exynos blocks, as Samsung does against lag and heat:
+  after the JPEG, the NV21 to NV12 swap of every photo frame and the front camera mirror of rodin's `swflip`.
+- `src/hwscaler.{h,cpp}`: `hyos::mscl::mirror` (`V4L2_CID_HFLIP`/`V4L2_CID_VFLIP`, set per context with `VIDIOC_S_CTRL` when
+  it changes, never in place) and `softwareForced` (`/data/vendor/camera/hyos_mscl_software` puts the two photo steps back on
+  the CPU). The header records why a 1:1 pass is exact and safe in place (identity phase of the polyphase tables).
+- `src/gralloc.{h,cpp}` `swapChroma`: one MSCL pass from the buffer into itself (NV21 in, NV12 out), CPU loop as the fallback;
+  `src/session.cpp` logs which path ran and its time.
+- New `service/swflip_compat.cpp`: `hyos_micam_service` exports `MiSwFlipPlugin::process`, which rodin's swflip calls through
+  its PLT; the mirror goes to the MSCL (`mirrorImage`, new `service/scaler.h`), rodin's `process` runs on refusal or failure.
+  New `src/dmabuf_find.h`: the DMA-BUF of a mapped address through `/proc/self/maps` and `/proc/self/fd` (swflip hands no fds),
+  looked up only for the Exynos ION names unique to one buffer (`anon_inode:dmabuf_ion-<id>`). `service/scaler.cpp` uses it,
+  and takes a buffer's own `fd[0]` only when its name is the mapping's.
+- `tests/mscl_test.cpp` (`hyos_mscl_test`): the in-place swap and both mirrors against the CPU byte for byte, timings, the
+  in-place mirror refused, and two information lines on mirrors of a picture smaller than its buffer. New host test
+  `tests/dmabuf_find_test.cpp` (24 checks). `scripts/micam_adapter_build.sh`: the host test, the export audit and a check that
+  rodin's swflip still calls `process` through a JUMP_SLOT. `configs/micam-adapter/CMakeLists.txt`: the source and the export.
+- Checks: `scripts/micam_adapter_build.sh y2slte --jobs 4` passed (`out/logs/micam_adapter_build/20261222T231409Z.escA9Q.log`).
+  Not tested on a device: `hyos_mscl_test`, then a rear and a front photo in the app (`docs/micam-adapter.md`, "Chroma swap and
+  front mirror on the MSCL").
+- Pending: the copy swflip makes with the mirror off and the other node-to-node `miCopyBuffer` copies are still on the CPU.

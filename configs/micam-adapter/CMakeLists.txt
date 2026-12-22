@@ -47,6 +47,7 @@ add_executable(service "${MICAM_SOURCE_DIR}/service/main.cpp"
     "${MICAM_SOURCE_DIR}/service/nezha_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/processgroup_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/scaler.cpp"
+    "${MICAM_SOURCE_DIR}/service/swflip_compat.cpp"
     "${MICAM_SOURCE_DIR}/src/hwscaler.cpp"
     "${MICAM_SOURCE_DIR}/service/camera_manager_test.cpp")
 # Test only: catches the exception of the interposed getCameraDevice (camera_manager_test.cpp).
@@ -109,6 +110,8 @@ target_link_options(service PRIVATE -Wl,--allow-shlib-undefined
     ${MAPPER_COMPAT_EXPORTS}
     ${JPEG_COMPAT_EXPORTS}
     -Wl,--export-dynamic-symbol=hyos_micam_resize
+    # rodin's swflip mirror on the MSCL (service/swflip_compat.cpp): MiSwFlipPlugin::process.
+    -Wl,--export-dynamic-symbol=_ZN14MiSwFlipPlugin7processEPN7mialgo213MiImageBufferES2_i
     -Wl,--export-dynamic-symbol=_ZNK5mihal13CameraManager15getCameraDeviceEi
     -Wl,--export-dynamic-symbol=_ZZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance
     -Wl,--export-dynamic-symbol=_ZGVZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance

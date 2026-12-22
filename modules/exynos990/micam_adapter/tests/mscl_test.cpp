@@ -3,7 +3,9 @@
 // reference (box-sampled at the destination pixel centres), and times it against a CPU copy.
 // Cases: 4032x3024 NV21 -> 1440x1080 NV21 (the MIVI app preview), a centered 4x crop -> 1920x1080
 // (the zoom past the ISP crop), 4032x3024 NV21 -> NV12M at 1:1 (the copy of the second YUV stream
-// and the recording format). Usage: hyos_mscl_test [iterations]. By At30c, GPL-3.0-or-later.
+// and the recording format), and the photo steps (photoSteps): NV21 -> NV12 in place, the
+// left-right and top-bottom mirrors, byte for byte against the CPU. Usage: hyos_mscl_test
+// [iterations]. By At30c, GPL-3.0-or-later.
 #include <android/hardware_buffer.h>
 #include <cutils/native_handle.h>
 #include <linux/dma-buf.h>
@@ -14,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "../src/hwscaler.h"
 
@@ -106,6 +109,129 @@ double timeMs(int iterations, F&& f) {
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < iterations; ++i) f();
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / iterations;
+}
+
+// The source pixel the destination pixel (x, y) of a mirror of a w x h picture comes from.
+inline uint32_t mirroredX(uint32_t x, uint32_t w, Flip f) { return f == Flip::kHorizontal ? w - 1 - x : x; }
+inline uint32_t mirroredY(uint32_t y, uint32_t h, Flip f) { return f == Flip::kVertical ? h - 1 - y : y; }
+
+// Bytes of the mirror of the w x h picture at the top left of `in` (stride and luma rows of the
+// buffer) that differ from `out`; the chroma moves by pairs.
+uint64_t mirrorErrors(const uint8_t* in, const uint8_t* out, uint32_t stride, uint32_t rows, uint32_t w, uint32_t h,
+                      Flip f) {
+    uint64_t bad = 0;
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            bad += out[y * stride + x] != in[mirroredY(y, h, f) * stride + mirroredX(x, w, f)];
+    const uint8_t* inUv = in + stride * rows;
+    const uint8_t* outUv = out + stride * rows;
+    for (uint32_t y = 0; y < h / 2; ++y)
+        for (uint32_t x = 0; x < w / 2; ++x) {
+            const uint32_t sx = mirroredX(x, w / 2, f), sy = mirroredY(y, h / 2, f);
+            bad += outUv[y * stride + 2 * x] != inUv[sy * stride + 2 * sx];
+            bad += outUv[y * stride + 2 * x + 1] != inUv[sy * stride + 2 * sx + 1];
+        }
+    return bad;
+}
+
+// The photo steps moved to the MSCL on 22/12/2026: the NV21 to NV12 swap of a photo frame in place
+// (src/gralloc.cpp swapChroma, the same DMA-BUF in and out at 1:1) and the front camera mirror into
+// another buffer (service/swflip_compat.cpp), each checked byte for byte against the CPU and timed.
+// Last, for information only: whether the MSCL mirrors inside the rect or across the whole buffer
+// when the picture does not fill it (service/scaler.cpp mirrorImage refuses that case until known).
+bool photoSteps(Buffer& src, int iterations) {
+    constexpr uint32_t W = 4032, H = 3024;
+    constexpr uint32_t frameBytes = W * H * 3 / 2;
+    bool ok = true;
+    std::vector<uint8_t> before(frameBytes);
+    src.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+    memcpy(before.data(), src.data, frameBytes);
+    src.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+
+    // 4. Chroma swap in place.
+    Frame nv21;
+    nv21.format = Format::kNv21;
+    nv21.stride = W;
+    nv21.rows = H;
+    nv21.fd[0] = src.fd;
+    nv21.rect = {0, 0, W, H};
+    Frame nv12 = nv21;
+    nv12.format = Format::kNv12;
+    if (!scale(nv21, nv12, 500)) {
+        printf("FAIL: in-place NV21 -> NV12 refused\n");
+        return false;
+    }
+    src.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+    uint64_t bad = memcmp(src.data, before.data(), W * H) != 0;
+    for (uint32_t i = W * H; i + 1 < frameBytes; i += 2)
+        bad += src.data[i] != before[i + 1] || src.data[i + 1] != before[i];
+    src.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+    printf("4032x3024 NV21 -> NV12 in place: %s\n", bad == 0 ? "identical to the CPU swap" : "DIFFERS from the CPU swap");
+    if (bad != 0) printf("  %llu chroma pairs (or the luma) differ\n", static_cast<unsigned long long>(bad));
+    ok = ok && bad == 0;
+    // An even number of passes leaves the buffer as it was (each pass swaps back).
+    const int passes = (iterations + 1) & ~1;
+    printf("  hardware %.2f ms per frame\n", timeMs(passes, [&] { scale(nv21, nv12, 500); }));
+    printf("  CPU swap %.2f ms per frame\n", timeMs(passes, [&] {
+               src.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW);
+               auto* words = reinterpret_cast<uint64_t*>(src.data + W * H);
+               for (size_t i = 0; i < W * H / 2 / sizeof(uint64_t); ++i) {
+                   const uint64_t x = words[i];
+                   words[i] = ((x & 0x00ff00ff00ff00ffULL) << 8) | ((x >> 8) & 0x00ff00ff00ff00ffULL);
+               }
+               src.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW);
+           }));
+
+    // 5, 6. Mirror into another buffer.
+    Buffer flipped;
+    if (!flipped.allocate(frameBytes)) {
+        printf("FAIL: allocation\n");
+        return false;
+    }
+    src.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+    memcpy(before.data(), src.data, frameBytes);
+    src.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+    Frame out = nv21;
+    out.fd[0] = flipped.fd;
+    for (Flip f : {Flip::kHorizontal, Flip::kVertical}) {
+        const char* name = f == Flip::kHorizontal ? "left-right" : "top-bottom";
+        if (!mirror(nv21, out, f, 500)) {
+            printf("FAIL: %s mirror refused\n", name);
+            return false;
+        }
+        flipped.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+        bad = mirrorErrors(before.data(), flipped.data, W, H, W, H, f);
+        flipped.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+        printf("4032x3024 mirror %s: %s\n", name, bad == 0 ? "identical to the CPU mirror" : "DIFFERS from the CPU mirror");
+        if (bad != 0) printf("  %llu bytes differ\n", static_cast<unsigned long long>(bad));
+        ok = ok && bad == 0;
+        printf("  hardware %.2f ms per frame\n", timeMs(iterations, [&] { mirror(nv21, out, f, 500); }));
+    }
+    // The same buffer in and out is refused (a mirror cannot run in place).
+    const bool refused = !mirror(nv21, nv21, Flip::kHorizontal, 500);
+    printf("mirror in place: %s\n", refused ? "refused" : "NOT refused");
+    ok = ok && refused;
+
+    // 7. Information: a picture narrower (left-right) or shorter (top-bottom) than the buffer.
+    for (Flip f : {Flip::kHorizontal, Flip::kVertical}) {
+        const uint32_t w = f == Flip::kHorizontal ? W - 64 : W, h = f == Flip::kVertical ? H - 64 : H;
+        Frame in = nv21, to = out;
+        in.rect = to.rect = {0, 0, w, h};
+        flipped.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
+        memset(flipped.data, 0, frameBytes);
+        flipped.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE);
+        if (!mirror(in, to, f, 500)) {
+            printf("info: %s mirror of a %ux%u picture refused\n", f == Flip::kHorizontal ? "left-right" : "top-bottom", w, h);
+            continue;
+        }
+        flipped.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+        const uint64_t inside = mirrorErrors(before.data(), flipped.data, W, H, w, h, f);
+        flipped.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+        printf("info: %s mirror of a %ux%u picture in a %ux%u buffer: %s\n",
+               f == Flip::kHorizontal ? "left-right" : "top-bottom", w, h, W, H,
+               inside == 0 ? "inside the rect" : "not inside the rect (across the buffer or otherwise)");
+    }
+    return ok;
 }
 
 }  // namespace
@@ -201,6 +327,8 @@ int main(int argc, char** argv) {
                memcpy(luma.data, src.data, W * H);
                memcpy(chroma.data, src.data + W * H, W * H / 2);
            }));
+
+    ok = photoSteps(src, iterations) && ok;
 
     printf("%s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;

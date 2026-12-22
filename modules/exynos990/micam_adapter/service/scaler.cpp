@@ -12,7 +12,13 @@
 // libyuv ScalePlane + UVScale, bilinear, in parallel horizontal bands (scaleBands), from
 // the vendor's libyuv.so, loaded on first use; NV12Scale without those, nearest neighbour without
 // libyuv. The box filter read every source line and took 20-50 ms per 4032x3024 frame, enough for
-// the Xiaomi FPSChecker to flag frame drops (06/12/2026). Same size: plane copies. By At30c, GPL-3.0-or-later.
+// the Xiaomi FPSChecker to flag frame drops (06/12/2026). Same size: plane copies.
+// The MSCL takes the DMA-BUF of each buffer: the buffer's own fd[0] when it names the mapping at
+// plane[0], else a descriptor found by that mapping's name (src/dmabuf_find.h; 22/12/2026, for
+// rodin's swflip, which hands no fds). mirrorImage (scaler.h) is the front camera mirror of the
+// photo on the MSCL, called by service/swflip_compat.cpp. By At30c, GPL-3.0-or-later.
+#include "scaler.h"
+
 #include <dlfcn.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -33,19 +39,15 @@
 
 #include <log/log.h>
 
+#include "../src/dmabuf_find.h"
 #include "../src/hwscaler.h"
 
 // service/mapper_compat.cpp
 extern "C" int hyos_mapper_nv12m_chroma(const char* name, int* fd, uint64_t* bytes, uint32_t* stride);
 
-namespace {
+using hyos::micam::ImageBuffer;
 
-struct ImageBuffer {  // mialgo2::MiImageBuffer, the fields used here
-    uint32_t format, width, height, stride, scanline, planes;
-    uint8_t* plane[3];
-    int fd[3];  // +48: the DMA-BUF of each plane
-};
-static_assert(__builtin_offsetof(ImageBuffer, fd) == 48, "MiImageBuffer layout");
+namespace {
 
 constexpr char kTag[] = "HyosMicamScaler";
 
@@ -76,31 +78,6 @@ const Yuv& yuv() {
         return y;
     }();
     return fns;
-}
-
-// The /proc/self/maps region holding `address`: bytes from `address` to its end (0 if none), and
-// its path, which names a DMA-BUF (for example "anon_inode:dmabuf_ion-1966").
-struct Region {
-    size_t bytes = 0;
-    char name[128] = "";
-};
-
-Region regionOf(const void* address) {
-    Region region;
-    FILE* maps = fopen("/proc/self/maps", "re");
-    if (maps == nullptr) return region;
-    const uintptr_t a = reinterpret_cast<uintptr_t>(address);
-    char line[512];
-    while (fgets(line, sizeof(line), maps) != nullptr) {
-        uintptr_t start = 0, end = 0;
-        if (sscanf(line, "%" SCNxPTR "-%" SCNxPTR, &start, &end) == 2 && a >= start && a < end) {
-            region.bytes = end - a;
-            sscanf(line, "%*s %*s %*s %*s %*s %127s", region.name);
-            break;
-        }
-    }
-    fclose(maps);
-    return region;
 }
 
 // The chroma plane of an Exynos NV12M recording buffer (0x105) whose luma DMA-BUF is `name`,
@@ -164,9 +141,10 @@ struct Planes {
     uint8_t* uv;
     int stride;
     bool uFirst = false;  // chroma in U-V order (NV12): written swapped from the NV21 sources
-    // For the hardware scaler (scaleHardware): the luma DMA-BUF maps from plane[0] (offset 0) to
-    // its end, and the region name, which finds the NV12M chroma DMA-BUF.
-    bool fdAtStart = false;
+    // For the hardware scaler (scaleHardware): the name of the mapping at plane[0], which finds its
+    // DMA-BUF (and the NV12M chroma DMA-BUF), and its bytes from plane[0] to its end, which equal
+    // the DMA-BUF's size when plane[0] is at its start and the whole buffer is mapped.
+    uint64_t mapped = 0;
     std::string region;
 };
 
@@ -188,7 +166,7 @@ enum class Layout { kAnnounced, kWidthStride, kChromaAfterLuma, kNv12M };
 struct Known {
     Layout layout;
     uint8_t* chroma;  // kNv12M
-    bool fdAtStart;   // fd[0] is the DMA-BUF mapped at plane[0], from its start (same size)
+    uint64_t mapped;  // bytes from plane[0] to the end of its mapping (0: not found in the maps)
     std::string region;
 };
 
@@ -204,31 +182,30 @@ Known layoutOf(const ImageBuffer* b, int stride, const uint8_t* uv) {
     static std::mutex lock;
     static std::unordered_map<std::string, Known> known;
     // /proc/self/maps is not read atomically: while other threads map and unmap buffers a region can
-    // be skipped (0 bytes). The announced layout then wrote past the end of the app's 1440x1080
-    // buffer (stride 1472, SIGSEGV in UVScale, 12/12/2026), so read it again, and failing that take
-    // the DMA-BUF's own size (plane[0] is at its start for these buffers) and keep nothing.
-    Region region = regionOf(b->plane[0]);
-    if (region.bytes == 0) region = regionOf(b->plane[0]);
-    const bool mapped = region.bytes != 0;
+    // be skipped. The announced layout then wrote past the end of the app's 1440x1080 buffer
+    // (stride 1472, SIGSEGV in UVScale, 12/12/2026), so regionOf reads it again, and failing that
+    // the DMA-BUF's own size is taken (plane[0] is at its start for these buffers) and nothing is kept.
+    const hyos::dmabuf::Region region = hyos::dmabuf::regionOf(b->plane[0]);
+    const bool mapped = region.found();
+    const uint64_t mappedBytes = mapped ? region.end - reinterpret_cast<uintptr_t>(b->plane[0]) : 0;
     // Keyed by mapping: the region name (the DMA-BUF) and the address, which the engine reuses for
     // other buffers when it maps them again.
-    const std::string key =
-            std::string(region.name) + "@" + std::to_string(reinterpret_cast<uintptr_t>(b->plane[0]));
+    const std::string key = region.name + "@" + std::to_string(reinterpret_cast<uintptr_t>(b->plane[0]));
     std::lock_guard guard(lock);
     auto it = mapped ? known.find(key) : known.end();
     if (it != known.end()) {
         if (it->second.layout != Layout::kNv12M) return it->second;
         // The chroma mapping may have been dropped since (nv12mChroma keeps a few).
-        it->second.chroma = nv12mChroma(region.name, 0);
+        it->second.chroma = nv12mChroma(region.name.c_str(), 0);
         if (it->second.chroma != nullptr) return it->second;
         known.erase(it);
     }
     const uint64_t fdBytes = dmabufSize(b->fd[0]);
-    const uint64_t bytes = mapped ? region.bytes : fdBytes;
+    const uint64_t bytes = mapped ? mappedBytes : fdBytes;
     const uint64_t luma = static_cast<uint64_t>(stride) * b->height, chroma = luma / 2;
     Layout layout = Layout::kAnnounced;
     uint8_t* const chroma12 =
-            bytes != 0 ? nv12mChroma(region.name, static_cast<uint64_t>(stride) * ((b->height + 1) / 2)) : nullptr;
+            bytes != 0 ? nv12mChroma(region.name.c_str(), static_cast<uint64_t>(stride) * ((b->height + 1) / 2)) : nullptr;
     if (chroma12 != nullptr) {
         layout = Layout::kNv12M;
     } else if (bytes != 0 && static_cast<uint32_t>(stride) != b->width && luma + chroma > bytes) {
@@ -237,19 +214,18 @@ Known layoutOf(const ImageBuffer* b, int stride, const uint8_t* uv) {
                static_cast<uint64_t>(uv - b->plane[0]) + chroma > bytes && luma + chroma <= bytes) {
         layout = Layout::kChromaAfterLuma;
     }
-    const bool fdAtStart = mapped && fdBytes == bytes;
     if (mapped) {
         if (known.size() > 64) known.clear();
-        known.emplace(key, Known{layout, chroma12, fdAtStart, region.name});
+        known.emplace(key, Known{layout, chroma12, mappedBytes, region.name});
     }
-    __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u stride %d, chroma at +%td, in %" PRIu64 " %s bytes: %s; fd %d %d %d (%" PRIu64 " bytes)%s",
+    __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u stride %d, chroma at +%td, in %" PRIu64 " %s bytes: %s; fd %d %d %d (%" PRIu64 " bytes), %s",
                         b->width, b->height, stride, uv - b->plane[0], bytes, mapped ? "mapped" : "DMA-BUF (not in maps)",
                         layout == Layout::kNv12M             ? "Exynos NV12M, chroma written as U-V in its own buffer"
                         : layout == Layout::kWidthStride     ? "stride taken as the width, chroma after the luma"
                         : layout == Layout::kChromaAfterLuma ? "chroma moved right after the luma"
                                                              : "as announced",
-                        b->fd[0], b->fd[1], b->fd[2], fdBytes, fdAtStart ? ", hardware scaler usable" : "");
-    return Known{layout, chroma12, fdAtStart, region.name};
+                        b->fd[0], b->fd[1], b->fd[2], fdBytes, mapped ? region.name.c_str() : "no mapping name");
+    return Known{layout, chroma12, mappedBytes, region.name};
 }
 
 Planes planesOf(const ImageBuffer* b) {
@@ -262,7 +238,7 @@ Planes planesOf(const ImageBuffer* b) {
     const Known layout = layoutOf(b, stride, uv);
     switch (layout.layout) {
         case Layout::kNv12M:
-            return {b->plane[0], layout.chroma, stride, true, layout.fdAtStart, layout.region};
+            return {b->plane[0], layout.chroma, stride, true, layout.mapped, layout.region};
         case Layout::kWidthStride:
             stride = static_cast<int>(b->width);
             [[fallthrough]];
@@ -272,7 +248,7 @@ Planes planesOf(const ImageBuffer* b) {
         case Layout::kAnnounced:
             break;
     }
-    return {b->plane[0], uv, stride, false, layout.fdAtStart, layout.region};
+    return {b->plane[0], uv, stride, false, layout.mapped, layout.region};
 }
 
 void nearest(const Planes& s, uint32_t sw, uint32_t sh, const Planes& d, uint32_t dw, uint32_t dh) {
@@ -347,13 +323,28 @@ void swapChroma(const Planes& d, uint32_t width, uint32_t height) {
     }
 }
 
-// The MSCL description of a buffer (hwscaler.h): its luma DMA-BUF from offset 0, the luma rows the
-// chroma follows (single-buffer layouts) or the NV12M chroma DMA-BUF (a new fd in *chromaFd, which
-// the caller closes). False when the buffer does not fit the hardware.
-bool hardwareFrame(const ImageBuffer* b, const Planes& p, hyos::mscl::Frame& f, int* chromaFd) {
-    if (!p.fdAtStart || b->fd[0] < 0 || p.stride <= 0) return false;
+// The DMA-BUF mapped at plane[0], from its start: the buffer's own fd[0] when it is that file (same
+// name), else a descriptor found by the mapping's name when that name is the buffer's alone (the
+// Exynos ION names; rodin's swflip leaves fd[] at 0; the new descriptor goes to *owned, which the
+// caller closes). -1 when there is none, or when plane[0] is not at the start of the whole DMA-BUF.
+int lumaFd(const ImageBuffer* b, const Planes& p, int* owned) {
+    if (p.mapped == 0 || !hyos::dmabuf::isDmabufName(p.region)) return -1;
+    int fd = b->fd[0] >= 0 && hyos::dmabuf::fdName(b->fd[0]) == p.region ? b->fd[0] : -1;
+    if (fd < 0 && hyos::dmabuf::isUniqueName(p.region)) fd = *owned = hyos::dmabuf::dupNamed(p.region);
+    if (fd < 0 || dmabufSize(fd) != p.mapped) return -1;
+    return fd;
+}
+
+// The MSCL description of a buffer (hwscaler.h): its luma DMA-BUF from offset 0 (lumaFd; a found
+// descriptor in *owned), the luma rows the chroma follows (single-buffer layouts) or the NV12M
+// chroma DMA-BUF (a new fd in *chromaFd). The caller closes *owned and *chromaFd. False when the
+// buffer does not fit the hardware.
+bool hardwareFrame(const ImageBuffer* b, const Planes& p, hyos::mscl::Frame& f, int* owned, int* chromaFd) {
+    if (p.stride <= 0) return false;
+    const int fd = lumaFd(b, p, owned);
+    if (fd < 0) return false;
     f.stride = static_cast<uint32_t>(p.stride);
-    f.fd[0] = b->fd[0];
+    f.fd[0] = fd;
     f.rect = {0, 0, b->width, b->height};
     if (p.uFirst) {
         *chromaFd = nv12mChromaFd(p.region.c_str());
@@ -393,14 +384,14 @@ float fusionCrop(int fd) {
 bool scaleHardware(ImageBuffer* dst, ImageBuffer* src, const Planes& s, const Planes& d,
                    const hyos::mscl::Rect& crop) {
     hyos::mscl::Frame fs, fd;
-    int chroma[2] = {-1, -1};
-    bool ok = hardwareFrame(src, s, fs, &chroma[0]) && hardwareFrame(dst, d, fd, &chroma[1]);
+    int fds[4] = {-1, -1, -1, -1};  // found luma and chroma descriptors, closed below
+    bool ok = hardwareFrame(src, s, fs, &fds[0], &fds[1]) && hardwareFrame(dst, d, fd, &fds[2], &fds[3]);
     fs.rect = crop;
     ok = ok && hyos::mscl::ratioSupported(crop.w, fd.rect.w) && hyos::mscl::ratioSupported(crop.h, fd.rect.h);
     if (ok && s.uFirst) ok = false;  // NV12M sources are not expected (the CPU swaps their chroma)
     const auto start = std::chrono::steady_clock::now();
     ok = ok && hyos::mscl::scale(fs, fd);
-    for (int c : chroma)
+    for (int c : fds)
         if (c >= 0) close(c);
     if (!ok) {
         if (gHardwareFailed++ < 4)
@@ -423,7 +414,35 @@ bool scaleHardware(ImageBuffer* dst, ImageBuffer* src, const Planes& s, const Pl
 std::atomic<int64_t> gScaleUs{0};
 std::atomic<int> gScaled{0};
 
+constexpr uint32_t kYcbcr420 = 0x23;  // HAL_PIXEL_FORMAT_YCbCr_420_888
+constexpr uint32_t kNv21 = 0x11;      // HAL_PIXEL_FORMAT_YCrCb_420_SP
+
 }  // namespace
+
+namespace hyos::micam {
+
+bool mirrorImage(const ImageBuffer* src, ImageBuffer* dst, bool horizontal) {
+    if (src == nullptr || dst == nullptr || src->plane[0] == nullptr || dst->plane[0] == nullptr) return false;
+    if (src->width != dst->width || src->height != dst->height || src->width < 16 || src->height < 16) return false;
+    for (const uint32_t format : {src->format, dst->format})
+        if (format != kYcbcr420 && format != kNv21) return false;
+    const Planes s = planesOf(src), d = planesOf(dst);
+    if (s.uFirst || d.uFirst || s.region.empty() || s.region == d.region) return false;  // NV12M, or in place
+    hyos::mscl::Frame fs, fd;
+    int fds[4] = {-1, -1, -1, -1};
+    bool ok = hardwareFrame(src, s, fs, &fds[0], &fds[1]) && hardwareFrame(dst, d, fd, &fds[2], &fds[3]);
+    // The picture has to fill the buffer in the mirrored direction: whether the MSCL mirrors inside
+    // the rect or across the whole buffer is not known yet (tests/mscl_test.cpp prints it), so no
+    // padding column (horizontal) or row (vertical) is allowed.
+    if (ok && horizontal) ok = fs.stride == src->width && fd.stride == dst->width;
+    if (ok && !horizontal) ok = fs.rows == src->height && fd.rows == dst->height;
+    ok = ok && hyos::mscl::mirror(fs, fd, horizontal ? hyos::mscl::Flip::kHorizontal : hyos::mscl::Flip::kVertical, 500);
+    for (int c : fds)
+        if (c >= 0) close(c);
+    return ok;
+}
+
+}  // namespace hyos::micam
 
 extern "C" __attribute__((visibility("default"))) int hyos_micam_resize(ImageBuffer* dst,
                                                                         ImageBuffer* src) {

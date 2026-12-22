@@ -16,6 +16,7 @@
 // exported sLock/sInstance as Singleton<GraphicBufferMapper>::getInstance() does (the core does the
 // same). By At30c, GPL-3.0-or-later.
 #include "gralloc.h"
+#include "hwscaler.h"
 
 #include <cutils/native_handle.h>
 #include <hardware/gralloc.h>
@@ -288,13 +289,30 @@ bool isEmptyBuffer(const native_handle_t* raw) {
 
 namespace hyos::micam {
 
-bool swapChroma(buffer_handle_t handle, uint32_t width, uint32_t height) {
+bool swapChroma(buffer_handle_t handle, uint32_t width, uint32_t height, bool* hardware) {
+    if (hardware != nullptr) *hardware = false;
     if (handle == nullptr || handle->numFds < 1 || width == 0 || height == 0) return false;
     const int fd = handle->data[0];
     const off_t size = lseek(fd, 0, SEEK_END);
+    lseek(fd, 0, SEEK_SET);
     const size_t luma = static_cast<size_t>(width) * height;
     const size_t chroma = luma / 2;
     if (size < 0 || static_cast<size_t>(size) < luma + chroma) return false;
+    // The MSCL: the same buffer as NV21 in and NV12 out, 1:1 (exact and safe in place, hwscaler.h).
+    if (!hyos::mscl::softwareForced()) {
+        hyos::mscl::Frame in;
+        in.format = hyos::mscl::Format::kNv21;
+        in.stride = width;
+        in.rows = height;
+        in.fd[0] = fd;
+        in.rect = {0, 0, width, height};
+        hyos::mscl::Frame out = in;
+        out.format = hyos::mscl::Format::kNv12;
+        if (hyos::mscl::scale(in, out, 500)) {
+            if (hardware != nullptr) *hardware = true;
+            return true;
+        }
+    }
     void* map = mmap(nullptr, static_cast<size_t>(size), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (map == MAP_FAILED) return false;
     dma_buf_sync sync{DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW};

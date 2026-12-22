@@ -129,6 +129,11 @@ step raw2yuv-compare g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$out_dir/raw2y
 step jpeg-stream-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$out_dir/jpeg_stream_test" \
     "$module/tests/jpeg_stream_test.cpp"
 step jpeg-stream-test-run "$out_dir/jpeg_stream_test"
+# The descriptor of a buffer found from its mapped address (src/dmabuf_find.h, for the MSCL mirror of
+# rodin's swflip), on ordinary files.
+step dmabuf-find-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$out_dir/dmabuf_find_test" \
+    "$module/tests/dmabuf_find_test.cpp"
+step dmabuf-find-test-run "$out_dir/dmabuf_find_test"
 
 # 3. Link inputs.
 link="$out_dir/link-input"
@@ -229,6 +234,16 @@ for symbol in jpeg_start_compress jpeg_write_raw_data jpeg_finish_compress jpeg_
 done
 if grep -qF 'Shared library: [libjpeg.so]' <<< "$("$tc/bin/llvm-readelf" -d "$service")"; then
     echo 'Error: hyos_micam_service must not link libjpeg.so.' >&2; exit 1
+fi
+# The front camera mirror on the MSCL: the service replaces rodin's MiSwFlipPlugin::process
+# (service/swflip_compat.cpp), which the swflip plugin calls through its PLT; checked in the blob too.
+swflip_process=_ZN14MiSwFlipPlugin7processEPN7mialgo213MiImageBufferES2_i
+grep -qx "$swflip_process" <<< "$service_exports" || {
+    echo "Error: hyos_micam_service does not export $swflip_process." >&2; exit 1;
+}
+swflip_so="$rodin/odm/lib64/camera/plugins/capture/com.xiaomi.plugin.swflip.so"
+if [[ -f $swflip_so ]] && ! grep -q "JUMP_SLOT.* $swflip_process" <<< "$("$tc/bin/llvm-readelf" -r "$swflip_so")"; then
+    echo "Error: rodin's swflip no longer calls $swflip_process through its PLT (another rodin build?)." >&2; exit 1
 fi
 # The engine customization library exports GetInstance only.
 [[ $("$tc/bin/llvm-nm" -D --defined-only "$custom" | awk '{print $3}') == GetInstance ]] || {

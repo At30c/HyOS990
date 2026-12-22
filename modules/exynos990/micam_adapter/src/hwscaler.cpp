@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <mutex>
 
@@ -75,7 +76,7 @@ public:
         }
     }
 
-    bool run(const Frame& src, const Frame& dst, int timeoutMs) {
+    bool run(const Frame& src, const Frame& dst, Flip flip, int timeoutMs) {
         if (fd_ < 0) {
             if (failedOpen_) return false;
             fd_ = open(kDevice, O_RDWR | O_CLOEXEC | O_NONBLOCK);
@@ -86,6 +87,8 @@ public:
             }
             __android_log_print(ANDROID_LOG_INFO, kTag, "%s opened", kDevice);
         }
+        // The mirror is a control of the context, read by the driver for every job: no restart.
+        if ((!flipKnown_ || flip != flip_) && !setFlip(flip)) return false;
         if (!configured_ || !sameShape(src, src_) || !sameShape(dst, dst_)) {
             if (!configure(src, dst)) {
                 configured_ = false;
@@ -129,6 +132,28 @@ public:
     }
 
 private:
+    bool setControl(uint32_t id, int32_t value) {
+        v4l2_control control = {};
+        control.id = id;
+        control.value = value;
+        if (xioctl(fd_, VIDIOC_S_CTRL, &control) < 0) {
+            MSCL_ERROR("S_CTRL %s %d: %s", id == V4L2_CID_HFLIP ? "HFLIP" : "VFLIP", value, strerror(errno));
+            return false;
+        }
+        return true;
+    }
+
+    bool setFlip(Flip flip) {
+        flipKnown_ = false;  // until both controls are set
+        if (!setControl(V4L2_CID_HFLIP, flip == Flip::kHorizontal) ||
+            !setControl(V4L2_CID_VFLIP, flip == Flip::kVertical)) {
+            return false;
+        }
+        flip_ = flip;
+        flipKnown_ = true;
+        return true;
+    }
+
     bool setFormat(uint32_t type, const Frame& f) {
         v4l2_format fmt = {};
         fmt.type = type;
@@ -272,6 +297,8 @@ private:
     bool configured_ = false;
     bool streaming_ = false;
     bool failedJob_ = false;
+    bool flipKnown_ = false;  // flip_ is what the driver has (false before the first set and after a failure)
+    Flip flip_ = Flip::kNone;
     int configures_ = 0;
     Frame src_, dst_;
     uint32_t planeBytes_[2][2] = {};  // [capture, output][plane]
@@ -293,7 +320,9 @@ bool ratioSupported(uint32_t in, uint32_t out) {
     return in > 0 && out > 0 && static_cast<uint64_t>(out) <= 8ull * in && static_cast<uint64_t>(in) <= 16ull * out;
 }
 
-bool scale(const Frame& src, const Frame& dst, int timeoutMs) {
+namespace {
+
+bool transform(const Frame& src, const Frame& dst, Flip flip, int timeoutMs) {
     if (!validFrame(src, kMinIn) || !validFrame(dst, kMinOut)) return false;
     if (!ratioSupported(src.rect.w, dst.rect.w) || !ratioSupported(src.rect.h, dst.rect.h)) return false;
     // A few contexts shared by the callers (no thread_local: it brings emulated TLS exports into
@@ -302,10 +331,34 @@ bool scale(const Frame& src, const Frame& dst, int timeoutMs) {
     static std::mutex locks[kContexts];
     for (size_t i = 0; i < kContexts; ++i) {
         std::unique_lock lock(locks[i], std::try_to_lock);
-        if (lock.owns_lock()) return contexts[i].run(src, dst, timeoutMs);
+        if (lock.owns_lock()) return contexts[i].run(src, dst, flip, timeoutMs);
     }
     std::lock_guard lock(locks[0]);
-    return contexts[0].run(src, dst, timeoutMs);
+    return contexts[0].run(src, dst, flip, timeoutMs);
+}
+
+}  // namespace
+
+bool scale(const Frame& src, const Frame& dst, int timeoutMs) { return transform(src, dst, Flip::kNone, timeoutMs); }
+
+bool mirror(const Frame& src, const Frame& dst, Flip flip, int timeoutMs) {
+    if (src.fd[0] == dst.fd[0] || (src.fd[1] >= 0 && src.fd[1] == dst.fd[1])) return false;
+    return transform(src, dst, flip, timeoutMs);
+}
+
+bool softwareForced() {
+    static std::atomic<int64_t> checkedMs{-1000000};
+    static std::atomic<bool> forced{false};
+    const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (now - checkedMs.load() >= 1000) {
+        const bool on = access("/data/vendor/camera/hyos_mscl_software", F_OK) == 0;
+        if (on != forced.exchange(on))
+            __android_log_print(ANDROID_LOG_INFO, kTag, "photo steps on the %s (hyos_mscl_software %s)",
+                                on ? "CPU" : "MSCL", on ? "present" : "removed");
+        checkedMs.store(now);
+    }
+    return forced.load();
 }
 
 }  // namespace hyos::mscl

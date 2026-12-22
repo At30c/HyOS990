@@ -1099,7 +1099,8 @@ private:
     // Samsung HAL fills it as NV21: the first photo through the MIVI JPEG encoder had red and blue
     // swapped (06/12/2026). The frames of STILL_CAPTURE requests (the photo frames; the preview
     // path copies NV21 into the app's NV21 preview and stays as it is) get their chroma swapped
-    // before they go back to the core. Called with lock_ held, before takeBuffer.
+    // before they go back to the core: on the MSCL hardware scaler since 22/12/2026, on the CPU when
+    // it is refused (gralloc.h). Called with lock_ held, before takeBuffer.
     // In a portrait session the photo takes its frames from the ZSL queue, filled by the preview
     // requests: its ZSL streams are left NV21 and our capbokeh swaps its input (11/12/2026: the
     // first portrait photo had red and blue swapped; swapping every ZSL frame here, on the result
@@ -1124,11 +1125,18 @@ private:
             while (poll(&p, 1, kFenceTimeoutMs) < 0 && errno == EINTR) {
             }
         }
-        const bool ok = swapChroma(*b.buffer, b.stream->width, b.stream->height);
+        bool hardware = false;
+        const auto start = std::chrono::steady_clock::now();
+        const bool ok = swapChroma(*b.buffer, b.stream->width, b.stream->height, &hardware);
+        const long us = static_cast<long>(std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - start).count());
         static std::atomic<int> logged{0};
-        if (!ok || logged++ < 2) {
-            ALOGI("camera %d: still frame %ux%u: chroma %s", id_, b.stream->width, b.stream->height,
-                  ok ? "swapped to NV12" : "not swapped (unknown layout)");
+        static std::atomic<int> cpu{0};
+        if (ok && !hardware) ++cpu;
+        if (!ok || logged++ < 4 || (!hardware && cpu.load() <= 8)) {
+            ALOGI("camera %d: still frame %ux%u: chroma %s in %ld us", id_, b.stream->width, b.stream->height,
+                  !ok ? "not swapped (unknown layout)" : hardware ? "swapped to NV12 on the MSCL" : "swapped to NV12 on the CPU",
+                  us);
         }
     }
 

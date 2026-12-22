@@ -1632,10 +1632,55 @@ the CPU steps they could take:
 |---|---|---|
 | Photo JPEG (`swjpegencode`) | SMFC (Still MFC) | `/dev/video12`, V4L2 m2m (above) |
 | Scaling, crop past 8x, copy to the NV12M recording buffer | MSCL, our client since 08/12 (`src/hwscaler.cpp`), CPU fallback | `/dev/video50`, V4L2 m2m |
-| NV21 to NV12 of the photo frames (`swapChroma`) | MSCL (same-size format conversion) | `/dev/video50` |
-| Front camera mirror (`swflip`) | MSCL (`V4L2_CID_HFLIP`, `VFLIP`, `ROTATE`) | `/dev/video50` |
+| NV21 to NV12 of the photo frames (`swapChroma`) | MSCL (same-size format conversion), moved on 22/12 (below) | `/dev/video50` |
+| Front camera mirror (`swflip`) | MSCL (`V4L2_CID_HFLIP`, `VFLIP`, `ROTATE`), moved on 22/12 (below) | `/dev/video50` |
 | Lens distortion of the ultra-wide | GDC (`camera-pp/gdc`, firmware `gdc.bin`) | V4L2 m2m (camera-pp) |
 | JPEG size tuning | JSQZ (quantization tables from the image) | `/dev/jsqz` (`jsqz_device`) |
 | MFNR and RAW burst merge (`hwproc`) | GPU (OpenCL, as Raw2Yuv) or the NPU; no ISP path exposed for it | OpenCL / EDEN |
 
 The MFC block is the video codec (H.264, HEVC, VP9), already used by the recording through Codec2.
+
+## Chroma swap and front mirror on the MSCL (22/12/2026)
+
+The owner's direction: like Samsung, run the camera steps on the dedicated blocks rather than the CPU, against lag and
+heat. After the JPEG, the two per-photo CPU passes the MSCL can do moved to it. Not tested on the device.
+
+- **Chroma swap.** `swapChroma` (`src/gralloc.cpp`, called by the session's `stillChroma` for every YUV frame of a
+  STILL_CAPTURE request) is now one MSCL pass from the buffer into itself: NV21 in, NV12 out, 1:1. In place is safe at
+  1:1: the polyphase filters then use phase 0 of their "8:8" tables, the identity (512 on the centre tap, 0 elsewhere:
+  `sc_coef_8t_org` and `sc_coef_4t_org` in `scaler-regs.c`), so every output pixel depends only on the input pixel at the
+  same place, read before it is written, and the copy is exact. The CPU loop stays as the fallback. Both paths keep the
+  old layout assumption (stride == width, chroma right after the luma in fd 0); on the gralloc4 vendor that still has to
+  be seen on the device.
+- **Front mirror.** rodin's `com.xiaomi.plugin.swflip` (disassembly): `processRequest` takes port 0 in and out and checks
+  `isEnabled` (`xiaomi.flip.enabled`; with the mirror off it only calls `miCopyBuffer`); `processBuffer` reads
+  `xiaomi.device.orientation` and calls `MiSwFlipPlugin::process(in, out, orientation)` through the plugin's PLT, which
+  reverses the rows when the orientation is a multiple of 180 (the front sensor is mounted sideways) and the columns
+  otherwise, both planes, with CPU loops over the 12 MP frame. `service/swflip_compat.cpp` replaces `process` (exported
+  by `hyos_micam_service`, like the `jpeg_*` entry points): `mirrorImage` (`service/scaler.cpp`) runs it on the MSCL
+  with `V4L2_CID_VFLIP` or `V4L2_CID_HFLIP` (new `hyos::mscl::mirror`, the flip set per context with `VIDIOC_S_CTRL`
+  when it changes); rodin's own `process` runs when the MSCL refuses or fails (found by `dlopen` with `RTLD_NOLOAD` of
+  the plugin's soname, or of the library holding the caller).
+- **Buffers without fds.** swflip builds its `MiImageBuffer`s from the engine's ImageParams without the plane fds (they
+  stay 0). The service finds the DMA-BUF from the mapped address (`src/dmabuf_find.h`): the `/proc/self/maps` line
+  holding `plane[0]` names the file, and `/proc/self/fd` has a descriptor with the same name. Only names that belong to
+  one live buffer are looked up: the Exynos ION `anon_inode:dmabuf_ion-<id>` (the ION buffer IDA,
+  `drivers/staging/android/ion/ion_exynos.c`, and `dma-buf.c`); the found DMA-BUF must have the size of the mapping
+  from `plane[0]`, so `plane[0]` is its start. The preview scaler goes through the same check: a buffer's own `fd[0]`
+  is taken only when its name is the mapping's.
+- **Limits.** The mirror takes only semi-planar 4:2:0 (0x23, 0x11), the same size in and out, two different buffers,
+  and no padding in the mirrored direction (stride == width left-right, luma rows == height top-bottom) until the device
+  test tells whether the MSCL mirrors inside the rect or across the buffer. With the mirror off, swflip's
+  `miCopyBuffer` stays a CPU copy, like the other node-to-node copies (a later step).
+- **Switch.** `/data/vendor/camera/hyos_mscl_software` puts both steps back on the CPU (checked at most once a
+  second, logged when it changes); the preview scaling is not affected.
+- **Checks.** Host test `tests/dmabuf_find_test.cpp` in the build (24 checks: the mapping, its offset and name, a new
+  close-on-exec descriptor of the same file, nothing once the file is closed, the stack, the DMA-BUF and unique names);
+  the build checks that the service exports `MiSwFlipPlugin::process` and that rodin's swflip still calls it through a
+  JUMP_SLOT; full adapter build passed (`out/logs/micam_adapter_build/20261222T231409Z.escA9Q.log`).
+- **Device test.** `adb push out/micam-adapter/y2slte/current/test/hyos_mscl_test /data/local/tmp/` and
+  `adb shell su -c '/data/local/tmp/hyos_mscl_test 20'`: cases 4 to 6 must print "identical to the CPU swap" and
+  "identical to the CPU mirror" (both directions), "mirror in place: refused" and PASS, with the hardware and CPU times;
+  the two `info:` lines tell whether the MSCL mirrors inside the rect. In the app: `logcat -s HyosMscl HyosSwFlip
+  HyosMicamScaler HyosMicamAdapter`, with "chroma swapped to NV12 on the MSCL in N us" for every photo and "mirror on
+  the MSCL" for a front photo.

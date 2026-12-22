@@ -25,9 +25,11 @@ bool isEmptyBuffer(const native_handle_t* raw);
 // Swaps the chroma bytes of a semi-planar 4:2:0 buffer in place (NV21 <-> NV12). The Samsung HAL
 // fills YCbCr_420_888 as NV21; the MIVI capture plugins (from the MediaTek rodin) take it as NV12.
 // Exynos gralloc keeps the whole image in fd 0, chroma right after the luma plane (stride ==
-// width, 06/12/2026: fd0 18292736 bytes for 4032x3024). Returns false when the buffer does not
-// have that layout.
-bool swapChroma(buffer_handle_t handle, uint32_t width, uint32_t height);
+// width, 06/12/2026: fd0 18292736 bytes for 4032x3024). Since 22/12/2026 the swap runs on the
+// MSCL hardware scaler, in place (a 1:1 NV21 to NV12 pass, src/hwscaler.h), and on the CPU only
+// when the scaler refuses or fails, or with /data/vendor/camera/hyos_mscl_software; *hardware (if
+// given) tells which. Returns false when the buffer does not have that layout.
+bool swapChroma(buffer_handle_t handle, uint32_t width, uint32_t height, bool* hardware = nullptr);
 
 // Copies a semi-planar 4:2:0 frame (the same fd 0 layout as swapChroma) between two buffers of
 // the same size. Returns false when either buffer is smaller than the frame or cannot be mapped.
