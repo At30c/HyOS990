@@ -12,6 +12,11 @@
 // --iso N --exposure MS turn AE off with that sensitivity and exposure time (RAW calibration).
 // --crop sets the crop region ratio apart from --zoom (default: the --zoom ratio).
 // --fps fixes android.control.aeTargetFpsRange to [N, N].
+// --flip N sets samsung.android.scaler.flipMode to N in every request (the MCSC mirror of the Samsung
+// HAL; the front camera declares the modes 0 and 1), to see which axis and which streams it flips.
+// --flipat N sends flipMode 0 before request N and 1 from it, in one session (one scene): with --dump the
+// frame before the switch goes to <dump>.before and the last one to <dump>. --flipmode M switches to M
+// instead of 1 (the HAL reads the tag's first byte: 1 horizontal, 2 vertical, 3 both, in sensor axes).
 // --yuv N adds N CPU YUV streams (--yuvsize, default 4032x3024) with a buffer in every request
 // while one is free, and counts the buffers each gives back (the MIVI photo mode configures two).
 // --zoom sets samsung.android.scaler.zoomRatio, android.control.zoomRatio and a centered
@@ -71,6 +76,9 @@ struct Options {
     int rawCount = 1;  // --rawcount: consecutive RAW frames analysed and written
     int iso = 0;              // --iso with --exposure: manual exposure (AE off)
     int64_t exposureNs = 0;   // --exposure, in nanoseconds
+    int flip = -1;            // --flip N: samsung.android.scaler.flipMode in every request (-1: not set)
+    int flipAt = 0;           // --flipat N: flipMode 0 before request N and 1 from it (one session, one scene)
+    int flipMode = 1;         // --flipmode M: the mode --flipat switches to (the HAL takes 1 H, 2 V, 3 both)
     uint32_t yuvWidth = 4032, yuvHeight = 3024;
 };
 
@@ -507,7 +515,18 @@ int run(const Options& options) {
 
     camera_metadata_t* zoomed = nullptr;  // kept alive for the settings object
     const bool manual = o.iso > 0 && o.exposureNs > 0;
-    if (o.zoom > 0.0f || o.fps > 0 || manual) zoomed = clone_camera_metadata(settings->toAndroidMeta());
+    if (o.zoom > 0.0f || o.fps > 0 || manual || o.flip >= 0) zoomed = clone_camera_metadata(settings->toAndroidMeta());
+    uint32_t flipTag = 0;
+    if (o.flip >= 0) {
+        // The MCSC mirror of the Samsung HAL (front camera: flipAvailableModes [0 1]).
+        if (findVendorTag("samsung.android.scaler", "flipMode", flipTag)) {
+            const int32_t mode = o.flip;
+            setInt32s(zoomed, flipTag, &mode, 1);
+            printf("samsung.android.scaler.flipMode %d (tag 0x%x)\n", mode, flipTag);
+        } else {
+            printf("  samsung.android.scaler.flipMode not found\n");
+        }
+    }
     if (o.fps > 0) {
         const int32_t range[2] = {o.fps, o.fps};
         setInt32s(zoomed, ANDROID_CONTROL_AE_TARGET_FPS_RANGE, range, 2);
@@ -548,6 +567,16 @@ int run(const Options& options) {
         }
         settings = std::make_shared<MiMetadata>(zoomed, OWNERSHIP_KEEP);
         printf("zoom %.2f (samsung tag 0x%x)\n", o.zoom, samsungZoom);
+    }
+    // --flipat: the same settings with flipMode 1, sent once at that request (later ones repeat it).
+    camera_metadata_t* flippedMeta = nullptr;
+    std::shared_ptr<MiMetadata> flippedSettings;
+    if (o.flipAt > 0 && flipTag != 0) {
+        flippedMeta = clone_camera_metadata(settings->toAndroidMeta());
+        const int32_t on = o.flipMode;
+        setInt32s(flippedMeta, flipTag, &on, 1);
+        flippedSettings = std::make_shared<MiMetadata>(flippedMeta, OWNERSHIP_KEEP);
+        printf("flipMode %d from request %d\n", on, o.flipAt);
     }
 
     StreamConfiguration config;
@@ -660,6 +689,7 @@ int run(const Options& options) {
             if (r.frameNumber % 30 == 0) printf("request %u: zoom %.2f\n", r.frameNumber, ratio);
         } else {
             r.settings = r.frameNumber == 0 ? settings : nullptr;  // later requests repeat the settings
+            if (flippedSettings && r.frameNumber == static_cast<uint32_t>(o.flipAt)) r.settings = flippedSettings;
         }
         uint32_t processed = 0;
         int st = session->processCaptureRequest({r}, {}, processed);
@@ -697,6 +727,8 @@ int run(const Options& options) {
         }
         ++completed;
         if (completed == o.frames && o.dump != nullptr) dumpFrame(buffers[id - 1], o.dump);
+        if (o.flipAt > 1 && completed == o.flipAt - 1 && o.dump != nullptr)
+            dumpFrame(buffers[id - 1], (std::string(o.dump) + ".before").c_str());
         if (submitted < o.frames) ok = submit(id);
     }
     session->flush();
@@ -757,6 +789,13 @@ int main(int argc, char** argv) {
             o.crop = strtof(argv[i + 1], nullptr);
         } else if (option == "--fps") {
             o.fps = atoi(argv[i + 1]);
+        } else if (option == "--flip") {
+            o.flip = atoi(argv[i + 1]);
+        } else if (option == "--flipat") {
+            o.flipAt = atoi(argv[i + 1]);
+            if (o.flip < 0) o.flip = 0;
+        } else if (option == "--flipmode") {
+            o.flipMode = atoi(argv[i + 1]);
         } else if (option == "--results") {
             o.results = atoi(argv[i + 1]);
         } else if (option == "--sweep") {

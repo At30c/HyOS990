@@ -1636,6 +1636,22 @@ The owner asked about "MPP", which Samsung's stack uses to keep image work off t
   copies between photo nodes are pass-throughs that the engine's pruner (`nodeBypassRuleSelect`, returning 0 today) can
   bypass, so no copy at all; preview scaling already runs on the MSCL (fine there, the chroma rounding does not matter);
   the MFNR has no fixed-function block outside the ISP and stays CPU or GPU. Nothing of this is implemented yet.
+- **The ISP mirror, tested (23/12/2026).** `hyos_micam_probe` gained `--flip N`, `--flipat N` and `--flipmode M` (flipMode
+  in the requests, switched inside one session so both dumped frames show the same scene; run from `/vendor/bin/hw` in a
+  private mount namespace with an overlay holding the probe and the current adapter, as the test kit does: from
+  `/data/local/tmp` the system linker namespace hides the HAL). The HAL takes the tag (`translateVendorScalerControlData`
+  logs `SAMSUNG_ANDROID_SCALER_FLIP_MODE(1)`) and reads its first byte: 1 horizontal, 2 vertical, 3 both, in sensor axes
+  (tables at 0xd4474/0xd3ecc of `libexynoscamera3.so`; it declares only [0 1]), stored as configuration values 9 and 10.
+  But no frame of the front camera changed, on a CPU YUV stream or an app-like preview stream, with modes 1 or 2, switched
+  on or off mid-session (luma correlation with the frame before the switch 0.994-0.997 every time). The reason is in
+  `m_updateMcscFlip` (0x2347e8): on preview frames it flips only the port of HAL stream type 2 (`VIDEO` in the Samsung
+  enumeration; type 1 with the video-priority flag, none in the "one port" modes), then, only without reprocessing snapshot,
+  ports 3/4 and the `CALLBACK_STALL` stream (type 7); on the reprocessing capture (`m_captureFrameHandler`) it flips every
+  MCSC port. Samsung mirrors the recording and the reprocessed JPEG, not the preview. The MIVI photo uses neither: its
+  frames are ZSL frames of the continuous YUV stream, and the adapter sends STILL_CAPTURE as PREVIEW to avoid the
+  reprocessing stall. Using the ISP mirror therefore needs the Samsung reprocessing capture for front photos, or the photo
+  YUV stream configured as the HAL's video stream (then the preview derived from it needs the opposite flip, free in the
+  MSCL scaling pass); not done.
 
 ## Hardware JPEG (SMFC, 22/12/2026)
 
