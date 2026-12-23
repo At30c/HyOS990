@@ -119,6 +119,16 @@ jobs:
       - name: Dependencies
         run: ./build.sh "$DEVICE" --to deps
 
+      # The ShitBootloader has its own catalog (scripts/dependencies.sh of that repository): mkbootimg,
+      # stb_truetype.h and the Roboto font in its out/tools, with HyOS990's NDK r25c (SBL_NDK_DIR). Missing
+      # until 23/12/2026: the package stage stopped on them after kernel, port and images had passed
+      # (run 51306292179; most likely 49375154357 of 14/12 too).
+      - name: ShitBootloader dependencies
+        working-directory: ShitBootloader
+        run: |
+          SBL_NDK_DIR="$(readlink -f ../HyOS990/out)/tools/audio/ndk-r25c" bash scripts/dependencies.sh install
+          SBL_NDK_DIR="$(readlink -f ../HyOS990/out)/tools/audio/ndk-r25c" bash scripts/dependencies.sh check
+
       # The donor is pinned to the nezha blob recipe (blobs/nezha/device-blob.conf: the HyperOS of the
       # last release, with its direct URL and MD5), not to the newest one in the catalog: the catalog
       # drops older versions, and a newer donor would change more than this build means to. blobs.sh
