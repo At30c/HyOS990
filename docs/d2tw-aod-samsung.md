@@ -166,4 +166,4 @@ overlays set that bool: the LineageOS vendor's `FrameworkResOverlayCommon` (`/ve
 `FrameworksResCommon_Sys` (`android.overlay.common`, `/product/overlay`, priority 100, **false**) and ours (`/product/overlay`,
 priority 10, true). In one partition the higher priority wins, and product wins over vendor, so nezha's false won; the
 M21s donor's overlay does not set it, which is why the M21s worked. `cmd overlay set-priority` does nothing on a static
-overlay. Fix: our overlay at priority 999. Not tested on the S20+ yet (next image).
+overlay. Fix: our overlay at priority 999. Confirmed the same night on the S20+ (0.4.0): the fixed APK (priority 999, same certificate) bound over the image copy by a temporary KernelSU module (`/data/adb/modules/hyos_touchaod_test`, post-fs-data bind mount), the bool resolved true after a reboot and double tap woke the phone over the AOD (owner). Remove the module once an image with the fix is installed.

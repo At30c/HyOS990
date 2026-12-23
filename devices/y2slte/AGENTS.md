@@ -797,4 +797,4 @@ newest last.
 ## 22/12/2026 — D2TW over the AOD still failing on 0.4.0
 
 - Owner report. `HyosTouchAodOverlay` enabled, but the bool resolves false: nezha's `FrameworksResCommon_Sys` (priority 100,
-  false) wins over ours (priority 10). Module fixed with priority 999 (root AGENTS); test on the next image.
+  false) wins over ours (priority 10). Module fixed with priority 999 (root AGENTS). Confirmed: the fixed APK bound over the image copy by the temporary KernelSU module `/data/adb/modules/hyos_touchaod_test` (post-fs-data bind mount) made the bool true after a reboot and double tap woke the phone over the AOD (owner). Remove that module after installing an image with the fix (0.4.1).

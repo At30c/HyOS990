@@ -8535,4 +8535,4 @@ before, none after); `tests/test_build.sh` passes.
   was false because the nezha `FrameworksResCommon_Sys` (`/product/overlay`, priority 100) sets it false and beat our RRO
   (priority 10); the M21s donor does not set it.
 - `port/product/Touch low power during AOD`: overlay priority 999 (`overlay/AndroidManifest.xml`), reason in `compile.sh`.
-  Details in `docs/d2tw-aod-samsung.md`. Not tested on the S20+ yet.
+  Details in `docs/d2tw-aod-samsung.md`. Confirmed on the S20+ the same night with the fixed APK bound by a temporary KernelSU module (owner: double tap wakes over the AOD).
