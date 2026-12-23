@@ -46,6 +46,9 @@
 
 // libnativewindow, declared in the VNDK header vndk/hardware_buffer.h (not in the NDK headers used).
 extern "C" const native_handle_t* AHardwareBuffer_getNativeHandle(const AHardwareBuffer* buffer);
+// src/yuv_copy.cpp: a same-size semi-planar copy by layout, on the MSCL or the CPU.
+extern "C" int hyos_micam_yuv_copy(const native_handle_t* src, const native_handle_t* dst, uint32_t width,
+                                   uint32_t height, int srcVu, int dstVu);
 
 namespace hyos::micam {
 
@@ -925,7 +928,10 @@ public:
 
     int flush() override {
         if (!open()) return CAMERA_DISCONNECTED;
-        return device_->ops->flush != nullptr ? toStatus(device_->ops->flush(device_)) : OK;
+        const int status = device_->ops->flush != nullptr ? toStatus(device_->ops->flush(device_)) : OK;
+        // The HAL returned all its buffers: a mirror still waiting has no primary to come.
+        returnPendingMirrors("flush");
+        return status;
     }
 
     int close() override {
@@ -992,11 +998,33 @@ private:
             int err = device->common.close(&device->common);
             ALOGI("camera %d: closed (%d)", id_, err);
         }
+        // The HAL delivered its last results while it closed: mirrors still waiting go back to the core.
+        returnPendingMirrors("close");
+        // Buffers the HAL never gave back (it closed with them, 23/12/2026: 1 to 3 after a photo) go back to
+        // the core too, through returnStreamBuffers; only freed here, the core counted them at the HAL for
+        // ever and kept their 4032x3024 buffers after the session.
+        std::vector<StreamBuffer> stranded;
+        {
+            std::lock_guard lock(lock_);
+            for (auto& [handle, inflight] : inflight_) {
+                StreamBuffer sb = inflight->original;
+                sb.status = CAMERA3_BUFFER_STATUS_OK;
+                sb.acquireFence = -1;
+                sb.releaseFence = -1;
+                stranded.push_back(std::move(sb));
+                freeBuffer(inflight->owned);
+            }
+            inflight_.clear();
+            companionFrames_.clear();
+        }
+        if (!stranded.empty()) {
+            ALOGW("camera %d: %zu buffer(s) still at the HAL after the close, returned to the core", id_, stranded.size());
+            callback_->returnStreamBuffers(stranded);
+            bufferReturned();
+        }
         std::lock_guard lock(lock_);
         for (auto& [key, cached] : cache_) freeBuffer(cached.imported);
         cache_.clear();
-        for (auto& [handle, inflight] : inflight_) freeBuffer(inflight->owned);
-        inflight_.clear();
         for (auto& [frame, list] : mirrorFrames_) {
             for (auto& m : list) {
                 if (m.acquire_fence >= 0) ::close(m.acquire_fence);
@@ -1137,11 +1165,75 @@ private:
         return true;
     }
 
+    // The mirror buffers whose primary buffer never came back (after a flush, or the close): each
+    // goes back to the core as a failed buffer of its frame. Dropped, the core counted them at the HAL
+    // for ever and kept their 4032x3024 buffers after the session: 46 x 18.3 MB (843 MB) held by the
+    // service after a few sessions, the phone slow and warm (23/12/2026). Called without lock_.
+    void returnPendingMirrors(const char* why) {
+        std::vector<CaptureResult> results;
+        std::vector<NotifyMsg> errors;
+        std::vector<StreamBuffer> added;  // companions: back through returnStreamBuffers, as in fillMirrors
+        size_t count = 0;
+        {
+            std::lock_guard lock(lock_);
+            for (auto& [frame, list] : mirrorFrames_) {
+                CaptureResult r;
+                r.frameNumber = frame;
+                r.partialResult = 0;
+                r.result = wrapCopy(nullptr);
+                r.inputBuffer.streamId = -1;
+                r.inputBuffer.acquireFence = -1;
+                r.inputBuffer.releaseFence = -1;
+                for (camera3_stream_buffer_t& m : list) {
+                    if (m.acquire_fence >= 0) ::close(m.acquire_fence);
+                    m.acquire_fence = -1;
+                    StreamBuffer sb;
+                    bool companion = false;
+                    if (!takeBuffer(m, sb, &companion)) continue;
+                    sb.acquireFence = -1;
+                    sb.releaseFence = -1;
+                    ++count;
+                    if (companion) {
+                        companionFrames_.erase({frame, sb.streamId});
+                        sb.status = CAMERA3_BUFFER_STATUS_OK;
+                        added.push_back(std::move(sb));
+                        continue;
+                    }
+                    sb.status = CAMERA3_BUFFER_STATUS_ERROR;
+                    NotifyMsg e;
+                    memset(&e, 0, sizeof(e));
+                    e.type = CAMERA3_MSG_ERROR;
+                    e.msg.error.frameNumber = frame;
+                    e.msg.error.errorStreamId = sb.streamId;
+                    e.msg.error.errorCode = CAMERA3_MSG_ERROR_BUFFER;
+                    errors.push_back(e);
+                    r.outputBuffers.push_back(std::move(sb));
+                }
+                if (!r.outputBuffers.empty()) results.push_back(std::move(r));
+            }
+            mirrorFrames_.clear();
+        }
+        if (count == 0) return;
+        ALOGI("camera %d: %zu pending mirror buffer(s) returned (%s): %zu as failed in %zu frame(s), %zu unused companions",
+              id_, count, why, count - added.size(), results.size(), added.size());
+        if (!added.empty()) callback_->returnStreamBuffers(added);
+        if (!results.empty()) {
+            callback_->notify(errors);
+            callback_->processCaptureResult(results);
+        }
+        bufferReturned();
+    }
+
     // The mirror buffers of `frame` when its primary buffer `b` came back (lock_ held): each gets a
     // copy of the frame (or b's error status) and goes into `out`; `errors` gets the ERROR_BUFFER
     // notices of the failed ones.
+    // A mirror buffer the adapter added itself (a companion, companionBuffers) is no buffer of the
+    // frame for the core: it goes into `giveBack` (returnStreamBuffers), without the copy. Put into the
+    // frame's result, the core ignored it and counted it at the HAL for ever: each still request of a
+    // photo (one YUV stream, the mirror one added as its companion) kept one 4032x3024 buffer after the
+    // session (23/12/2026: 6 x 18.3 MB per photo, the phone slow and warm after a few).
     void fillMirrors(uint32_t frame, const camera3_stream_buffer_t& b, std::vector<StreamBuffer>& out,
-                     std::vector<NotifyMsg>& errors) {
+                     std::vector<NotifyMsg>& errors, std::vector<StreamBuffer>& giveBack) {
         auto it = mirrorFrames_.find(frame);
         if (it == mirrorFrames_.end()) return;
         if (b.release_fence >= 0) {
@@ -1152,13 +1244,28 @@ private:
         for (camera3_stream_buffer_t& m : it->second) {
             consumeFence(m.acquire_fence);
             m.acquire_fence = -1;
-            bool ok = b.status == CAMERA3_BUFFER_STATUS_OK &&
-                      copyFrame(*b.buffer, *m.buffer, m.stream->width, m.stream->height);
+            auto known = inflight_.find(m.buffer);
+            const bool added = known != inflight_.end() && known->second->companion;
+            // The copy: on the MSCL (hyos_micam_yuv_copy, src/yuv_copy.cpp: a 1:1 pass, the bytes kept in
+            // their order), on the CPU when it refuses. On the CPU it took 10-13 ms a frame for the 4032x3024
+            // preview frames, about 24 a second (23/12/2026), a third of a big core.
+            bool ok = false;
+            if (!added && b.status == CAMERA3_BUFFER_STATUS_OK) {
+                ok = hyos_micam_yuv_copy(*b.buffer, *m.buffer, m.stream->width, m.stream->height, 1, 1) == 0 ||
+                     copyFrame(*b.buffer, *m.buffer, m.stream->width, m.stream->height);
+            }
             StreamBuffer sb;
-            if (!takeBuffer(m, sb)) continue;
-            sb.status = ok ? CAMERA3_BUFFER_STATUS_OK : CAMERA3_BUFFER_STATUS_ERROR;
+            bool companion = false;
+            if (!takeBuffer(m, sb, &companion)) continue;
             sb.acquireFence = -1;
             sb.releaseFence = -1;
+            if (companion) {
+                companionFrames_.erase({frame, sb.streamId});
+                sb.status = CAMERA3_BUFFER_STATUS_OK;
+                giveBack.push_back(std::move(sb));
+                continue;
+            }
+            sb.status = ok ? CAMERA3_BUFFER_STATUS_OK : CAMERA3_BUFFER_STATUS_ERROR;
             if (!ok) {
                 NotifyMsg e;
                 memset(&e, 0, sizeof(e));
@@ -1951,7 +2058,7 @@ private:
                 stillRaw(b);
                 if (primaryYuv_ >= 0 && streams_.count(primaryYuv_) != 0 &&
                     b.stream == &streams_.at(primaryYuv_)->stream) {
-                    fillMirrors(r->frame_number, b, mirrored, mirrorErrors);
+                    fillMirrors(r->frame_number, b, mirrored, mirrorErrors, giveBack);
                 }
                 if (!takeBuffer(b, sb, &companion)) {
                     ALOGE("camera %d: frame %u: unknown output buffer", id_, r->frame_number);

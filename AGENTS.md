@@ -8694,3 +8694,10 @@ before, none after); `tests/test_build.sh` passes.
   `xiaomi.hyos990.hdrGain`, and after the merge the plugin gives the light back with a local tone map (guided-filter base
   layer, soft shoulder, chroma follows luma). Host test PASS; on the device (forced by `/data/vendor/camera/hyos_hdr_force`
   in the dark) the chain ran end to end (11 ms frames, tone 81 ms, photo saved). A real HDR scene is still to test.
+- Buffer leak after photos (`src/session.cpp`, `service/mapper_compat.cpp` lock/unlock logs): the owner found the phone slow
+  and warm; the camera service held 46 4032x3024 buffers (843 MB) with no camera open. Each still request of a photo left
+  its companion mirror buffer with the core (put in the frame's result instead of returned), and the buffers the HAL or
+  the mirror list still held at the flush or the close were only freed in the adapter. Both now go back to the core
+  (`returnStreamBuffers`, `returnPendingMirrors`). Checked: two photos in a session, 0 buffers left, the core's
+  `ImageBuffer` total at 0. The mirror stream's copy of every preview frame (CPU, 10-13 ms, ~24/s) moved to the MSCL
+  (~9 ms, CPU free, preview 29-30 fps). Details in `docs/micam-adapter.md`.

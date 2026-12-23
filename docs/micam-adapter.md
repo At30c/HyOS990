@@ -1747,6 +1747,39 @@ already follow it, `swapChroma` in `src/gralloc.cpp`).
 - Still to do: `yuvPlanesOf` has no answer for buffers imported by libui; the packed rule covers the 1440x1080 streams,
   other sizes with a wider pitch still go to rodin's copy.
 
+### Buffer leak after photos, and the mirror copy on the MSCL (23/12/2026)
+
+The owner found the phone slow and warm after a few photos. `hyos_micam_service` held 92 DMA-BUFs,
+843 MB (46 4032x3024 YUV buffers of 18.3 MB, each with its 12 KB metadata buffer, all mapped) with
+no camera open; 2 GB of 7.5 GB free and 1 GB in swap. Restarting the provider freed them. Short
+open/close tests counted the leftover buffers (`dmabuf_few.sh`-style counts of `/proc/<pid>/fd`):
+
+- Preview only: 2 left. One photo: 6, two photos: 12, plus 1-3 the HAL kept at the close. With the
+  core's logs on (`Mivi3LogLevel` 2, all groups), the core's `ImageBuffer` total ended at 104 MB
+  after one photo and 209 MB after two: its own 4032x3024 buffers of streams 65539/65540, which it
+  counted at the HAL for ever.
+- Cause 1, the companion mirrors: a still request of the multi-frame photo carries one YUV stream;
+  the adapter adds a buffer of the other preview stream (a companion, `companionBuffers`), here the
+  mirror stream 65540 (a copy of 65539, filled in `fillMirrors`). `fillMirrors` put it into the
+  frame's result like a mirror the core had asked for; the core ignored a buffer it had not asked for
+  in that frame and never took it back. Companion mirrors now go back through `returnStreamBuffers`
+  (unused, without the copy), as the other companions do.
+- Cause 2, the close: mirrors still waiting for their primary, and buffers the HAL still held when
+  it closed, were only freed in the adapter. After the HAL's flush and after its close they now go
+  back to the core (`returnPendingMirrors`: failed buffers of their frames, companions through
+  `returnStreamBuffers`; the buffers left at the HAL through `returnStreamBuffers`).
+- Checked: one photo and then two photos in a session: 0 buffers left after the close, the core's
+  `ImageBuffer` total back to 0 MB.
+
+The same tests measured the mirror copy: in the photo mode the core asks for both 4032x3024 YUV
+streams in every preview request, and the adapter filled the mirror one with a CPU copy of the
+primary, 10-13 ms a frame, about 24 a second (a third of a big core and ~1 GB/s of memory traffic).
+It now goes through `hyos_micam_yuv_copy` (a 1:1 MSCL pass, the bytes kept in their order, the CPU
+copy as the fallback): about 9 ms a frame on the MSCL, which it shares with the anchor and quickview
+copies; the preview stayed at 29-30 fps and the photo saved. The same session timed the multi-frame
+merge of a 6-frame burst: 0.5-0.8 s on the CPU against 2.7-2.9 s on the GPU (the default stays the
+GPU until the owner decides).
+
 ## Hardware JPEG (SMFC, 22/12/2026)
 
 The photo graphs end in rodin's `swjpegencode`, whose `mialgo::JpegCompressor` encoded the 12 MP frame on one CPU core with the

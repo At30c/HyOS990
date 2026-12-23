@@ -246,6 +246,8 @@ Status hyosLock(void* self, const native_handle_t* handle, uint32_t usage, const
         release(self, it->second);
         it->second = imported;
     }
+    static std::atomic<int> locks{0};
+    if (locks++ < 40) ALOGI("mapper compat: lock %p on a temporary import, %zu held", handle, gLocked.size());
     return kOk;
 }
 
@@ -262,6 +264,8 @@ Status hyosUnlock(void* self, const native_handle_t* handle, void* fence) {
         if (it != gLocked.end()) {
             imported = it->second;
             gLocked.erase(it);
+            static std::atomic<int> unlocks{0};
+            if (unlocks++ < 40) ALOGI("mapper compat: unlock %p, %zu held", handle, gLocked.size());
         }
     }
     if (imported == nullptr) return fn(self, handle, fence);

@@ -867,3 +867,8 @@ newest last.
   back with a local tone map. Forced in the dark (`/data/vendor/camera/hyos_hdr_force`, night off in a test conf):
   frames at 11 ms, tone gain 3.03 in 81 ms, photo saved, no abort. The phone reached 73 °C once when the camera was left
   open after a menu test; tests waited for it to cool to ~42 °C. A real bright HDR scene is still to be tried.
+- The owner's photos of the same afternoon (night in a dim room: 0.12 s ISO 3200, bright and natural; outdoor 1x and 2x
+  saved, no abort) left the phone slow and warm: the camera service held 843 MB of photo buffers with no camera open
+  (a leak of one 18.3 MB buffer per still request, plus buffers held at the close). Fixed and checked with bind mounts
+  (0 left after two photos); the mirror copy of every preview frame moved from the CPU (10-13 ms) to the MSCL. The
+  logcat of those photos was lost (the MIVI core fills the buffer in seconds): record with a continuous logcat.
