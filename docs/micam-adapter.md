@@ -1652,6 +1652,16 @@ The owner asked about "MPP", which Samsung's stack uses to keep image work off t
   reprocessing stall. Using the ISP mirror therefore needs the Samsung reprocessing capture for front photos, or the photo
   YUV stream configured as the HAL's video stream (then the preview derived from it needs the opposite flip, free in the
   MSCL scaling pass); not done.
+- **Both ways tested the same day (owner chose the reprocessing first).** Reprocessing: with the adapter's test switch
+  `/data/vendor/camera/hyos_still_reprocess` (the STILL_CAPTURE intent is kept instead of sent as PREVIEW) and
+  `hyos_micam_probe --flip M --stillat 25` on the front camera, the reprocessed request came back in ~540 ms, but its YUV
+  frame was not mirrored with flipMode 1, 2 or 3 (correlation 0.987-0.996 with a normal frame): the Samsung mirror of a
+  capture goes through its JPEG path ("You need to set V4L2_CID_HFLIP on jpegReprocessingFrameFactory"), not the YUV
+  outputs the MIVI pipeline takes. Video stream: `--video 1` (IMPLEMENTATION_DEFINED, video encoder usage, the HAL's
+  type 2) with flipMode 2 from request 30 mirrored the frames within the session (correlation 0.998 with the earlier
+  frame flipped top-bottom, i.e. the user's left-right in portrait on the sideways front sensor). So the MCSC mirror works,
+  per request and at no cost, but only on the HAL's video stream: the remaining way is to configure the front photo YUV
+  stream as that stream.
 
 ## Hardware JPEG (SMFC, 22/12/2026)
 

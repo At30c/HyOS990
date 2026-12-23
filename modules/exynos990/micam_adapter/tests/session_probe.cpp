@@ -17,6 +17,9 @@
 // --flipat N sends flipMode 0 before request N and 1 from it, in one session (one scene): with --dump the
 // frame before the switch goes to <dump>.before and the last one to <dump>. --flipmode M switches to M
 // instead of 1 (the HAL reads the tag's first byte: 1 horizontal, 2 vertical, 3 both, in sensor axes).
+// --stillat N sends request N with the STILL_CAPTURE intent (the adapter keeps it only with
+// /data/vendor/camera/hyos_still_reprocess), times its buffer and writes it to <dump>.still.
+// --video 1 configures a recording-like stream (IMPLEMENTATION_DEFINED, video encoder usage) instead.
 // --yuv N adds N CPU YUV streams (--yuvsize, default 4032x3024) with a buffer in every request
 // while one is free, and counts the buffers each gives back (the MIVI photo mode configures two).
 // --zoom sets samsung.android.scaler.zoomRatio, android.control.zoomRatio and a centered
@@ -79,6 +82,8 @@ struct Options {
     int flip = -1;            // --flip N: samsung.android.scaler.flipMode in every request (-1: not set)
     int flipAt = 0;           // --flipat N: flipMode 0 before request N and 1 from it (one session, one scene)
     int flipMode = 1;         // --flipmode M: the mode --flipat switches to (the HAL takes 1 H, 2 V, 3 both)
+    int stillAt = -1;         // --stillat N: request N goes with the STILL_CAPTURE intent (reprocessing test)
+    bool video = false;       // --video 1: a recording-like stream (IMPLEMENTATION_DEFINED, video encoder usage)
     uint32_t yuvWidth = 4032, yuvHeight = 3024;
 };
 
@@ -578,6 +583,17 @@ int run(const Options& options) {
         flippedSettings = std::make_shared<MiMetadata>(flippedMeta, OWNERSHIP_KEEP);
         printf("flipMode %d from request %d\n", on, o.flipAt);
     }
+    // --stillat: the settings with the STILL_CAPTURE intent for that request; the next one sends the
+    // plain settings again (a request without settings repeats the last ones).
+    camera_metadata_t* stillMeta = nullptr;
+    std::shared_ptr<MiMetadata> stillSettings;
+    if (o.stillAt >= 0) {
+        stillMeta = clone_camera_metadata(settings->toAndroidMeta());
+        const uint8_t intent = ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
+        setRaw(stillMeta, ANDROID_CONTROL_CAPTURE_INTENT, &intent, 1);
+        stillSettings = std::make_shared<MiMetadata>(stillMeta, OWNERSHIP_KEEP);
+        printf("STILL_CAPTURE at request %d\n", o.stillAt);
+    }
 
     StreamConfiguration config;
     Stream s = {};
@@ -585,10 +601,11 @@ int run(const Options& options) {
     s.streamType = 0;  // output
     s.width = o.width;
     s.height = o.height;
-    s.format = o.preview ? HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED : HAL_PIXEL_FORMAT_YCbCr_420_888;
-    s.usage = o.preview ? (AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY)
-                        : AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
-    s.dataSpace = o.preview ? HAL_DATASPACE_UNKNOWN : HAL_DATASPACE_V0_JFIF;
+    s.format = o.preview || o.video ? HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED : HAL_PIXEL_FORMAT_YCbCr_420_888;
+    s.usage = o.video     ? (AHARDWAREBUFFER_USAGE_VIDEO_ENCODE | AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN)
+              : o.preview ? (AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY)
+                          : AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
+    s.dataSpace = o.preview || o.video ? HAL_DATASPACE_UNKNOWN : HAL_DATASPACE_V0_JFIF;
     s.physicalCameraId = -1;
     s.groupId = -1;
     config.streams.push_back(s);
@@ -658,6 +675,8 @@ int run(const Options& options) {
 
     uint32_t frame = 0;
     int submitted = 0, completed = 0;
+    uint64_t stillBuffer = 0;  // --stillat: the buffer of the STILL_CAPTURE request, until it comes back
+    std::chrono::steady_clock::time_point stillSent;
     auto submit = [&](uint64_t bufferId) -> bool {
         CaptureRequest r = {};
         r.frameNumber = frame++;
@@ -690,6 +709,13 @@ int run(const Options& options) {
         } else {
             r.settings = r.frameNumber == 0 ? settings : nullptr;  // later requests repeat the settings
             if (flippedSettings && r.frameNumber == static_cast<uint32_t>(o.flipAt)) r.settings = flippedSettings;
+            if (stillSettings && r.frameNumber == static_cast<uint32_t>(o.stillAt)) {
+                r.settings = stillSettings;
+                stillBuffer = bufferId;
+                stillSent = std::chrono::steady_clock::now();
+            } else if (stillSettings && r.frameNumber == static_cast<uint32_t>(o.stillAt) + 1) {
+                r.settings = settings;
+            }
         }
         uint32_t processed = 0;
         int st = session->processCaptureRequest({r}, {}, processed);
@@ -726,6 +752,12 @@ int run(const Options& options) {
             continue;
         }
         ++completed;
+        if (stillBuffer != 0 && id == stillBuffer) {
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - stillSent).count();
+            printf("still request %d: buffer back after %.0f ms (completed %d)\n", o.stillAt, ms, completed);
+            if (o.dump != nullptr) dumpFrame(buffers[id - 1], (std::string(o.dump) + ".still").c_str());
+            stillBuffer = 0;
+        }
         if (completed == o.frames && o.dump != nullptr) dumpFrame(buffers[id - 1], o.dump);
         if (o.flipAt > 1 && completed == o.flipAt - 1 && o.dump != nullptr)
             dumpFrame(buffers[id - 1], (std::string(o.dump) + ".before").c_str());
@@ -796,6 +828,10 @@ int main(int argc, char** argv) {
             if (o.flip < 0) o.flip = 0;
         } else if (option == "--flipmode") {
             o.flipMode = atoi(argv[i + 1]);
+        } else if (option == "--stillat") {
+            o.stillAt = atoi(argv[i + 1]);
+        } else if (option == "--video") {
+            o.video = atoi(argv[i + 1]) != 0;
         } else if (option == "--results") {
             o.results = atoi(argv[i + 1]);
         } else if (option == "--sweep") {

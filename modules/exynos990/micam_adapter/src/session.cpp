@@ -1298,11 +1298,18 @@ private:
         // one and stalled the whole pipeline ~2 s, longer than the core waits for the frame
         // (ZSLProcessor, 3 x 500 ms), so the photo failed (05/12/2026). The stream already
         // carries full-size frames for the preview, so the request goes as PREVIEW.
+        // Test switch (23/12/2026): with /data/vendor/camera/hyos_still_reprocess the request keeps its
+        // STILL_CAPTURE intent, so the Samsung HAL reprocesses it (and applies its MCSC flip).
         std::shared_ptr<MiMetadata> streaming;
         bool still = false;
         if (hal.settings != nullptr) {
             camera_metadata_ro_entry_t e;
-            if (find_camera_metadata_ro_entry(hal.settings, ANDROID_CONTROL_CAPTURE_INTENT, &e) == 0 &&
+            const bool keepStill = access("/data/vendor/camera/hyos_still_reprocess", F_OK) == 0;
+            if (keepStill && find_camera_metadata_ro_entry(hal.settings, ANDROID_CONTROL_CAPTURE_INTENT, &e) == 0 &&
+                e.count == 1 && e.data.u8[0] == ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE) {
+                still = true;
+                ALOGI("camera %d: frame %u: still capture kept (reprocessing test)", id_, request.frameNumber);
+            } else if (find_camera_metadata_ro_entry(hal.settings, ANDROID_CONTROL_CAPTURE_INTENT, &e) == 0 &&
                 e.count == 1 && e.data.u8[0] == ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE) {
                 Metadata own(clone_camera_metadata(hal.settings));
                 uint8_t intent = ANDROID_CONTROL_CAPTURE_INTENT_PREVIEW;
