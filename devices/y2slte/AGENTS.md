@@ -793,3 +793,8 @@ newest last.
   SoundID and the virtual surround work on Bluetooth headphones; the surround switch turns on and off once the effect
   writes `persist.vendor.audio.3dsurround.enable`. Owner: the surround is one of the best features so far.
 - The kit is still mounted until a reboot; the resetprop values also go away with the reboot.
+
+## 22/12/2026 — D2TW over the AOD still failing on 0.4.0
+
+- Owner report. `HyosTouchAodOverlay` enabled, but the bool resolves false: nezha's `FrameworksResCommon_Sys` (priority 100,
+  false) wins over ours (priority 10). Module fixed with priority 999 (root AGENTS); test on the next image.

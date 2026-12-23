@@ -8528,3 +8528,11 @@ before, none after); `tests/test_build.sh` passes.
   (applied, refused twice) and the whole policy compiled with secilc as init does. Live (properties by resetprop,
   SELinux permissive during the test with the owner's consent, enforcing restored): SoundID and the virtual surround
   appear and work on Bluetooth headphones, the switch turns on and off. Image test pending (OTA).
+
+## 22/12/2026 — Touch low power during AOD: priority above the nezha overlay
+
+- Reason: on the S20+ (0.4.0) double tap still failed over the AOD; the resolved `config_powerDecoupleInteractiveModeFromDisplay`
+  was false because the nezha `FrameworksResCommon_Sys` (`/product/overlay`, priority 100) sets it false and beat our RRO
+  (priority 10); the M21s donor does not set it.
+- `port/product/Touch low power during AOD`: overlay priority 999 (`overlay/AndroidManifest.xml`), reason in `compile.sh`.
+  Details in `docs/d2tw-aod-samsung.md`. Not tested on the S20+ yet.
