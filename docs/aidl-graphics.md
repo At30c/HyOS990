@@ -313,3 +313,73 @@ NO_AFBC) give `0x1`.
   of the LineageOS blobs on both devices. A decoder for bits 32..37 was written and tested on the M21s (it then reported
   `0x0800000000000011`, AFBC 16x16 + YTR), but it does not help the G72 (zeros instead of garbage) and it changes what the S20+
   clients receive, so it was not committed; test it on the S20+ first.
+
+## The chain over gralloc 4 (bases 0.4.1, 23/12/2026)
+
+The LineageOS 24.0 nightlies of the Exynos 990 moved on 28-29/11/2026 from the gralloc1 module (`gralloc.universal990`) to
+Arm's HIDL gralloc 4.0 (`android.hardware.graphics.allocator@4.0-impl.so` with its 4.0 service, and the passthrough
+`android.hardware.graphics.mapper@4.0-impl.so`). On the first image of that vendor (0.4.0, 19/12 nightly) the chain stepped
+aside and the HyperOS libui used the HIDL allocator and mapper. The display worked, but the camera did not open: the Xiaomi
+MIVI core (`libmicamera_hal_core`, `mihal::MiGrallocMapper::loadMapperHandle`) calls `AServiceManager_waitForService` for
+`android.hardware.graphics.allocator.IAllocator/default` and waits for ever, so cameraserver kept 0 cameras (backtrace of
+22/12). The owner chose to rebuild the chain over the HIDL 4.0 libraries.
+
+`modules/exynos990/graphics_aidl/src/gralloc4/`:
+
+- `backend4.h`: the interface both pieces use, in plain C++ types (the results are `mapper@4.0::Error` values, which have
+  the same numbers as `AIMapper_Error`).
+- `hidl4_backend.cpp`: that interface over Arm's libraries loaded in the process, like the passthrough HIDL transport does
+  (`dlopen` of the `-impl` library, `HIDL_FETCH_IMapper`/`HIDL_FETCH_IAllocator`), without hwservicemanager. Allocation is
+  `createDescriptor` (mapper) then `allocate` (allocator); the handles are cloned out of the HIDL callback.
+- `mapper4.cpp`: the Stable-C mapper (`mapper.exynos990_compat.so`, `AIMapper` version 5, `ANDROID_HAL_STABLEC_VERSION`).
+  Every call goes to Arm's mapper with the same meaning, and the metadata bytes pass through: the gralloc 4 encoding
+  (`encodeMetadata`: the MetadataType header, then the value) is the Stable-C one. It adds what gralloc 4 lacks or what the
+  gralloc1 mapper gave the MIVI camera: STRIDE (not a gralloc 4 type) from the first plane of PLANE_LAYOUTS (row pitch over
+  bytes per sample); read-only queries and metadata writes on a raw handle not imported here go through a temporary import;
+  ALLOCATION_SIZE is at most the DMA-BUF in `data[0]` (the MIVI engine maps `data[0]` with it; Exynos NV12M keeps only the
+  luma there); an all-zero lock region locks the whole buffer; the acquire fence is always closed (AIMapper owns it, HIDL
+  borrows it); flush waits for its fence (AIMapper has none).
+- `allocator4_service.cpp` with `allocator4_logic.h`: the AIDL allocator V2 service. `allocate2` turns the
+  `BufferDescriptorInfo` into the mapper 4.0 one (name up to its NUL; additional options are UNSUPPORTED, gralloc 4 has
+  none; the `ro.vendor.hyos.gralloc.no_gpu_only_afbc` rule of the gralloc1 allocator kept); `allocate` (V1) passes a
+  mapper 4.0 descriptor through; `isSupported` asks the mapper; the suffix stays `exynos990_compat`. The HIDL allocator 4.0
+  service keeps running.
+
+With the AIDL allocator declared, the HyperOS libui (system and rodin's in the camera service) uses Gralloc5 with this mapper
+in every process, as it did over gralloc1 until 0.3.3. The Composer stays the LineageOS HWC3.
+
+Build (`scripts/graphics_build.sh`, chosen when the port's vendor has the two `-impl` libraries and no gralloc1 module;
+`GRALLOC` = 4 in the result): the `.hal` files of `graphics/mapper/4.0`, `allocator/4.0` and `common/1.0`-`1.2` from LineageOS
+`hardware/interfaces` at the boot control commit (`HYOS_GRAPHICS4_SOURCE_PROJECTS`), headers from the audio build's hidl-gen,
+then `configs/graphics/gralloc4/CMakeLists.txt`: the NDK clang with the platform libc++ ABI (`_LIBCPP_ABI_NAMESPACE=__1`,
+`-nostdlib++`) against the vendor's `libc++`, `libhidlbase`, `libutils`, `libcutils` and the system's `liblog` and
+`libbinder_ndk`, because the HIDL callbacks are `std::function` objects that cross into Arm's libraries (as the audio and
+gatekeeper HALs). The mapper needs only `libhidlbase libutils libcutils liblog libc++` (a subset of what Arm's mapper itself
+needs, so it loads wherever that one does) and exports only `AIMapper_loadIMapper` and `ANDROID_HAL_STABLEC_VERSION`; no
+`__ndk1` symbol. `vendor/AIDL graphics` installs it on either gralloc and rebuilds when the result was built for the other.
+
+Checks on the PC:
+
+- `tests/gralloc4_test.cpp` (built and run by `graphics_build.sh`): the mapper over a fake backend that behaves like Arm's
+  where it matters (refuses handles it did not import, gralloc 4 encoding, no STRIDE, ALLOCATION_SIZE of the whole
+  allocation, memfd buffers of the real sizes) for YCbCr_420_888, Exynos NV12M (0x105, two fds), RAW16, BLOB, RGBA_8888 and
+  RAW10: PLANE_LAYOUTS and PIXEL_FORMAT_REQUESTED unchanged byte for byte; STRIDE 1984/1920/4032/1048576/1088 and
+  unsupported for RAW10; NV12M ALLOCATION_SIZE the luma DMA-BUF, the others unchanged; raw handles answered through
+  temporary imports, all freed; DATASPACE set on a raw handle seen on the imported one; all-zero region, region and inverted
+  region locks with the fence closed in every case; release and flush fences; transport size, reserved region, the static
+  supported list with STRIDE added, dumps; the allocator request translation and error mapping. PASS.
+- The ARM64 build links with `--no-undefined` and the static symbol audit resolves every import in the port's vendor and system.
+
+On the device (not run yet; tonight, after installing 0.4.1): `hyos_gralloc4_check` (published in the result's `test/`,
+not installed) allocates RGBA_8888 (GPU+CPU and GPU only), YCbCr_420_888, NV21, Exynos NV12M, RAW16, BLOB and
+IMPLEMENTATION_DEFINED through the service, imports them with the installed mapper and checks WIDTH/HEIGHT/format, STRIDE
+against AllocationResult, PLANE_LAYOUTS byte for byte against Arm's mapper on the same handle, ALLOCATION_SIZE, a raw-handle
+query and a CPU write read back:
+
+```bash
+adb push out/graphics/y2slte-lineage/current/test/hyos_gralloc4_check /data/local/tmp/
+adb shell su -c 'LD_LIBRARY_PATH=/vendor/lib64 /data/local/tmp/hyos_gralloc4_check'
+adb shell service check android.hardware.graphics.allocator.IAllocator/default
+adb shell dumpsys SurfaceFlinger | grep -i -m3 'gralloc\|mapper'
+adb shell 'logcat -d -s HyosMapper4 HyosAllocator4 HyosGralloc4 | tail -20'
+```

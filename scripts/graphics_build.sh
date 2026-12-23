@@ -42,6 +42,97 @@ step() {
     printf '%s...\n' "$name"
     if ! "$@" > "$out_dir/logs/$name.log" 2>&1; then tail -n 35 "$out_dir/logs/$name.log" >&2; return 1; fi
 }
+# The vendor's gralloc: 1 for the LineageOS gralloc1 module (gralloc.universal990,
+# gralloc.universal9611), 4 for Arm's HIDL allocator and mapper 4.0 (the Exynos 990 nightlies since
+# the 28-29/11/2026 device commits), 0 for neither.
+vendor_gralloc() {
+    local v="$port/fs/vendor/lib64/hw"
+    if compgen -G "$v/gralloc.universal*.so" > /dev/null; then echo 1
+    elif [[ -f $v/android.hardware.graphics.mapper@4.0-impl.so && -f $v/android.hardware.graphics.allocator@4.0-impl.so ]]; then echo 4
+    else echo 0; fi
+}
+# fetch_sparse ROOT PATH URL COMMIT DIR...: a pinned partial checkout (as scripts/bootctl_build.sh).
+fetch_sparse() (
+    root_dir=$1 path=$2 url=$3 commit=$4; shift 4
+    dest="$root_dir/$path"
+    if [[ -d $dest/.git ]]; then
+        [[ $(git -C "$dest" rev-parse HEAD) == "$commit" && $(git -C "$dest" remote get-url origin) == "$url" &&
+           -z $(git -C "$dest" status --porcelain --untracked-files=all) ]] || {
+            echo "Error: $dest diverges from the pinned commit; remove it to fetch again." >&2; exit 1
+        }
+        git -C "$dest" sparse-checkout set -- "$@"
+        exit 0
+    fi
+    temporary="$dest.tmp.$$"
+    rm -rf -- "$temporary"; mkdir -p "$temporary"
+    git -C "$temporary" init -q
+    git -C "$temporary" remote add origin "$url"
+    git -C "$temporary" config remote.origin.promisor true
+    git -C "$temporary" config remote.origin.partialclonefilter blob:none
+    git -C "$temporary" fetch -q --depth=1 --filter=blob:none origin "$commit"
+    git -C "$temporary" sparse-checkout init --cone
+    git -C "$temporary" sparse-checkout set -- "$@"
+    git -C "$temporary" checkout -q --detach "$commit"
+    mkdir -p "${dest%/*}"; mv -- "$temporary" "$dest"
+)
+# The allocator and the mapper over gralloc 4 (src/gralloc4, 23/12/2026): the pinned .hal files,
+# their C++ headers from the audio build's hidl-gen, the host test of the mapper and the allocator
+# requests, then the ARM64 build with the platform C++ ABI against the port's vendor libraries.
+# Called from the build stage with its variables.
+build_gralloc4() {
+    local hidl_src="$HYOS_TOOLS_DIR/graphics-hidl/src" base="$HYOS_TOOLS_DIR/audio-lineage/base-lineage-20.0"
+    local project path url commit dirs package generator='' g name link="$out_dir/link-input-gralloc4"
+    mkdir -p "$hidl_src"
+    exec 7> "$hidl_src/.sources.lock"
+    flock 7
+    for project in "${HYOS_GRAPHICS4_SOURCE_PROJECTS[@]}"; do
+        IFS='|' read -r path url commit dirs <<< "$project"
+        read -ra dirs <<< "$dirs"
+        step "fetch-hidl-${path//\//_}" fetch_sparse "$hidl_src" "$path" "$url" "$commit" "${dirs[@]}"
+    done
+    exec 7>&-
+    [[ -f $hidl_src/hardware/interfaces/graphics/mapper/4.0/IMapper.hal &&
+       -f $hidl_src/hardware/interfaces/graphics/allocator/4.0/IAllocator.hal ]] || {
+        echo 'Error: gralloc 4.0 .hal files missing.' >&2; return 1;
+    }
+    for g in "$HYOS_OUT_DIR/audio/$device/host-clang/hidl-gen" "$HYOS_OUT_DIR"/audio/*/host-clang/hidl-gen; do
+        [[ -x $g ]] && { generator=$g; break; }
+    done
+    if [[ -z $generator ]]; then
+        step hidl-gen-host bash "$root/scripts/audio_build.sh" "$device" --stage host --jobs "$jobs"
+        generator="$HYOS_OUT_DIR/audio/$device/host-clang/hidl-gen"
+    fi
+    [[ -x $generator ]] || { echo 'Error: hidl-gen missing.' >&2; return 1; }
+    rm -rf -- "$out_dir/generated/hidl"; mkdir -p "$out_dir/generated/hidl"
+    for package in android.hidl.base@1.0 android.hidl.manager@1.0 android.hardware.graphics.common@1.0 \
+        android.hardware.graphics.common@1.1 android.hardware.graphics.common@1.2 \
+        android.hardware.graphics.mapper@4.0 android.hardware.graphics.allocator@4.0; do
+        step "hidl-${package//@/_}" "$generator" -Lc++-headers -o "$out_dir/generated/hidl" \
+            -r "android.hardware:$hidl_src/hardware/interfaces" \
+            -r "android.hidl:$base/system/libhidl/transport" "$package"
+    done
+    step gralloc4-test-build clang++ -std=c++20 -O1 -Wall -Wextra -Werror -I "$sources/tests/host" \
+        -I "$sources/include" -I "$sources/src" "$sources/tests/gralloc4_test.cpp" \
+        "$sources/src/gralloc4/mapper4.cpp" -o "$out_dir/gralloc4_test"
+    step gralloc4-test "$out_dir/gralloc4_test"
+    rm -rf -- "$link"; mkdir -p "$link"
+    for name in libhidlbase.so libutils.so libcutils.so libc++.so; do
+        cp -L -- "$port/fs/vendor/lib64/$name" "$link/" || { echo "Error: vendor library missing: $name" >&2; return 1; }
+    done
+    for name in liblog.so libbinder_ndk.so; do
+        cp -L -- "$system/$name" "$link/" || { echo "Error: base library missing: $name" >&2; return 1; }
+    done
+    sha256sum "$link"/*.so > "$out_dir/logs/gralloc4-libs.sha256"
+    step configure-gralloc4 cmake -S "$root/configs/graphics/gralloc4" -B "$out_dir/arm64-gralloc4" -G Ninja \
+        -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+        -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+        -DCMAKE_C_COMPILER="$tc/bin/aarch64-linux-android$HYOS_GRAPHICS_API-clang" \
+        -DCMAKE_CXX_COMPILER="$tc/bin/aarch64-linux-android$HYOS_GRAPHICS_API-clang++" \
+        -DGRAPHICS_SOURCE_DIR="$sources" -DBINDER_SOURCE_DIR="$binder" \
+        -DGRAPHICS_GENERATED_DIR="$out_dir/generated" -DHIDL_GENERATED_DIR="$out_dir/generated/hidl" \
+        -DHIDL_BASE_DIR="$base" -DGRAPHICS4_LINK_DIR="$link"
+    step build-gralloc4 cmake --build "$out_dir/arm64-gralloc4" -j "$jobs"
+}
 install_graphics() (
     result="$out_dir/current"
     vendor="$port/fs/vendor"
@@ -105,11 +196,16 @@ install_graphics() (
 # contract and the HIDL Composer override are not installed, and vendor libraries already present
 # are never replaced. Called from install_graphics with its variables.
 install_lineage() {
-    local relpath name type path context tmp fc contexts manifest
+    local relpath name type path context tmp fc contexts manifest built=1
     local files=(lib64/libexynos990_graphics_compat.so lib64/hw/mapper.exynos990_compat.so
         bin/hw/android.hardware.graphics.allocator-V2-service.exynos990
         etc/init/android.hardware.graphics.allocator-V2-service.exynos990.rc)
-    compgen -G "$vendor/lib64/hw/gralloc.universal*.so" > /dev/null || { echo "Error: LineageOS gralloc (gralloc.universal*.so) missing." >&2; exit 1; }
+    [[ ! -f $result/GRALLOC ]] || built=$(< "$result/GRALLOC")
+    [[ $built == "$(vendor_gralloc)" ]] || {
+        echo "Error: the chain was built for gralloc $built, the vendor has gralloc $(vendor_gralloc)." >&2; exit 1;
+    }
+    # Over gralloc 4 the mapper and the allocator load Arm's HIDL libraries: no shared backend library.
+    [[ $built != 4 ]] || files=("${files[@]:1}")
     grep -Fq "(type hal_graphics_allocator_default_exec)" "$vendor/etc/selinux/vendor_sepolicy.cil" || {
         echo 'Error: SELinux type missing: hal_graphics_allocator_default_exec' >&2; exit 1;
     }
@@ -131,6 +227,7 @@ install_lineage() {
     while read -r path context; do
         [[ -n $path ]] || continue
         case $path in *composer3*|*cxxshim*|*graphics_allocator_trace*) continue ;; esac
+        [[ $built != 4 || $path != *libexynos990_graphics_compat* ]] || continue
         # Vendor libraries that were already there keep their own context. The runtime libraries
         # are same_process_hal_file in file_contexts.txt: as vendor_file the LineageOS
         # graphics.common-V7 was hidden from the sphal namespace and Vulkan failed (27/11/2026).
@@ -155,7 +252,7 @@ install_lineage() {
     mkdir -p "$vendor/etc/graphics-aidl"
     cp -- "$result/ORIGEM.txt" "$result/SHA256SUMS" "$result/NOTICE" \
         "$result/NOTICE.toolchain" "$result/FONTES.sha256" "$vendor/etc/graphics-aidl/"
-    echo 'AIDL allocator V2 + mapper Stable-C installed over the LineageOS gralloc; HWC3 and HIDL allocator kept.'
+    echo "AIDL allocator V2 + mapper Stable-C installed over the LineageOS gralloc $built; HWC3 and HIDL allocator kept."
 }
 audit_symbols() (
     result=$1
@@ -263,9 +360,11 @@ if [[ $build_stage != install ]]; then
         -DGRAPHICS_SOURCE_DIR="$sources" -DBINDER_SOURCE_DIR="$binder" \
         -DGRAPHICS_GENERATED_DIR="$out_dir/generated" -DGRAPHICS_LINK_DIR="$out_dir/link-input"
     step build cmake --build "$objects" -j "$jobs"
+    flavor=$(vendor_gralloc)
+    [[ $flavor != 4 ]] || build_gralloc4
     published=$(mktemp -d "$out_dir/result.XXXXXX")
-    for relpath in "${HYOS_GRAPHICS_ARTIFACTS[@]}"; do
-        file="$objects/${relpath##*/}"
+    publish_artifact() {
+        local file=$1 relpath=$2 header dynamic
         header=$("$tc/bin/llvm-readelf" -h "$file")
         [[ $header == *ELF64* && $header == *AArch64* ]] || exit 1
         dynamic=$("$tc/bin/llvm-readelf" -d "$file")
@@ -274,18 +373,37 @@ if [[ $build_stage != install ]]; then
         }
         mkdir -p "$published/vendor/${relpath%/*}"
         cp -- "$file" "$published/vendor/$relpath"
-    done
+    }
+    for relpath in "${HYOS_GRAPHICS_ARTIFACTS[@]}"; do publish_artifact "$objects/${relpath##*/}" "$relpath"; done
+    if [[ $flavor == 4 ]]; then
+        # Over gralloc 4 the allocator and the mapper are the HIDL-backed ones (src/gralloc4).
+        for relpath in "${HYOS_GRAPHICS4_ARTIFACTS[@]}"; do
+            publish_artifact "$out_dir/arm64-gralloc4/${relpath##*/}" "$relpath"
+        done
+        printf '4\n' > "$published/GRALLOC"
+        mkdir -p "$published/test"
+        cp -- "$out_dir/arm64-gralloc4/hyos_gralloc4_check" "$published/test/"
+        cp -- "$HYOS_TOOLS_DIR/graphics-hidl/src/hardware/interfaces/NOTICE" "$published/NOTICE-hardware-interfaces"
+        cp -- "$out_dir/logs/gralloc4-libs.sha256" "$published/LINK-INPUTS-gralloc4.sha256"
+    fi
     for name in "${HYOS_GRAPHICS_RUNTIME_LIBRARIES[@]}"; do cp -- "$system/$name" "$published/vendor/lib64/$name"; done
     patchelf --add-needed libcomposer3_cxxshim.so "$published/vendor/lib64/android.hardware.graphics.composer3-V5-ndk.so"
     cp -a -- "$sources/vendor/." "$published/vendor/"
     audit_symbols "$published"
     printf 'Graphics chain by At30c, GPL-3.0-or-later; AOSP interfaces/headers Apache-2.0.\nOrigin: modules/exynos990/README.md.\n' > "$published/ORIGEM.txt"
+    if [[ $flavor == 4 ]]; then
+        IFS='|' read -r _ hidl_url hidl_commit _ <<< "${HYOS_GRAPHICS4_SOURCE_PROJECTS[0]}"
+        printf '%s\n' "Variant: gralloc 4 (src/gralloc4): AIDL allocator V2 and Stable-C mapper over Arm's HIDL gralloc 4.0 of the vendor." \
+            "HIDL headers generated from $hidl_url at $hidl_commit (Apache-2.0, NOTICE-hardware-interfaces)." \
+            >> "$published/ORIGEM.txt"
+    fi
     cp -- "$sources/README.md" "$published/MODULE-README.md"
     cp -- "$HYOS_AUDIO_NDK_DIR/NOTICE" "$HYOS_AUDIO_NDK_DIR/NOTICE.toolchain" "$published/"
-    (cd "$sources" && find src include aidl composer vendor -type f -print0 | sort -z | xargs -0 sha256sum) > "$published/FONTES.sha256"
+    (cd "$sources" && find src include aidl composer vendor tests -type f -print0 | sort -z | xargs -0 sha256sum) > "$published/FONTES.sha256"
     {
-        sha256sum "$root/scripts/graphics_build.sh" "$root/scripts/dependencies.sh" "$root/configs/graphics/CMakeLists.txt"
-        find "$sources/src" "$sources/include" "$sources/aidl" "$sources/composer" "$sources/vendor" \
+        sha256sum "$root/scripts/graphics_build.sh" "$root/scripts/dependencies.sh" "$root/configs/graphics/CMakeLists.txt" \
+            "$root/configs/graphics/gralloc4/CMakeLists.txt"
+        find "$sources/src" "$sources/include" "$sources/aidl" "$sources/composer" "$sources/vendor" "$sources/tests" \
             "$binder/include_cpp" "$binder/include_ndk" "$binder/include_platform" -type f -print0 | sort -z | xargs -0 sha256sum
     } > "$published/BUILD-INPUTS.sha256"
     cp -- "$out_dir/logs/system-libs.sha256" "$published/LINK-INPUTS.sha256"

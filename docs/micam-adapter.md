@@ -1570,6 +1570,14 @@ Built and audited (`scripts/micam_adapter_build.sh y2slte`: host tests, static a
 engine's mappings (whether `data[0]` is still the image fd of the Arm handle), the recording with the Exynos Codec2 encoders
 (NV12M input) and the photo frame helpers (`swapChroma`, `copyFrame`: chroma right after the luma in `data[0]`).
 
+On the device (0.4.0, 22/12) the camera did not open at all: the MIVI core (`mihal::MiGrallocMapper::loadMapperHandle`)
+waits in `AServiceManager_waitForService` for the AIDL allocator, which a gralloc4 vendor without the chain does not have,
+and cameraserver kept 0 cameras. Since 23/12 (0.4.1) `vendor/AIDL graphics` installs the chain over the HIDL gralloc 4.0
+(`docs/aidl-graphics.md`, "The chain over gralloc 4"): the core finds the allocator and loads `mapper.exynos990_compat.so`,
+and rodin's libui in the service uses Gralloc5 with the same mapper. The service's own entry points stay: they call libui,
+whichever mapper it uses. To check tonight: `dumpsys media.camera | grep -c 'Device '` (the three cameras plus the two core
+mock cameras), then preview, photo and video in the app with `logcat -s HyosMicamAdapter HyosMapper4 HyosAllocator4`.
+
 ## Hardware JPEG (SMFC, 22/12/2026)
 
 The photo graphs end in rodin's `swjpegencode`, whose `mialgo::JpegCompressor` encoded the 12 MP frame on one CPU core with the

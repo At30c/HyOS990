@@ -18,7 +18,10 @@ libraries and the camera mapper compat would need porting (the 12/12 nightly fai
 build at `vendor/AIDL graphics`). Branch `bases-0.4.0` (22/12/2026) moves to the 19/12 nightly:
 `vendor/AIDL graphics` steps aside on a gralloc4 vendor, the port and images build, and the MIVI
 camera imports through libui and answers the mapper queries in its own service
-(`docs/micam-adapter.md`, "The gralloc4 vendor"); not tested on a device.
+(`docs/micam-adapter.md`, "The gralloc4 vendor"). On the device (0.4.0, 22/12) the display worked
+but the camera did not open (the MIVI core waits for the AIDL allocator); since 23/12 (0.4.1)
+`vendor/AIDL graphics` installs its gralloc 4 variant over the HIDL allocator and mapper 4.0
+(`docs/aidl-graphics.md`, "The chain over gralloc 4").
 
 Official `lineage-24.0-20261121-nightly-y2s-signed.zip` (SHA-256 `78ec9eb7…5d8`,
 `out/downloads/lineage/y2s/`, vendor extracted to `out/extract/lineage/y2s/lineage-24.0-20261121/`):

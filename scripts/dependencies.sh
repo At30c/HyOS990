@@ -49,6 +49,15 @@ HYOS_GRAPHICS_ARTIFACTS=(lib64/libexynos990_graphics_compat.so
     lib64/hw/mapper.exynos990_compat.so lib64/libexynos990_composer3_contract.so
     lib64/libcomposer3_cxxshim.so bin/hw/android.hardware.graphics.allocator-V2-service.exynos990
     bin/hw/android.hardware.graphics.composer3-service.exynos990)
+# The chain over a gralloc 4 vendor (LineageOS nightlies since 28-29/11/2026: Arm's HIDL allocator
+# and mapper 4.0, no gralloc1 module; modules/exynos990/graphics_aidl/src/gralloc4): the frozen
+# HIDL .hal files for hidl-gen (the audio build's) at the boot control commit.
+# path|URL|commit|directories (Apache-2.0).
+HYOS_GRAPHICS4_SOURCE_PROJECTS=(
+    'hardware/interfaces|https://github.com/LineageOS/android_hardware_interfaces.git|a0221f11248a924532444fc7de85d41998b9fe1e|graphics/mapper/4.0 graphics/allocator/4.0 graphics/common/1.0 graphics/common/1.1 graphics/common/1.2'
+)
+HYOS_GRAPHICS4_ARTIFACTS=(lib64/hw/mapper.exynos990_compat.so
+    bin/hw/android.hardware.graphics.allocator-V2-service.exynos990)
 HYOS_AUDIO_AIDL_VERSION=33.0.2
 HYOS_AUDIO_AIDL_URL=https://dl.google.com/android/repository/build-tools_r33.0.2-linux.zip
 HYOS_AUDIO_AIDL_SHA256=ff19ccbe3a5098b5dd10722063ebcd40218a30d23b50133e386fc39ea5240e79
@@ -129,7 +138,7 @@ HYOS_AUDIO=(bash git perl cmake ninja pkg-config gcc g++ clang clang++ make biso
     sed awk grep ln brotli android-ndk android-aidl "${HYOS_AUDIO_DEV_PACKAGES[@]}")
 HYOS_GRAPHICS=(bash git perl cmake ninja patchelf android-ndk android-aidl find sort xargs
     sha256sum cp mkdir mktemp rm mv ln chmod flock readlink tail sed awk grep touch
-    unzip debugfs comm od fsck.erofs)
+    unzip debugfs comm od fsck.erofs clang++)
 # AOSP default boot control HAL (AIDL android.hardware.boot V1) for virtual A/B, built from the
 # LineageOS tree with the NDK. libfstab left system/core after Android 15,
 # so it comes from lineage-22.2. path|URL|commit|directories (Apache-2.0 sources).
