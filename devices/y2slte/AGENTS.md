@@ -823,3 +823,23 @@ newest last.
      `out/micam-adapter/y2slte/current/test/`).
   5. D2TW over the AOD with the image's own overlay: remove `/data/adb/modules/hyos_touchaod_test` and reboot first.
 - If the screen does not come up (a mapper problem would hit every app): the previous slot still holds 0.4.0.
+
+## 23/12/2026 — 0.4.1 installed: first device results
+
+- Installed by the owner through the Updater (604 MB incremental from 0.4.0, served locally; the Updater first fell back to the
+  full package, see root AGENTS), applied in ~3.5 min, postinstall wrote the slot `_a` kernel; booted 0.4.1 on `_a`.
+- Graphics: `IAllocator/default` registered, no `HyosMapper4`/`HyosAllocator4` error, screen and apps normal.
+  `hyos_gralloc4_check` PASS (8 cases: STRIDE equal to the allocation's, plane layouts identical to Arm's, CPU write read
+  back). Run it with `LD_PRELOAD=/system/lib64/libbinder.so LD_LIBRARY_PATH=/vendor/lib64`: with the library path alone the
+  system `libbinder_ndk` picks the vendor `libbinder`, which talks to vndservicemanager ("not declared in the VINTF manifest").
+- Camera tools: `hyos_smfc_test` PASS (1.7x faster than libjpeg, luma PSNR +0.26 dB); `hyos_mfnr 4032 3024 6 3` gives the
+  same bytes as the CPU but takes 1.74 s against 0.49 s (GPU 3.5x slower); `hyos_mscl_test 20` FAIL on exactness: at 1:1 the
+  MSCL rounds the chroma (~12% of the pairs differ, mean error 0.06) in the NV21 to NV12 swap, the mirrors and the copy (luma
+  identical), and takes 7-14 ms where the CPU takes 4-8 ms.
+- Camera app: cameraserver lists 6 cameras. The preview was dead (AOSP `gralloc.default.so` used for the import, then libui
+  not reachable) and no photo was saved (engine allocations on DMA-BUF heaps the kernel does not have); fixed in the adapter
+  and the service (`docs/micam-adapter.md`, "The gralloc4 vendor") and tested with bind mounts: live preview at ~30 fps and a
+  4032x3024 photo saved (SMFC JPEG). The photo took ~5 s, 4.5 s of it in the GPU MFNR, plus a leftover hwproc dump trigger
+  (removed; 1.6 GB of old dumps still in `/data/vendor/camera/hwproc/`).
+- D2TW over the AOD: the temporary KernelSU module is gone and `config_powerDecoupleInteractiveModeFromDisplay` resolves true
+  from the image's overlay; the owner's double tap test is pending.

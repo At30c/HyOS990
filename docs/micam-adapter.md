@@ -1578,6 +1578,32 @@ and rodin's libui in the service uses Gralloc5 with the same mapper. The service
 whichever mapper it uses. To check tonight: `dumpsys media.camera | grep -c 'Device '` (the three cameras plus the two core
 mock cameras), then preview, photo and video in the app with `logcat -s HyosMicamAdapter HyosMapper4 HyosAllocator4`.
 
+On the device with 0.4.1 (23/12): cameraserver listed 6 cameras, but the preview was dead and no photo was saved. Three
+causes, fixed in that order and tested with bind mounts (adapter and service, not yet in an image):
+
+- **The import went to the wrong module.** The 19/12 vendor does have a gralloc module: AOSP's framebuffer gralloc0
+  (`gralloc.default.so`), which `hw_get_module` falls back to after `gralloc.exynos990`/`gralloc.universal990`. It registers
+  only its own handles, so every buffer failed (`importBuffer: -22`) and no request reached the Samsung HAL. `src/gralloc.cpp`
+  skips that module (name "Graphics Memory Allocator Module", author "The Android Open Source Project", API 0.x).
+- **libui was not reachable from the adapter.** Without a module the adapter fell to the libui path, but
+  `dlsym(RTLD_DEFAULT, GraphicBufferMapper::GraphicBufferMapper())` found nothing although the service links rodin's libui
+  ("no libui mapper either"; cause not closed). The adapter now imports through the vendor's Stable-C mapper itself
+  (`/vendor/lib64/hw/mapper.*.so`, `AIMapper_loadIMapper`, `v5.importBuffer`/`freeBuffer`), which is where libui's Gralloc5
+  path would end anyway; libui stays as the fallback. The preview then ran at ~30 fps.
+- **The engine could not allocate.** The photo stopped in the MFNR node: `MiaBufferManager::allocateIonBuffer` ->
+  `ionMemAlloc` -> `DmabufHeapAllocSystem() failed` ("Could not open DMA-BUF heap named: system"), `GetOutputError`,
+  `onCaptureFailed`, and the app deleted the file. The kernel has no `/dev/dma_heap`, and the `libdmabufheap` of the 19/12
+  vendor (and of the system) no longer falls back to the legacy ION (no `/dev/ion` in it; the 21/11 vendor's did, which is how
+  the ArcSoft test of `docs/micam-raw-plugins.md` got its "system" buffers). `service/dmabufheap_compat.cpp` defines
+  `DmabufHeapAllocSystem` and `DmabufHeapAlloc` in the executable (exported like the `jpeg_*` entry points): the vendor's
+  function first, then an allocation from the ION system heap (`ION_IOC_HEAP_QUERY`, `ion_system_heap` id 0; cached when the
+  CPU accesses it). The photo then saved (4032x3024, JPEG on the SMFC in 203 ms).
+- A bind-mounted executable must come from a mount without `nosuid` (here a tmpfs at `/mnt/hyos_kit`): from `/data`, init's
+  transition to `hal_camera_default` is denied (`nosuid_transition`) and the service does not start.
+- The photo took 5.1 s in the engine: 4.5 s of it in the MFNR on the GPU (3.4 s merge plus 0.8 s OpenCL start; the CPU path took
+  0.5 s in `hyos_mfnr`), and a leftover `/data/vendor/camera/hyos_hwproc_dump` (08/12) made `hwproc` write every input and output
+  frame to `/data/vendor/camera/hwproc/` (1.6 GB there); the trigger was removed.
+
 ## Hardware JPEG (SMFC, 22/12/2026)
 
 The photo graphs end in rodin's `swjpegencode`, whose `mialgo::JpegCompressor` encoded the 12 MP frame on one CPU core with the

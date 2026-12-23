@@ -8644,3 +8644,16 @@ before, none after); `tests/test_build.sh` passes.
   module's javac/d8 steps; goes into the next build. `docs/ota-updater.md` updated.
 - On the phone the key was removed by hand (backup in `/data/local/tmp/hyos-ota/UPDATER_PREF.xml.bak`; the `sed` copy
   lost the MLS categories, restored with `chcon`), and the Updater then offered and downloaded the 604 MB incremental.
+
+## 23/12/2026 — MIVI camera on 0.4.1: buffer import and engine allocations
+
+- Owner report after installing 0.4.1: dead preview, then no photo saved. Device results in `devices/y2slte/AGENTS.md`.
+- `modules/exynos990/micam_adapter/src/gralloc.cpp`: skips AOSP's framebuffer gralloc0 (`gralloc.default.so` of the 19/12
+  vendor, which refused every buffer with -22) and imports through the vendor's Stable-C mapper (`mapper.*.so`,
+  `AIMapper_loadIMapper`); libui stays the fallback. Includes only `IMapper.h` from the graphics module.
+- `modules/exynos990/micam_adapter/service/dmabufheap_compat.cpp` (new, exported from `hyos_micam_service` through
+  `configs/micam-adapter/CMakeLists.txt`): `DmabufHeapAllocSystem`/`DmabufHeapAlloc` fall back to the ION system heap, because
+  the 19/12 vendor's `libdmabufheap` dropped its ION path and the kernel has no DMA-BUF heaps (the MFNR output allocation
+  failed and the app deleted the photo).
+- Built with `scripts/micam_adapter_build.sh y2slte` and tested on the device with bind mounts: preview at ~30 fps, photo saved
+  (4032x3024). Goes into the next image build. `docs/micam-adapter.md` updated.

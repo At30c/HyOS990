@@ -49,6 +49,7 @@ add_executable(service "${MICAM_SOURCE_DIR}/service/main.cpp"
     "${MICAM_SOURCE_DIR}/service/scaler.cpp"
     "${MICAM_SOURCE_DIR}/service/swflip_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/copy_compat.cpp"
+    "${MICAM_SOURCE_DIR}/service/dmabufheap_compat.cpp"
     "${MICAM_SOURCE_DIR}/src/hwscaler.cpp"
     "${MICAM_SOURCE_DIR}/service/camera_manager_test.cpp")
 # Test only: catches the exception of the interposed getCameraDevice (camera_manager_test.cpp).
@@ -115,6 +116,9 @@ target_link_options(service PRIVATE -Wl,--allow-shlib-undefined
     -Wl,--export-dynamic-symbol=_ZN14MiSwFlipPlugin7processEPN7mialgo213MiImageBufferES2_i
     # The copies between the photo nodes on the MSCL (service/copy_compat.cpp): PluginUtils::miCopyBuffer.
     -Wl,--export-dynamic-symbol=_ZN7mialgo211PluginUtils12miCopyBufferEPNS_13MiImageBufferES2_
+    # The MIVI stack's DMA-BUF heap allocations on the legacy ION (service/dmabufheap_compat.cpp).
+    -Wl,--export-dynamic-symbol=DmabufHeapAllocSystem
+    -Wl,--export-dynamic-symbol=DmabufHeapAlloc
     -Wl,--export-dynamic-symbol=_ZNK5mihal13CameraManager15getCameraDeviceEi
     -Wl,--export-dynamic-symbol=_ZZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance
     -Wl,--export-dynamic-symbol=_ZGVZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance

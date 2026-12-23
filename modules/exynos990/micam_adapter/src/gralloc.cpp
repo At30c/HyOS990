@@ -9,8 +9,11 @@
 // whose mapper choice rejected the framework's handles (04/12/2026, importBuffer error 2 on every
 // buffer, black preview), while the gralloc module accepts both its own and the AIDL
 // allocator's handles.
-// The LineageOS 24.0 vendor of 19/12/2026 has no gralloc module: allocator and mapper HIDL 4.0 (Arm
-// mali_gralloc). There the import goes through the process's GraphicBufferMapper (rodin's libui in
+// The LineageOS 24.0 vendor of 19/12/2026 has no Exynos gralloc module: allocator and mapper HIDL 4.0
+// (Arm mali_gralloc), plus AOSP's framebuffer gralloc0 (gralloc.default.so, which hw_get_module
+// falls back to and which refuses every handle it did not allocate: importBuffer -22 on every buffer,
+// dead preview on 0.4.1, 23/12/2026), so that module is skipped. There the import goes through the
+// process's GraphicBufferMapper (rodin's libui in
 // hyos_micam_service, which then uses the mapper 4.0, the one the Samsung HAL and the LineageOS
 // provider use too): importBufferNoValidate and freeBuffer on the libui singleton, taken from its
 // exported sLock/sInstance as Singleton<GraphicBufferMapper>::getInstance() does (the core does the
@@ -18,11 +21,14 @@
 #include "gralloc.h"
 #include "hwscaler.h"
 
+#include <cstddef>
+
 #include <cutils/native_handle.h>
 #include <hardware/gralloc.h>
 #include <hardware/gralloc1.h>
 #include <hardware/hardware.h>
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <linux/dma-buf.h>
 #include <pthread.h>
@@ -40,8 +46,45 @@
 #include <utility>
 
 #include "log.h"
+// Only this header of the graphics module (its include directory also carries HAL headers that would
+// shadow the camera build's own).
+#include "../../graphics_aidl/include/android/hardware/graphics/mapper/IMapper.h"
 
 namespace {
+
+// The vendor's Stable-C mapper (/vendor/lib64/hw/mapper.<suffix>.so, the IMapper the AIDL allocator
+// names; on the gralloc 4 vendor our exynos990_compat over Arm's mapper 4.0). Preferred over libui
+// on a vendor without an Exynos gralloc module: on 0.4.1 (23/12/2026) the adapter could not reach
+// rodin's GraphicBufferMapper through dlsym(RTLD_DEFAULT) although the service links it, and that
+// mapper would end in this same library anyway.
+AIMapper* stableCMapper() {
+    DIR* dir = opendir("/vendor/lib64/hw");
+    if (dir == nullptr) return nullptr;
+    AIMapper* found = nullptr;
+    while (dirent* e = readdir(dir)) {
+        const size_t n = strlen(e->d_name);
+        if (n <= 10 || strncmp(e->d_name, "mapper.", 7) != 0 || strcmp(e->d_name + n - 3, ".so") != 0) continue;
+        char path[300];
+        snprintf(path, sizeof(path), "/vendor/lib64/hw/%s", e->d_name);
+        void* lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+        if (lib == nullptr) {
+            ALOGW("gralloc: %s does not load: %s", path, dlerror());
+            continue;
+        }
+        auto load = reinterpret_cast<AIMapper_Error (*)(AIMapper**)>(dlsym(lib, "AIMapper_loadIMapper"));
+        AIMapper* mapper = nullptr;
+        if (load != nullptr && load(&mapper) == AIMAPPER_ERROR_NONE && mapper != nullptr &&
+            mapper->version >= AIMAPPER_VERSION_5) {
+            ALOGI("gralloc: Stable-C mapper %s (version %d)", path, static_cast<int>(mapper->version));
+            found = mapper;
+            break;
+        }
+        ALOGW("gralloc: %s has no usable AIMapper", path);
+        dlclose(lib);
+    }
+    closedir(dir);
+    return found;
+}
 
 // libui's GraphicBufferMapper, for vendors without a gralloc module.
 struct LibuiMapper {
@@ -58,7 +101,10 @@ bool libuiMapper(LibuiMapper* m) {
     void* lib = RTLD_DEFAULT;
     // hyos_micam_service has rodin's libui as its first NEEDED; the probe loads the vendor's.
     if (dlsym(lib, "_ZN7android19GraphicBufferMapperC1Ev") == nullptr) lib = dlopen("libui.so", RTLD_NOW);
-    if (lib == nullptr) return false;
+    if (lib == nullptr) {
+        ALOGW("gralloc: no GraphicBufferMapper in the global group and libui.so does not load: %s", dlerror());
+        return false;
+    }
     auto* lock = static_cast<pthread_mutex_t*>(dlsym(lib, "_ZN7android9SingletonINS_19GraphicBufferMapperEE5sLockE"));
     auto** instance = static_cast<void**>(dlsym(lib, "_ZN7android9SingletonINS_19GraphicBufferMapperEE9sInstanceE"));
     auto construct = reinterpret_cast<void (*)(void*)>(dlsym(lib, "_ZN7android19GraphicBufferMapperC1Ev"));
@@ -85,6 +131,7 @@ bool libuiMapper(LibuiMapper* m) {
 
 struct Gralloc {
     const hw_module_t* module = nullptr;
+    AIMapper* aimapper = nullptr;
     LibuiMapper libui;
     bool useLibui = false;
     gralloc1_device_t* device = nullptr;  // gralloc1
@@ -94,14 +141,29 @@ struct Gralloc {
     bool ready = false;
 };
 
+// AOSP's framebuffer gralloc (hardware/libhardware/modules/gralloc): it registers only its own
+// private_handle_t, so it cannot import a buffer of the real allocator.
+bool isAospFramebufferGralloc(const hw_module_t* module) {
+    return ((module->module_api_version >> 8) & 0xff) < 1 && module->name != nullptr && module->author != nullptr &&
+           strcmp(module->name, "Graphics Memory Allocator Module") == 0 &&
+           strcmp(module->author, "The Android Open Source Project") == 0;
+}
+
 const Gralloc& gralloc() {
     static Gralloc g;
     static std::once_flag once;
     std::call_once(once, [] {
-        if (hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &g.module) != 0 || g.module == nullptr) {
+        if (hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &g.module) != 0 || g.module == nullptr ||
+            isAospFramebufferGralloc(g.module)) {
+            const bool skipped = g.module != nullptr;
             g.module = nullptr;
-            g.useLibui = g.ready = libuiMapper(&g.libui);
-            ALOGI("gralloc: no module; %s", g.ready ? "libui GraphicBufferMapper" : "no libui mapper either");
+            g.aimapper = stableCMapper();
+            if (g.aimapper == nullptr) g.useLibui = libuiMapper(&g.libui);
+            g.ready = g.aimapper != nullptr || g.useLibui;
+            ALOGI("gralloc: %s; %s", skipped ? "only AOSP's framebuffer gralloc0, skipped" : "no module",
+                  g.aimapper != nullptr ? "Stable-C mapper"
+                  : g.useLibui        ? "libui GraphicBufferMapper"
+                                      : "no Stable-C or libui mapper either");
             return;
         }
         uint32_t major = (g.module->module_api_version >> 8) & 0xff;
@@ -224,6 +286,17 @@ buffer_handle_t importBuffer(const native_handle_t* raw) {
             ALOGI("importBuffer: handle fds %d ints %d:%s", raw->numFds, raw->numInts, sizes);
         }
     }
+    if (g.aimapper != nullptr) {
+        // The mapper clones the handle itself; its import is freed with freeBuffer.
+        buffer_handle_t imported = nullptr;
+        const AIMapper_Error err = g.aimapper->v5.importBuffer(raw, &imported);
+        if (err != AIMAPPER_ERROR_NONE || imported == nullptr) {
+            ALOGE("importBuffer: Stable-C mapper %d (fds %d, ints %d)", static_cast<int>(err), raw->numFds,
+                  raw->numInts);
+            return nullptr;
+        }
+        return imported;
+    }
     if (g.useLibui) {
         // The mapper clones the handle itself; its import is freed with freeBuffer.
         buffer_handle_t imported = nullptr;
@@ -258,6 +331,11 @@ buffer_handle_t importBuffer(const native_handle_t* raw) {
 void freeBuffer(buffer_handle_t handle) {
     if (handle == nullptr) return;
     const Gralloc& g = gralloc();
+    if (g.aimapper != nullptr) {
+        const AIMapper_Error err = g.aimapper->v5.freeBuffer(handle);
+        if (err != AIMAPPER_ERROR_NONE) ALOGW("freeBuffer: Stable-C mapper %d", static_cast<int>(err));
+        return;
+    }
     if (g.useLibui) {
         const int err = g.libui.release(g.libui.self, handle);
         if (err != 0) ALOGW("freeBuffer: mapper %d", err);
