@@ -138,7 +138,10 @@ step dmabuf-find-test-run "$out_dir/dmabuf_find_test"
 # 3. Link inputs.
 link="$out_dir/link-input"
 rm -rf -- "$link"; mkdir -p "$link"
-inputs=("$vendorlib/libc++.so" "$vendorlib/libjpeg.so" "$vendorlib/libhardware.so" "$vendorlib/libcutils.so" "$system/lib64/libcamera_metadata.so"
+# libjpeg.so (link input of hyos_smfc_test only): rodin's, the copy the MIVI stack installs in the vendor
+# later in the same module (scripts/micam_stack.sh), so a port rebuilt from its base has none yet
+# (22/12/2026: "link input missing" in the apps stage).
+inputs=("$vendorlib/libc++.so" "$rodin/vendor/lib64/libjpeg.so" "$vendorlib/libhardware.so" "$vendorlib/libcutils.so" "$system/lib64/libcamera_metadata.so"
     "$system/lib64/liblog.so" "$system/lib64/libnativewindow.so"
     "$system/lib64/libbinder_ndk.so" "$rodin/vendor/lib64/libmicamera_aidl_provider.so"
     "$rodin/vendor/lib64/libcom.xiaomi.metadatautils.so" "$rodin/vendor/lib64/libcom.xiaomi.pluginutils.so")
