@@ -8631,3 +8631,16 @@ before, none after); `tests/test_build.sh` passes.
 - Run 51317742409: **first complete Actions build**, every step passed in 2 h 6 min (kernel to package and the full
   OTA), signed with the release keys of the secret; artifact `HyOS990-y2slte-0.4.1-6e36942` (6.6 GB, kept until
   30/12/2026).
+
+## 23/12/2026 — Updater: the incremental turned into the full package after an Updater install
+
+- Owner report: the Updater could not download 0.4.1 (served locally with only the incremental). Log: `incremental and
+  full` offered, then `checkOtaType: CurrentRom not Same With Server` and PartProxy GETs of the full package (404). The
+  Updater had saved `current_rom_file_name = HyOS990_S20Plus_0.4.0.zip` from its cached 0.4.0 response once 0.4.0 was
+  installed, and that name differs from our `CurrentRom` (`HyOS990_y2slte_0.4.0.zip`), so every incremental after an
+  Updater install would have become a full download.
+- `port/product/ROM updater/java/io/hyos/ota/UpdateQuery.java`: `forgetInstalledPackageName()` removes that key from
+  `com.android.updater.UPDATER_PREF` whenever an incremental for the running build is offered. Compiled with the
+  module's javac/d8 steps; goes into the next build. `docs/ota-updater.md` updated.
+- On the phone the key was removed by hand (backup in `/data/local/tmp/hyos-ota/UPDATER_PREF.xml.bak`; the `sed` copy
+  lost the MLS categories, restored with `chcon`), and the Updater then offered and downloaded the 604 MB incremental.

@@ -143,6 +143,7 @@ public final class UpdateQuery {
                 Log.i(TAG, "incremental from " + inc.optString("base_version") + " (" + current + ")");
                 break;
             }
+            if (increment != null) forgetInstalledPackageName(context);
             PartProxy.publish(context, files);
             if (ab) response.put("ABOption", new JSONObject().put("download", 4));
             response.put("LatestRom", latest);
@@ -151,7 +152,7 @@ public final class UpdateQuery {
             // this base, IncrementRom repeats the full entry; with the same md5 the Updater
             // (q0.F checkOtaType "same checksum") treats it as the full package. With an
             // incremental, the Updater still falls back to LatestRom after a failed incremental
-            // (last_fail_version) or when its saved current_rom_file_name differs from CurrentRom.
+            // (last_fail_version); its saved current_rom_file_name is dropped above.
             response.put("IncrementRom", increment != null ? increment : new JSONObject(latest.toString()));
             response.put("MirrorList", new JSONArray().put(PartProxy.BASE + "/"));
             Log.i(TAG, "update " + newVersion + " (" + best.optLong("timestamp", 0) + ", "
@@ -159,6 +160,24 @@ public final class UpdateQuery {
             return response.toString();
         } catch (JSONException e) {
             throw new IOException("invalid manifest", e);
+        }
+    }
+
+    /**
+     * The Updater falls back to LatestRom when its saved current_rom_file_name differs from
+     * CurrentRom.filename ("checkOtaType: CurrentRom not Same With Server"). It saves that name
+     * from a LatestRom whose filename contains the installed version, and after an update through
+     * the Updater its cached response (version_json) still names the full package of the build now
+     * installed: on 0.4.0 the saved HyOS990_S20Plus_0.4.0.zip turned the 0.4.1 incremental into a
+     * full download (23/12/2026). The incremental offered here matches ro.hyos.timestamp exactly,
+     * so the saved name is dropped.
+     */
+    private static void forgetInstalledPackageName(Context context) {
+        android.content.SharedPreferences prefs = context.getSharedPreferences(
+                "com.android.updater.UPDATER_PREF", Context.MODE_PRIVATE);
+        if (prefs.contains("current_rom_file_name")) {
+            prefs.edit().remove("current_rom_file_name").commit();
+            Log.i(TAG, "dropped the saved current_rom_file_name: incremental for this build");
         }
     }
 

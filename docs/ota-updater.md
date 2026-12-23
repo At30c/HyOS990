@@ -316,9 +316,16 @@ Built on the incremental payload prototype (`docs/virtual-ab.md`).
 - **Updater fallbacks kept** (studied above): it uses the full package after a failed incremental
   for the same version (`last_fail_version`), when `OtaService.chooseOtaType()` asks for it, or
   when its saved `current_rom_file_name` differs from `CurrentRom.filename`. That name is only saved
-  from a `LatestRom` whose filename contains the installed version, which the manifest never offers,
-  so it stays empty; versions must not be prefixes of each other (`0.2.1` is contained in
-  `0.2.10`).
+  from a `LatestRom` whose filename contains the installed version; versions must not be prefixes of
+  each other (`0.2.1` is contained in `0.2.10`). The manifest never offers the installed build, but
+  after an update through the Updater its cached response (`version_json.xml`) still names the full
+  package of the build now installed: on 0.4.0 (installed through the Updater) the saved
+  `HyOS990_S20Plus_0.4.0.zip` made "checkOtaType: CurrentRom not Same With Server" turn the 0.4.1
+  incremental into the full package (23/12/2026). Since then `UpdateQuery` removes
+  `current_rom_file_name` from `com.android.updater.UPDATER_PREF` whenever it offers an
+  incremental (that incremental already matches `ro.hyos.timestamp` exactly). On the phone the
+  0.4.1 install went through after removing the key by hand (`sed` on the XML drops the file's MLS
+  categories: restore `u:object_r:app_data_file:s0:c512,c768` with `chcon`).
 
 **End-to-end test (29/11/2026).** Device on 0.2.1 (slot `_b`, timestamp 1795998437); test build
 0.2.2 (timestamp 1796002358, never published) served from the PC (busybox httpd + `adb reverse`,
