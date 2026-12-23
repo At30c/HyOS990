@@ -1694,10 +1694,14 @@ zoom camera), which the adapter dropped.
   (`gCropByInode`) had the same flaw: every buffer got the last request's crop.
 - Device (bind mounts, rear camera, 1440x1080 4:3): with the CPU copy 300 of 300 preview frames came from the anchor
   (none scaled), 4.8-7.6 ms per copy (the anchor buffers are not CPU-cached), and the remaining 1:1 MSCL pass fell to
-  3.5-5 ms (no longer sharing the MSCL with the 12 MP scale). The MSCL copy of the anchor is built but not tested: the owner
-  paused the tests because the phone was hot (CPU zones 79-84 °C, battery 52.7 °C after the camera tests of the day).
-- Still to do: test the MSCL copy; the anchor exists only for cameras with the fusion option (the rear camera); the
-  remaining 1:1 copy into the app buffer; our MSCL client's per-call setup (a 1:1 1.5 MP copy cost as much as the 12 MP scale).
+  3.5-5 ms (no longer sharing the MSCL with the 12 MP scale). The owner then paused the tests because the phone was hot
+  (CPU zones 79-84 °C, battery 52.7 °C after the camera tests of the day).
+- MSCL copy, after the phone cooled (39-43 °C): 600 of 600 preview frames from the anchor, 3.5-3.9 ms per MSCL copy
+  (NV21M to NV21), the 1:1 pass into the app buffer 3.2-4.1 ms, live preview with the right colors, no CPU copy. Per frame
+  the MSCL now works ~7.5 ms instead of ~19 ms and reads 2.3 MB instead of 18 MB for the first pass. 20 s of preview took
+  the CPU zones from ~41 to ~60 °C.
+- Still to do: the anchor exists only for cameras with the fusion option (the rear camera); the remaining 1:1 copy into the
+  app buffer; our MSCL client's per-call setup (a 1:1 1.5 MP copy costs about as much as the 12 MP scale did).
 
 ## Hardware JPEG (SMFC, 22/12/2026)
 

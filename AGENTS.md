@@ -8666,4 +8666,5 @@ before, none after); `tests/test_build.sh` passes.
 - `src/session.cpp`, `src/gralloc.{h,cpp}`, `service/scaler.cpp`, `scripts/micam_adapter_build.sh` (new export
   `hyos_micam_anchor_copy`): the preview takes the 1440x1080 the MCSC already writes for the anchor stream instead of
   scaling the 12 MP frame on the MSCL; DMA-BUFs are keyed by their name (they all share one inode on this kernel, which
-  also broke the fusion crop's per-buffer key). CPU copy tested (300/300 frames); MSCL copy built, not tested (phone hot).
+  also broke the fusion crop's per-buffer key). CPU copy tested (300/300 frames, 5-7 ms each); after the phone cooled the
+  MSCL copy too (600/600 frames, 3.5-3.9 ms on the MSCL, no CPU copy, right colors).
