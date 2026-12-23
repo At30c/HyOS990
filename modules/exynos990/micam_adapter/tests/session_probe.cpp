@@ -19,7 +19,8 @@
 // instead of 1 (the HAL reads the tag's first byte: 1 horizontal, 2 vertical, 3 both, in sensor axes).
 // --stillat N sends request N with the STILL_CAPTURE intent (the adapter keeps it only with
 // /data/vendor/camera/hyos_still_reprocess), times its buffer and writes it to <dump>.still.
-// --video 1 configures a recording-like stream (IMPLEMENTATION_DEFINED, video encoder usage) instead.
+// --video 1 configures a recording-like stream (IMPLEMENTATION_DEFINED, video encoder usage) instead;
+// --video 2 the same usage on a YCbCr_420_888 stream.
 // --yuv N adds N CPU YUV streams (--yuvsize, default 4032x3024) with a buffer in every request
 // while one is free, and counts the buffers each gives back (the MIVI photo mode configures two).
 // --zoom sets samsung.android.scaler.zoomRatio, android.control.zoomRatio and a centered
@@ -84,6 +85,7 @@ struct Options {
     int flipMode = 1;         // --flipmode M: the mode --flipat switches to (the HAL takes 1 H, 2 V, 3 both)
     int stillAt = -1;         // --stillat N: request N goes with the STILL_CAPTURE intent (reprocessing test)
     bool video = false;       // --video 1: a recording-like stream (IMPLEMENTATION_DEFINED, video encoder usage)
+    int videoKind = 0;        // --video value: 1 IMPLEMENTATION_DEFINED, 2 YCbCr_420_888
     uint32_t yuvWidth = 4032, yuvHeight = 3024;
 };
 
@@ -601,7 +603,8 @@ int run(const Options& options) {
     s.streamType = 0;  // output
     s.width = o.width;
     s.height = o.height;
-    s.format = o.preview || o.video ? HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED : HAL_PIXEL_FORMAT_YCbCr_420_888;
+    // --video 2: the same usage on a YCbCr_420_888 stream (single-buffer, as the MIVI photo streams).
+    s.format = o.preview || o.videoKind == 1 ? HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED : HAL_PIXEL_FORMAT_YCbCr_420_888;
     s.usage = o.video     ? (AHARDWAREBUFFER_USAGE_VIDEO_ENCODE | AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN)
               : o.preview ? (AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY)
                           : AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
@@ -831,7 +834,8 @@ int main(int argc, char** argv) {
         } else if (option == "--stillat") {
             o.stillAt = atoi(argv[i + 1]);
         } else if (option == "--video") {
-            o.video = atoi(argv[i + 1]) != 0;
+            o.videoKind = atoi(argv[i + 1]);
+            o.video = o.videoKind != 0;
         } else if (option == "--results") {
             o.results = atoi(argv[i + 1]);
         } else if (option == "--sweep") {

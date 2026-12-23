@@ -1662,6 +1662,15 @@ The owner asked about "MPP", which Samsung's stack uses to keep image work off t
   frame flipped top-bottom, i.e. the user's left-right in portrait on the sideways front sensor). So the MCSC mirror works,
   per request and at no cost, but only on the HAL's video stream: the remaining way is to configure the front photo YUV
   stream as that stream.
+- **What that video stream is.** The front camera accepts it at full size (3648x2736). With IMPLEMENTATION_DEFINED the HAL
+  picks format 0x11d, the Exynos multi-plane NV21 (luma and chroma in two DMA-BUFs); a YCbCr_420_888 stream with the same
+  video usage (`--video 2`) is configured but aborts the HAL on the first buffer (`ServiceExynosCameraBufferManager::
+  m_checkBufferInfo`: "Invalid Service Buffer!"). The MIVI core, engine and plugins work on single-buffer frames (chroma
+  after the luma in `data[0]`), so with this stream the adapter would own the NV21M buffers and write every frame into
+  the core's buffer in one MSCL pass (NV21M to NV12, which also does today's chroma swap of the photo frames). The stream is
+  the continuous one (preview and ZSL), so that pass would run on every frame (about 10-15 ms of MSCL at 30 fps, no CPU)
+  while the front camera's mirror is on, and the preview derived from it needs the opposite flip in its MSCL scaling. The
+  video port also belongs to the recording, so this fits the photo modes only.
 
 ## Hardware JPEG (SMFC, 22/12/2026)
 
