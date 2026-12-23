@@ -664,6 +664,40 @@ The 200 ms frames measure less sharp than a 60 ms frame (Laplacian ~27 against 5
 moved 8–16 px between frames, so part of that is motion blur inside each frame. A shorter
 limit (about 100 ms with ISO up to 6400) is the first thing to try.
 
+## Camera 20: no RAW capture, the night on the YUV burst (23/12/2026)
+
+The RAW tests of 08-10/12 ran in the kit on the Samsung camera 0 alone. The image's main camera is
+camera 20, which the adapter opens as the Samsung camera 0 in its dual seamless zoom mode
+(`fusion`: wide and tele in sync, the HAL's `operationModeCur(3)`). Tested on 0.4.1 (bind mounts):
+
+- **The night never came.** For the two sensors in sync the adapter fixes the AE target range at
+  30 fps (`fusionSettings`), so the preview exposure stops at 33 ms, and ISO stops at 3200 (the
+  sensors' maximum): exposure ms × ISO / 100 reaches ~1066, under the 1500 of the `night`
+  statement. Lowered to 900 (the AE near its limit), the night state came on (level 960).
+- **Any RAW capture aborts the HAL.** The super night burst (RAW16, 120 ms) and a 2x photo (the
+  RAW super resolution from 1.5x) both killed the camera service:
+  `ASSERT(m_captureStreamThreadFunc[25975]):reprocessing fail!!! pipeId 209`, after
+  `setDstBufferState ... Could not find entity, pipeID(203)` in `m_setupCaptureFactoryBuffers`. In
+  this mode the HAL takes a request with a RAW buffer through its RAW capture with reprocessing
+  (`PROCESSED_ALWAYS_REPROCESISNG`), whose frame factory has no entity for the output. The anchor
+  buffer next to the RAW one was a first suspect: the adapter no longer adds it to a RAW request,
+  and the abort stayed. The RAW HDR burst (app HDR on) takes the same path. So the 0.4.1 image,
+  and the earlier ones with the same conf, lose the camera service on a zoomed photo.
+- **Fix (conf and adapter):** on camera 20 the RAW super resolution threshold and the `hdr`
+  statement are off, and the night is the YUV one: `nightexp 20 4 125 3200 yuv`. With `yuv` the
+  night state stays in the adapter (the app sees a normal scene and never asks for the RAW super
+  night), and in a dark scene the six still requests of the multi-frame photo (MFNR photographer,
+  `zsl:0`, sent to the HAL as preview requests) go with manual exposure: 4x the light of the last
+  auto-exposed frame, exposure up to 125 ms first, then ISO. Our hwproc `MfnrInstance` merges them;
+  it now leaves out frames whose mean luma is off the burst's median frame by more than 1.2x (the
+  sensor applies the new exposure a few frames late; `mfnr.cpp` step 0, host test
+  `exposureFilter` in `tests/mfnr_test.cpp`).
+- **Device:** dark scene (preview 33 ms, ISO 3200): six frames at 125 ms ISO 3200, merged in 2.7 s
+  on the GPU, the photo's EXIF 1/8 s, mean red 66 against 9 for the same scene at 30 ms before;
+  a 2x photo in the dark: saved, two frames left out for their exposure, no abort.
+- RAW stays usable on single cameras (the kit's camera 0 tests). For camera 20 the processing goes
+  on in YUV: HDR next.
+
 ## Next steps
 
 1. Night tuning: the exposure limits (blur against noise), extra bits in the merged output,

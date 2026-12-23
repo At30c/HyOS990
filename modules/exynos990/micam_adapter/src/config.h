@@ -64,6 +64,14 @@
 //                                       times <gain>, as exposure time up to <max ms> first, the
 //                                       rest as ISO up to <max iso>. The Samsung HAL otherwise keeps
 //                                       the preview's short exposure for the burst
+//   nightexp <id|*> <gain> <max ms> <max iso> yuv
+//                                       the same for the multi-frame YUV photo burst (still capture
+//                                       requests) while the scene is dark, and the night state is
+//                                       not shown to the app, so it never asks for the RAW super
+//                                       night: the Samsung HAL aborts a RAW capture in its dual
+//                                       seamless zoom mode ("reprocessing fail!!! pipeId 209",
+//                                       23/12/2026); our multi-frame merge (hwproc MfnrInstance)
+//                                       then merges the long frames
 //   hdr <id|*> <frames> <ev>...         the RAW HDR shot (docs/micam-raw-plugins.md): while the app's
 //                                       HDR is on (xiaomi.hdr.hdrChecker.status 2), the frame results
 //                                       report an HDR scene (xiaomi.hdr.hdrDetected and the
@@ -150,6 +158,7 @@ struct Config {
         double gain;    // exposure × ISO of the burst frames over the last auto-exposed frame's
         double maxMs;   // longest exposure per frame
         int maxIso;     // highest ISO per frame
+        bool yuv = false;  // the YUV photo burst instead of the RAW super night (the app is not told)
     };
     struct Hdr {
         int camera;      // -1 = every camera

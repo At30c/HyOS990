@@ -520,6 +520,9 @@ void addNightResult(Metadata& own, const camera_metadata_t* meta, int cameraId,
         ALOGI("camera %d: night scene %s (exposure %.1f ms, level %.0f)", cameraId, dark ? "on" : "off",
               exposureMs, level);
     }
+    // "nightexp ... yuv": the state stays ours (the YUV photo burst gets the long exposure); the app
+    // sees a normal scene, so it never asks for the RAW super night.
+    if (night.yuv) dark = false;
     std::vector<uint8_t> scene;
     append(scene, int32_t{3});
     append(scene, static_cast<int32_t>(dark ? 1 << 8 : 0));
@@ -1544,6 +1547,8 @@ private:
             }
         }
         const bool nightFrame = night.expGain > 0 && night.dark && night.dark->load();
+        // "nightexp ... yuv": the multi-frame YUV photo burst (still capture requests) instead.
+        const bool yuvNight = nightFrame && night.yuv && still;
         if ((nightFrame || (hdrFrame && hdr.compensationStep > 0)) && night.autoExposureNs && night.autoIso) {
             bool raw = false;
             {
@@ -1556,7 +1561,7 @@ private:
             const int64_t baseNs = night.autoExposureNs->load(std::memory_order_relaxed);
             const int32_t baseIso = night.autoIso->load(std::memory_order_relaxed);
             const camera_metadata_t* from = hal.settings;
-            if (raw && from == nullptr) {
+            if ((raw || yuvNight) && from == nullptr) {
                 std::lock_guard lock(lock_);
                 if (state_) from = settingsOf(state_);
             }
@@ -1583,7 +1588,7 @@ private:
                 ALOGW("camera %d: frame %u: HDR burst frame without a base exposure; auto exposure kept", id_,
                       request.frameNumber);
             }
-            if (raw && nightFrame && from != nullptr && baseNs > 0 && baseIso > 0) {
+            if ((raw ? nightFrame && !night.yuv : yuvNight) && from != nullptr && baseNs > 0 && baseIso > 0) {
                 const double want = static_cast<double>(baseNs) * baseIso * night.expGain;  // ns × ISO
                 int64_t exposureNs = std::min<int64_t>(static_cast<int64_t>(want / baseIso),
                                                        static_cast<int64_t>(night.expMaxMs * 1e6));
@@ -1598,8 +1603,9 @@ private:
                 own.update(ANDROID_SENSOR_FRAME_DURATION, &exposureNs, TYPE_INT64, 1);
                 nightSettings = std::make_shared<MiMetadata>(Metadata::create(own.toAndroidMetaReleaseImpl()));
                 hal.settings = settingsOf(nightSettings);
-                ALOGI("camera %d: frame %u: night burst frame at %.1f ms ISO %d (auto %.1f ms ISO %d, x%.1f)", id_,
-                      request.frameNumber, exposureNs / 1e6, iso, baseNs / 1e6, baseIso, night.expGain);
+                ALOGI("camera %d: frame %u: night %s frame at %.1f ms ISO %d (auto %.1f ms ISO %d, x%.1f)", id_,
+                      request.frameNumber, raw ? "RAW burst" : "YUV photo", exposureNs / 1e6, iso, baseNs / 1e6, baseIso,
+                      night.expGain);
             }
         }
         // With HAL buffer management (the framework side declares it for the core) the core also
@@ -1696,8 +1702,23 @@ private:
                 for (const auto& c : companions) companionFrames_.erase({request.frameNumber, c.streamId});
                 if (carried && !pendingSettings_) pendingSettings_ = carried;
             } else {
+                // No anchor next to a RAW buffer: the Samsung HAL takes such a request through its
+                // RAW capture with reprocessing, where the preview output has no buffer entity
+                // (setDstBufferState "Could not find entity, pipeID(203)"), and it aborted
+                // ("reprocessing fail!!! pipeId 209") on the night burst (23/12/2026).
+                bool rawOut = false;
+                for (const auto& o : outputs) {
+                    rawOut |= o.stream != nullptr && (o.stream->format == HAL_PIXEL_FORMAT_RAW16 ||
+                                                      o.stream->format == HAL_PIXEL_FORMAT_RAW10 ||
+                                                      o.stream->format == HAL_PIXEL_FORMAT_RAW12 ||
+                                                      o.stream->format == HAL_PIXEL_FORMAT_RAW_OPAQUE);
+                }
+                if (rawOut && anchor_) {
+                    static std::atomic<int> logged{0};
+                    if (logged++ < 4) ALOGI("camera %d: frame %u: RAW request, no anchor buffer", id_, request.frameNumber);
+                }
                 camera3_stream_buffer_t anchor = {};
-                if (takeAnchor(anchor)) {
+                if (!rawOut && takeAnchor(anchor)) {
                     outputs.push_back(anchor);
                     // The preview of this frame for every core buffer of the request (and the
                     // mirror buffers, filled from the primary one).

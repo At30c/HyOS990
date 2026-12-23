@@ -562,13 +562,13 @@ int HwprocPlugin::merge(std::vector<Frame>& frames, const ImageParams& outParams
     }
     char line[512];
     int len = snprintf(line, sizeof line,
-                       "%s: %d frames merged in %.0f ms (alignment on the %s, merge on the %s), reference %d; "
-                       "sharpness/offset/weight:",
+                       "%s: %d frames merged in %.0f ms (alignment on the %s, merge on the %s), reference %d, %d left "
+                       "out for their exposure; level/sharpness/offset/weight:",
                        instance_.c_str(), st.frames, st.milliseconds, st.acceleratedAlign ? "GPU" : "CPU",
-                       st.acceleratedMerge ? "GPU" : "CPU", st.reference);
-    for (int i = 0; i < st.frames && len < static_cast<int>(sizeof line) - 40; ++i)
-        len += snprintf(line + len, sizeof line - len, " [%.1f %+d,%+d %.2f]", st.sharpness[i], st.globalDx[i],
-                        st.globalDy[i], st.meanWeight[i]);
+                       st.acceleratedMerge ? "GPU" : "CPU", st.reference, st.leftOut);
+    for (int i = 0; i < st.frames && len < static_cast<int>(sizeof line) - 48; ++i)
+        len += snprintf(line + len, sizeof line - len, " [%.0f %.1f %+d,%+d %.2f]", st.level[i], st.sharpness[i],
+                        st.globalDx[i], st.globalDy[i], st.meanWeight[i]);
     LOGI("%s", line);
     LOGI("%s: noise per bin %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f", instance_.c_str(), st.noise[0], st.noise[1],
          st.noise[2], st.noise[3], st.noise[4], st.noise[5], st.noise[6], st.noise[7]);

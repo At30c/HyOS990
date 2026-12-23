@@ -856,3 +856,9 @@ newest last.
   order on the MSCL. Tested with bind mounts: thumbnail 28/15/19 against the preview's 39/19/22, photo saved, no crash,
   3.5-3.8 ms per quickview copy on the MSCL. The phone went from 37 to 77 °C (BIG) during the short test and was cooling
   (65 °C) a minute after the camera closed.
+- Photo processing on 0.4.1 (owner: processing first): in a dark scene the night never came on camera 20 (AE fixed at
+  30 fps), and once it did (threshold 900) the RAW super night burst aborted the Samsung HAL ("reprocessing fail!!!
+  pipeId 209"); a 2x photo (RAW super resolution) aborted it too, so zoomed photos crashed the camera on 0.4.1. The
+  HAL cannot capture RAW in its dual seamless zoom mode. Now (bind mounts): YUV night (six 125 ms frames at ISO 3200
+  merged by our MFNR, EXIF 1/8 s, 4x brighter than the 30 ms photo), 2x photo saved, no abort; RAW super resolution and
+  RAW HDR off on camera 20 (`docs/micam-raw-plugins.md`). The phone stayed at 42-46 °C over these tests.

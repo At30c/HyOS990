@@ -500,13 +500,15 @@ private:
             night.expGain = x.gain;
             night.expMaxMs = x.maxMs;
             night.expMaxIso = x.maxIso;
+            night.yuv = x.yuv;
         }
         session.night = std::move(night);
         ALOGI("camera %d: night detection at %.0f (exposure ms x ISO / 100), capture %d ms, burst %d",
               camera, chosen->enter, chosen->captureMs, session.night.checkerTag != 0 ? chosen->frames : 0);
         if (session.night.expGain > 0) {
-            ALOGI("camera %d: night burst exposure x%.1f, up to %.0f ms and ISO %d", camera, session.night.expGain,
-                  session.night.expMaxMs, session.night.expMaxIso);
+            ALOGI("camera %d: night burst exposure x%.1f, up to %.0f ms and ISO %d%s", camera, session.night.expGain,
+                  session.night.expMaxMs, session.night.expMaxIso,
+                  session.night.yuv ? ", on the YUV photo burst (the app is not told)" : "");
         }
     }
 

@@ -251,8 +251,9 @@ bool loadConfig(const char* path, Config& config) {
                 config.rawScales.push_back(scale);
                 ok = true;
             }
-        } else if (keyword == "nightexp" && words.size() == 5) {
+        } else if (keyword == "nightexp" && (words.size() == 5 || (words.size() == 6 && strcmp(words[5], "yuv") == 0))) {
             Config::NightExposure exposure;
+            exposure.yuv = words.size() == 6;
             char* gainEnd = nullptr;
             char* msEnd = nullptr;
             errno = 0;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // HyOS990: CPU multi-frame noise reduction (see mfnr.h). By At30c, GPL-3.0-or-later.
 //
+// 0. Exposure: frames whose mean luma is off the burst's median frame are left out (merge, below).
 // 1. BSS: the reference is the frame with the most Laplacian energy on its 1/4 luma.
 // 2. Global alignment per frame: full search of +-6 px on the 1/16 luma, refined by +-3 px on 1/4.
 // 3. Tile alignment: 64x64 luma tiles, +-2 px around the global offset on 1/4, then +-3 px at full
@@ -154,7 +155,7 @@ int sharpest(const std::vector<Image>& frames, double* scores) {
     return best;
 }
 
-bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads, Accelerator* accelerator) {
+static bool mergeAll(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads, Accelerator* accelerator) {
     auto start = std::chrono::steady_clock::now();
     const int n = static_cast<int>(std::min<size_t>(frames.size(), kMaxFrames));
     if (n < 1) return false;
@@ -439,6 +440,78 @@ bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int
     st.milliseconds =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     return true;
+}
+
+}  // namespace hyos::mfnr
+
+namespace hyos::mfnr {
+
+// Mean luma ratios past this (about 1.5x in linear light through the ISP's tone) are another exposure.
+constexpr double kExposureTolerance = 1.2;
+
+// Mean luma of a frame on every 8th row and column.
+static double meanLevel(const Image& f) {
+    uint64_t sum = 0, count = 0;
+    for (int y = 0; y < f.height; y += 8) {
+        const uint8_t* row = f.y + static_cast<size_t>(y) * f.stride;
+        for (int x = 0; x < f.width; x += 8) sum += row[x];
+        count += (f.width + 7) / 8;
+    }
+    return count ? static_cast<double>(sum) / count : 0.0;
+}
+
+// 0. Exposure: a frame whose mean luma is off the burst's median frame by more than
+// kExposureTolerance is left out before the rest. The night photo burst goes to the Samsung HAL
+// with a long manual exposure (src/session.cpp, "nightexp ... yuv"), and the sensor applies it a
+// few frames late: the first frames keep the preview's short exposure, are the sharpest, and as
+// the reference they would push every long frame out of the merge (rawmerge.cpp has the same
+// filter for the RAW burst, 09/12/2026).
+bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads, Accelerator* accelerator) {
+    const int n = static_cast<int>(std::min<size_t>(frames.size(), kMaxFrames));
+    if (n < 3) return mergeAll(frames, out, stats, threads, accelerator);
+    double level[kMaxFrames] = {};
+    for (int i = 0; i < n; ++i) {
+        if (!frames[i].y || frames[i].width < 8 || frames[i].height < 8) return mergeAll(frames, out, stats, threads, accelerator);
+        level[i] = meanLevel(frames[i]);
+    }
+    std::vector<double> sorted(level, level + n);
+    std::sort(sorted.begin(), sorted.end());
+    const double median = std::max(1.0, sorted[n / 2]);
+    std::vector<Image> kept;
+    std::vector<int> index;
+    for (int i = 0; i < n; ++i) {
+        const double ratio = std::max(1.0, level[i]) / median;
+        if (ratio <= kExposureTolerance && ratio >= 1.0 / kExposureTolerance) {
+            kept.push_back(frames[i]);
+            index.push_back(i);
+        }
+    }
+    Stats local;
+    Stats& st = stats ? *stats : local;
+    if (static_cast<int>(kept.size()) == n || kept.empty()) {
+        const bool ok = mergeAll(frames, out, &st, threads, accelerator);
+        for (int i = 0; i < n; ++i) st.level[i] = level[i];
+        return ok;
+    }
+    Stats sub;
+    const bool ok = mergeAll(kept, out, &sub, threads, accelerator);
+    st = sub;
+    st.frames = n;
+    st.leftOut = n - static_cast<int>(kept.size());
+    st.reference = index[sub.reference];
+    for (int i = 0; i < kMaxFrames; ++i) {
+        st.sharpness[i] = st.meanWeight[i] = 0;
+        st.globalDx[i] = st.globalDy[i] = 0;
+    }
+    for (size_t k = 0; k < kept.size(); ++k) {
+        const int i = index[k];
+        st.sharpness[i] = sub.sharpness[k];
+        st.meanWeight[i] = sub.meanWeight[k];
+        st.globalDx[i] = sub.globalDx[k];
+        st.globalDy[i] = sub.globalDy[k];
+    }
+    for (int i = 0; i < n; ++i) st.level[i] = level[i];
+    return ok;
 }
 
 }  // namespace hyos::mfnr

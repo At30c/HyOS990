@@ -41,6 +41,8 @@ struct Stats {
     double milliseconds = 0;
     bool acceleratedAlign = false;     // every full-resolution tile alignment ran on the accelerator
     bool acceleratedMerge = false;     // the merge ran on the accelerator
+    int leftOut = 0;                   // frames left out for their exposure (step 0 of mfnr.cpp)
+    double level[kMaxFrames] = {};     // mean luma of each frame
 };
 
 // The two heavy steps on other hardware. Each gives the CPU result exactly or returns false, and
@@ -71,7 +73,9 @@ std::unique_ptr<Accelerator> createOpenCl(const char** error);
 // Index of the sharpest frame (Laplacian energy of the 1/4 luma).
 int sharpest(const std::vector<Image>& frames, double* scores);
 
-// Merges the frames into out, which has the size of the frames. The frames are not changed.
+// Merges the frames into out, which has the size of the frames. The frames are not changed. With
+// three frames or more, those at another exposure (mean luma off the median frame's by more than
+// 1.2x) are left out first.
 // Returns false when the sizes do not match or a frame is too small to align (out untouched).
 // With an accelerator the two heavy steps try it first.
 bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads,

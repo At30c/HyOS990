@@ -8679,3 +8679,11 @@ before, none after); `tests/test_build.sh` passes.
   (packed layout when the mapper has none), V-U for 0x11 and U-V for 0x23, on the MSCL (CPU fallback, rodin's copy for
   anything else). Tested with bind mounts: the thumbnail has the preview's tint, photo saved, the quickview copies take
   3.5-3.8 ms on the MSCL instead of a CPU memcpy. The probe also prints the measured chroma order of each format.
+- Camera 20 night and RAW (`src/config.{h,cpp}`, `src/session.{h,cpp}`, `src/provider.cpp`, `plugins/hwproc/mfnr.{h,cpp}`,
+  `plugins/hwproc/plugin.cpp`, `tests/mfnr_test.cpp`, `hyos_micam.conf`): the night state never came on camera 20 (AE fixed
+  at 30 fps: exposure x ISO / 100 tops at ~1066, threshold was 1500), and any RAW capture there aborts the Samsung HAL
+  in its dual seamless zoom mode ("reprocessing fail!!! pipeId 209"): the night burst and a 2x photo (RAW super
+  resolution) killed the camera service on 0.4.1. Camera 20 now has the YUV night (`nightexp ... yuv`: the app is
+  not told, the multi-frame photo burst gets up to 125 ms), threshold 900, no RAW super resolution or RAW HDR; the YUV
+  MFNR leaves out frames at another exposure. The adapter also no longer adds the anchor buffer to a RAW request.
+  Tested with bind mounts: night photo at 1/8 s (4x brighter), 2x photo saved, no abort (`docs/micam-raw-plugins.md`).

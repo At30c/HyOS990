@@ -73,6 +73,7 @@ struct SessionOptions {
         double expGain = 0.0;
         double expMaxMs = 0.0;
         int32_t expMaxIso = 0;
+        bool yuv = false;  // "nightexp ... yuv": the YUV photo burst, and the app is not told
         std::shared_ptr<std::atomic<int64_t>> autoExposureNs;
         std::shared_ptr<std::atomic<int32_t>> autoIso;
     };

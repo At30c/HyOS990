@@ -194,11 +194,55 @@ int fromDumps(int argc, char** argv) {
     return 0;
 }
 
+// The night photo burst: the first frames keep the preview's short exposure (half the light here) and
+// are the sharpest. They must be left out, and the reference must be a long frame.
+void exposureFilter() {
+    std::printf("-- two short frames in a long burst\n");
+    const int W = 512, H = 384;
+    std::mt19937 rng(11);
+    std::vector<Owned> frames;
+    double longMean = 0;
+    for (int i = 0; i < 6; ++i) {
+        const bool shortFrame = i < 2;
+        std::normal_distribution<double> noise(0, shortFrame ? 1 : 8);
+        frames.emplace_back(W, H);
+        Image& f = frames.back().im;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                double v = 120 + 60 * std::sin(x * 0.09) * std::cos(y * 0.07);
+                if (shortFrame) v *= 0.5;
+                v = std::clamp(v + noise(rng), 0.0, 255.0);
+                f.y[y * f.stride + x] = static_cast<uint8_t>(v);
+                if (!shortFrame) longMean += v;
+            }
+        for (int y = 0; y < H / 2; ++y)
+            for (int x = 0; x < W; ++x) f.uv[y * f.uvStride + x] = 128;
+    }
+    longMean /= 4.0 * W * H;
+    std::vector<Image> images;
+    for (auto& f : frames) images.push_back(f.im);
+    Owned out(W, H, 32);
+    hyos::mfnr::Stats st;
+    check(hyos::mfnr::merge(images, out.im, &st, 4), "merge runs");
+    std::printf("left out %d, reference %d, levels %.0f %.0f %.0f %.0f %.0f %.0f\n", st.leftOut, st.reference, st.level[0],
+                st.level[1], st.level[2], st.level[3], st.level[4], st.level[5]);
+    check(st.leftOut == 2, "the two short frames are left out");
+    check(st.reference >= 2, "the reference is a long frame");
+    check(st.meanWeight[0] == 0 && st.meanWeight[1] == 0, "the short frames have no weight");
+    double sum = 0;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) sum += out.im.y[y * out.im.stride + x];
+    const double mean = sum / (static_cast<double>(W) * H);
+    std::printf("merged mean %.1f, long frames %.1f\n", mean, longMean);
+    check(std::fabs(mean - longMean) < 2.0, "the merged level is the long frames'");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc > 1) return fromDumps(argc, argv);
     synthetic(1, false);
     synthetic(3, true);
+    exposureFilter();
     return failures ? 1 : 0;
 }
