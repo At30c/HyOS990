@@ -1604,6 +1604,39 @@ causes, fixed in that order and tested with bind mounts (adapter and service, no
   0.5 s in `hyos_mfnr`), and a leftover `/data/vendor/camera/hyos_hwproc_dump` (08/12) made `hwproc` write every input and output
   frame to `/data/vendor/camera/hwproc/` (1.6 GB there); the trigger was removed.
 
+## MPP and the Exynos image blocks (research, 23/12/2026)
+
+The owner asked about "MPP", which Samsung's stack uses to keep image work off the CPU. Findings (no code changed):
+
+- **What MPP is.** In the Exynos hardware composer, `ExynosMPP` is the class for every block that can take a layer: the
+  display's DPP channels and the memory-to-memory blocks G2D and MSCL. The M2M blocks are driven through `libacryl`
+  (open source, LineageOS `android_hardware_samsung_slsi-linaro_graphics`, `base/libacryl`, fetched at lineage-24.0
+  `147cc64` into `out/analysis/libacryl-src/`). ShitStockModOrSomething's graphics module (`platform/exynos990/patches/
+  graphics_aidl`, docs `HIDL_CAMERA_DELIVERY_CROSSCHECK_20261025.md` §9-10) measured its Composer3 bridge spending 90% of a
+  core converting the camera's NV21 preview to RGBA and planned to hand that layer to the MPP (G2D) instead.
+- **On the S20+ (0.4.1):** `/dev/fimg2d` (G2D, 0666), `/dev/video50` (`exynos5-scaler:m2m`, the MSCL we drive),
+  `/dev/video12` (`exynos-jpeg`, SMFC), `/dev/video155` (`camerapp-gdc:m2m`, distortion correction), the MFC nodes, and
+  the ISP's MCSC (`exynos-is-m0s`/`m1s` inputs, `m0p`-`m5p` six outputs). The vendor has `libacryl.so`, `libexynosscaler.so`
+  and `libcsc.so`.
+- **G2D** (kernel `drivers/gpu/exynos/g2d`, uapi `g2d_uapi.h`: `G2D_IOC_PROCESS` with per-layer register values, DMA-BUF
+  layers, fences): NV12/NV21/NV16/YUYV/P010 and RGB, scaling, 90° rotation and flips (`ROTATE` register), blending,
+  colour fill. It composes in RGB: `libacryl` (`acrylic_g2d9810.cpp`, `CSCMatrixWriter`) programs a YCbCr->sRGB matrix for
+  every YUV source and an sRGB->YCbCr matrix for a YUV target, so a YUV copy, swap or mirror on the G2D changes luma and
+  chroma (worse than the MSCL, which only rounds the chroma at 1:1). Its place is YUV->RGB, rotation and overlays (the
+  watermark), not exact photo copies.
+- **How Samsung keeps it off the CPU:** the ISP's MCSC writes every output the HAL needs in the capture pipeline itself (the
+  HAL logs `MCSC_PREVIEW`, `MCSC_PREVIEW_CALLBACK`, `REPROCESSING_MCSC_CAPTURE_MAIN`/`YUV_1`/`YUV_2`/`THUMBNAIL`): size,
+  crop, format and flip, so no M2M pass is needed. `libexynoscamera3.so` has `m_updateMcscFlip`/`_CID_HFLIP`, and the
+  front camera (HAL 1) declares `samsung.android.scaler.flipAvailableModes` (0x80040000) with the request tag
+  `samsung.android.scaler.flipMode` (0x80040001); the Xiaomi app asks for its mirror with `xiaomi.flip.enabled`
+  (0x809b0000).
+- **What that means for our CPU/M2M steps:** the front mirror can be asked of the ISP (translate `xiaomi.flip.enabled` to
+  `flipMode` in the adapter, then swflip has nothing left to do); the NV21->NV12 swap disappears if the HAL can be made to
+  write NV12 into the photo buffers (MCSC supports both orders; to test which stream format the HAL maps to NV12); the
+  copies between photo nodes are pass-throughs that the engine's pruner (`nodeBypassRuleSelect`, returning 0 today) can
+  bypass, so no copy at all; preview scaling already runs on the MSCL (fine there, the chroma rounding does not matter);
+  the MFNR has no fixed-function block outside the ISP and stays CPU or GPU. Nothing of this is implemented yet.
+
 ## Hardware JPEG (SMFC, 22/12/2026)
 
 The photo graphs end in rodin's `swjpegencode`, whose `mialgo::JpegCompressor` encoded the 12 MP frame on one CPU core with the

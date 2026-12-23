@@ -840,6 +840,6 @@ newest last.
   not reachable) and no photo was saved (engine allocations on DMA-BUF heaps the kernel does not have); fixed in the adapter
   and the service (`docs/micam-adapter.md`, "The gralloc4 vendor") and tested with bind mounts: live preview at ~30 fps and a
   4032x3024 photo saved (SMFC JPEG). The photo took ~5 s, 4.5 s of it in the GPU MFNR, plus a leftover hwproc dump trigger
-  (removed; 1.6 GB of old dumps still in `/data/vendor/camera/hwproc/`).
+  (removed; the 1.6 GB of old dumps were deleted at the owner's request).
 - D2TW over the AOD: the temporary KernelSU module is gone and `config_powerDecoupleInteractiveModeFromDisplay` resolves true
   from the image's overlay; the owner's double tap test is pending.
