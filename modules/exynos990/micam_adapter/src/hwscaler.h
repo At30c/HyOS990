@@ -56,6 +56,8 @@ enum class Flip {
 // Scales src.rect of src into dst.rect of dst (chroma order converted as needed), blocking until
 // the hardware is done (at most timeoutMs). False when the device, a format, a size or the ratio
 // is refused, or on a timeout: the caller then falls back to the CPU.
+// Every job tells the driver a frame rate (SC_CID_FRAMERATE): the driver then holds the bus (INT)
+// and memory (MIF) frequencies for it for 50 ms. The rate asks for a ~5 ms job (23/12/2026).
 bool scale(const Frame& src, const Frame& dst, int timeoutMs = 200);
 
 // The same with the picture mirrored. src and dst are different buffers (false otherwise, as far

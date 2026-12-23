@@ -8,6 +8,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -20,6 +21,28 @@ namespace {
 
 constexpr char kTag[] = "HyosMscl";
 constexpr char kDevice[] = "/dev/video50";
+// SC_CID_FRAMERATE of the Exynos scaler driver (drivers/media/platform/exynos/scaler/scaler.h,
+// V4L2_CID_EXYNOS_BASE + 110): the frame rate a context serves. With it the driver picks a level
+// of the device tree's mscl_qos_table from the job's size (mscl_ppc_table) and requests those INT
+// and MIF frequencies (PM QoS) until 50 ms after the last write (EXECUTE_ON_WRITE: every write
+// renews it). Samsung's libacryl writes it before every request (acrylic_mscl3830.cpp, LineageOS
+// samsung_slsi-linaro graphics); without it the MSCL ran at whatever clock the system was at.
+constexpr uint32_t kScFrameRate = (V4L2_CTRL_CLASS_USER | 0x2000) + 110;
+
+// The frame rate announced for a job. The driver turns it into the INT clock the larger of the two
+// rects needs (pixels x rate / pixels-per-clock) and takes the lowest mscl_qos_table level that
+// reaches it, or none above the top one. The S20+ device tree: INT 200, 266, 400 and 533 MHz (MIF
+// 676 to 2028 MHz), 4.74 pixels a clock for 4:2:0 (mscl_ppc_table). At 30 fps even a 12 MP job
+// stayed on the lowest level (~13 ms); 200 asks for a ~5 ms job: the preview's 1.5 MP jobs keep the
+// lowest level, a 12 MP photo step gets the top one, lowered to fit it (measured 23/12/2026).
+int frameRateFor(const Frame& src, const Frame& dst) {
+    constexpr uint64_t kTopHz = 533000000, kPixelsPerClock100 = 474, kRate = 200;
+    const uint64_t pixels = std::max<uint64_t>(static_cast<uint64_t>(src.rect.w) * src.rect.h,
+                                               static_cast<uint64_t>(dst.rect.w) * dst.rect.h);
+    if (pixels == 0) return static_cast<int>(kRate);
+    const uint64_t fitting = kTopHz * kPixelsPerClock100 / 100 / pixels * 9 / 10;  // 10% below the top
+    return static_cast<int>(std::clamp<uint64_t>(fitting, 30, kRate));
+}
 constexpr uint32_t kMinIn = 16, kMinOut = 4, kMax = 8192;
 constexpr size_t kContexts = 3;  // concurrent callers served without waiting (preview, video, photo)
 
@@ -76,6 +99,13 @@ public:
         }
     }
 
+    bool configured() const { return configured_; }
+
+    // True when the context is streaming with these shapes (a job runs without a reconfiguration).
+    bool matches(const Frame& src, const Frame& dst) const {
+        return fd_ >= 0 && configured_ && sameShape(src, src_) && sameShape(dst, dst_);
+    }
+
     bool run(const Frame& src, const Frame& dst, Flip flip, int timeoutMs) {
         if (fd_ < 0) {
             if (failedOpen_) return false;
@@ -93,6 +123,18 @@ public:
             if (!configure(src, dst)) {
                 configured_ = false;
                 return false;
+            }
+            // The driver computes the QoS level when the frame rate changes: a new size gets 0 first.
+            if (qosSet_) setControl(kScFrameRate, 0);
+            qosSet_ = false;
+        }
+        // Renewed before every job (the request lapses 50 ms after the last write). A refusal (no
+        // QoS table) only costs the speed.
+        if (!qosFailed_) {
+            if (setControl(kScFrameRate, frameRateFor(src, dst))) {
+                qosSet_ = true;
+            } else {
+                qosFailed_ = true;
             }
         }
         if (!queue(V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, src) || !queue(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, dst)) {
@@ -137,7 +179,9 @@ private:
         control.id = id;
         control.value = value;
         if (xioctl(fd_, VIDIOC_S_CTRL, &control) < 0) {
-            MSCL_ERROR("S_CTRL %s %d: %s", id == V4L2_CID_HFLIP ? "HFLIP" : "VFLIP", value, strerror(errno));
+            MSCL_ERROR("S_CTRL %s %d: %s",
+                       id == V4L2_CID_HFLIP ? "HFLIP" : id == V4L2_CID_VFLIP ? "VFLIP" : "FRAMERATE", value,
+                       strerror(errno));
             return false;
         }
         return true;
@@ -298,6 +342,8 @@ private:
     bool streaming_ = false;
     bool failedJob_ = false;
     bool flipKnown_ = false;  // flip_ is what the driver has (false before the first set and after a failure)
+    bool qosSet_ = false;     // the frame rate was written since the last configuration
+    bool qosFailed_ = false;  // the driver refused it: not tried again
     Flip flip_ = Flip::kNone;
     int configures_ = 0;
     Frame src_, dst_;
@@ -326,12 +372,24 @@ bool transform(const Frame& src, const Frame& dst, Flip flip, int timeoutMs) {
     if (!validFrame(src, kMinIn) || !validFrame(dst, kMinOut)) return false;
     if (!ratioSupported(src.rect.w, dst.rect.w) || !ratioSupported(src.rect.h, dst.rect.h)) return false;
     // A few contexts shared by the callers (no thread_local: it brings emulated TLS exports into
-    // the adapter library): the first free one, else wait for the first.
+    // the adapter library): a free one already configured for these shapes, else the first free
+    // one, else wait for the first. The preview's two passes (anchor to the virtual sink, that to
+    // the app buffer) have different shapes: on one context every job reconfigured it
+    // (STREAMOFF, REQBUFS, S_FMT, STREAMON; 23/12/2026).
     static Context contexts[kContexts];
     static std::mutex locks[kContexts];
     for (size_t i = 0; i < kContexts; ++i) {
         std::unique_lock lock(locks[i], std::try_to_lock);
-        if (lock.owns_lock()) return contexts[i].run(src, dst, flip, timeoutMs);
+        if (lock.owns_lock() && contexts[i].matches(src, dst)) return contexts[i].run(src, dst, flip, timeoutMs);
+    }
+    // A free context: one not streaming first (it keeps the others' configurations), then any.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (size_t i = 0; i < kContexts; ++i) {
+            std::unique_lock lock(locks[i], std::try_to_lock);
+            if (!lock.owns_lock()) continue;
+            if (pass == 0 && contexts[i].configured()) continue;
+            return contexts[i].run(src, dst, flip, timeoutMs);
+        }
     }
     std::lock_guard lock(locks[0]);
     return contexts[0].run(src, dst, flip, timeoutMs);

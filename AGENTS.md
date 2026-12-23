@@ -8668,3 +8668,7 @@ before, none after); `tests/test_build.sh` passes.
   scaling the 12 MP frame on the MSCL; DMA-BUFs are keyed by their name (they all share one inode on this kernel, which
   also broke the fusion crop's per-buffer key). CPU copy tested (300/300 frames, 5-7 ms each); after the phone cooled the
   MSCL copy too (600/600 frames, 3.5-3.9 ms on the MSCL, no CPU copy, right colors).
+- `src/hwscaler.{h,cpp}` (the MSCL client): `SC_CID_FRAMERATE` before every job (the driver's PM QoS on INT/MIF, sized for a
+  ~5 ms job from the device tree's tables) and contexts reused by shape. `hyos_mscl_test`: 12 MP jobs about twice as fast
+  (e.g. copy 14.3 -> 6.5 ms, NV21 to NV12M 13.5 -> 6.2 ms, 12 MP to 1440x1080 9.7 -> 4.1 ms); the preview's 1.5 MP passes
+  unchanged (~3.5 ms, already the lowest, most efficient level). Tested with the test tool and a 15 s preview.

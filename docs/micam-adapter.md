@@ -1701,7 +1701,21 @@ zoom camera), which the adapter dropped.
   the MSCL now works ~7.5 ms instead of ~19 ms and reads 2.3 MB instead of 18 MB for the first pass. 20 s of preview took
   the CPU zones from ~41 to ~60 °C.
 - Still to do: the anchor exists only for cameras with the fusion option (the rear camera); the remaining 1:1 copy into the
-  app buffer; our MSCL client's per-call setup (a 1:1 1.5 MP copy costs about as much as the 12 MP scale did).
+  app buffer.
+
+### MSCL client: QoS and context reuse (23/12/2026)
+
+`src/hwscaler.cpp` never told the driver a frame rate, so the MSCL ran at whatever INT/MIF clock the system was at. The
+exynos5-scaler driver takes `SC_CID_FRAMERATE` (V4L2_CID_EXYNOS_BASE + 110, execute-on-write; Samsung's libacryl writes it
+before every request, `acrylic_mscl3830.cpp`) and turns it into the INT clock the larger rect needs (pixels x rate / 4.74
+pixels a clock for 4:2:0, `mscl_ppc_table`), then requests the lowest `mscl_qos_table` level that reaches it (S20+: INT 200,
+266, 400, 533 MHz with MIF 676 to 2028 MHz) for 50 ms; above the top level it requests nothing. The client now writes a rate
+before every job, sized for a ~5 ms job (200, lowered to fit the top level; 0 first after a reconfiguration so the level is
+recomputed), and a call prefers a free context already streaming with its shapes (each reconfiguration is STREAMOFF,
+REQBUFS, S_FMT, STREAMON). `hyos_mscl_test 20` (ms per job, before -> after): 4032x3024 to 1440x1080 9.7 -> 4.1, NV21 to
+NV12M 12 MP 13.5 -> 6.2, in-place swap 6.8 -> 6.0, top-bottom mirror 14.1 -> 6.2, 12 MP copy 14.3 -> 6.5. The preview's two
+1.5 MP passes stay at ~3.3-4 ms: at the lowest level (they need ~65 MHz), which is also the efficient one, since a higher
+level renewed every 33 ms would keep the memory clock at its top while the camera is open.
 
 ## Hardware JPEG (SMFC, 22/12/2026)
 
