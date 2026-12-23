@@ -1672,6 +1672,33 @@ The owner asked about "MPP", which Samsung's stack uses to keep image work off t
   while the front camera's mirror is on, and the preview derived from it needs the opposite flip in its MSCL scaling. The
   video port also belongs to the recording, so this fits the photo modes only.
 
+## Preview from the ISP (23/12/2026)
+
+Every preview frame took two MSCL passes in `service/scaler.cpp` (the engine's memcpy nodes): the 12 MP YUV frame scaled to
+the 1440x1080 virtual sink (~9 ms) and that copied 1:1 to the app's preview buffer (~8-10 ms). Meanwhile the Samsung MCSC
+already wrote a 1440x1080 preview of the same request into the adapter's anchor stream (`addAnchor`, needed by the seamless
+zoom camera), which the adapter dropped.
+
+- `src/session.cpp`: for every core buffer of a request that carries an anchor buffer, the anchor and the frame are kept by
+  the core buffer's DMA-BUF (`markAnchor`); the anchor counts once the HAL returned it with status OK and its release fence
+  was consumed (`anchorBack`); the anchor buffers are mapped once per configuration (`mapAnchor`: luma and chroma from the
+  mapper's PLANE_LAYOUTS through the Stable-C mapper, `yuvPlanesOf` in `src/gralloc.cpp`; on the device NV21 with the chroma
+  in its own DMA-BUF, pitch 1440, because `AHardwareBuffer_lockPlanes` describes this format as one plane); a buffer being
+  copied is pinned and not handed to the HAL; `takeAnchor` picks the free buffer used longest ago (taking the first free one
+  reused a third of them before the copy). `hyos_micam_anchor_copy` (exported) copies the frame's anchor into the
+  destination, on the MSCL (NV21M to NV21, 1:1) when the scaler describes the destination, on the CPU otherwise.
+  `/data/vendor/camera/hyos_preview_scale` keeps the old scaling.
+- `service/scaler.cpp`: a downscale of a whole frame tries `anchorCopy` before the MSCL scale.
+- **DMA-BUF identity:** on this 4.19 kernel every DMA-BUF file shares one anonymous inode (`fstat` gave st_ino 8105 for all,
+  `readlink` names them `anon_inode:dmabuf_ion-<n>`), so `inodeOf` now keys DMA-BUFs by that name. The fusion crop
+  (`gCropByInode`) had the same flaw: every buffer got the last request's crop.
+- Device (bind mounts, rear camera, 1440x1080 4:3): with the CPU copy 300 of 300 preview frames came from the anchor
+  (none scaled), 4.8-7.6 ms per copy (the anchor buffers are not CPU-cached), and the remaining 1:1 MSCL pass fell to
+  3.5-5 ms (no longer sharing the MSCL with the 12 MP scale). The MSCL copy of the anchor is built but not tested: the owner
+  paused the tests because the phone was hot (CPU zones 79-84 °C, battery 52.7 °C after the camera tests of the day).
+- Still to do: test the MSCL copy; the anchor exists only for cameras with the fusion option (the rear camera); the
+  remaining 1:1 copy into the app buffer; our MSCL client's per-call setup (a 1:1 1.5 MP copy cost as much as the 12 MP scale).
+
 ## Hardware JPEG (SMFC, 22/12/2026)
 
 The photo graphs end in rodin's `swjpegencode`, whose `mialgo::JpegCompressor` encoded the 12 MP frame on one CPU core with the

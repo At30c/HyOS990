@@ -8657,3 +8657,13 @@ before, none after); `tests/test_build.sh` passes.
   failed and the app deleted the photo).
 - Built with `scripts/micam_adapter_build.sh y2slte` and tested on the device with bind mounts: preview at ~30 fps, photo saved
   (4032x3024). Goes into the next image build. `docs/micam-adapter.md` updated.
+
+## 23/12/2026 — Camera: the ISP mirror tested, the preview from the ISP's own output
+
+- `hyos_micam_probe` gained `--flip`, `--flipat`, `--flipmode`, `--stillat` and `--video`; the adapter a test switch that keeps
+  STILL_CAPTURE (`/data/vendor/camera/hyos_still_reprocess`). Result: the Samsung MCSC mirror works only on the HAL's video
+  stream; the reprocessed still is not mirrored. Research on the MPP/ISP blocks in `docs/micam-adapter.md`.
+- `src/session.cpp`, `src/gralloc.{h,cpp}`, `service/scaler.cpp`, `scripts/micam_adapter_build.sh` (new export
+  `hyos_micam_anchor_copy`): the preview takes the 1440x1080 the MCSC already writes for the anchor stream instead of
+  scaling the 12 MP frame on the MSCL; DMA-BUFs are keyed by their name (they all share one inode on this kernel, which
+  also broke the fusion crop's per-buffer key). CPU copy tested (300/300 frames); MSCL copy built, not tested (phone hot).

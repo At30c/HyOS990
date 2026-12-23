@@ -380,6 +380,30 @@ float fusionCrop(int fd) {
     return fn != nullptr && fd >= 0 ? fn(fd) : 1.0f;
 }
 
+// The preview the ISP already wrote for the frame of the source buffer `fd`, copied into `dst`
+// (hyos_micam_anchor_copy of libmicamera_adapter.so: the anchor stream of that request, 23/12/2026).
+// False when there is none of the destination's size: the source is scaled as before.
+bool anchorCopy(int fd, ImageBuffer* dst, const Planes& d) {
+    using CopyFn = int (*)(int, uint32_t, uint32_t, uint8_t*, uint8_t*, int, int, const void*);
+    static const CopyFn fn = [] {
+        void* sym = dlsym(RTLD_DEFAULT, "hyos_micam_anchor_copy");
+        if (sym == nullptr) {
+            if (void* lib = dlopen("libmicamera_adapter.so", RTLD_NOW | RTLD_NOLOAD)) sym = dlsym(lib, "hyos_micam_anchor_copy");
+        }
+        __android_log_print(ANDROID_LOG_INFO, kTag, "preview anchor copy %s", sym != nullptr ? "found" : "not found");
+        return reinterpret_cast<CopyFn>(sym);
+    }();
+    if (fn == nullptr || fd < 0) return false;
+    // The destination as the MSCL takes it (the adapter copies the anchor on the MSCL with it).
+    hyos::mscl::Frame hw;
+    int fds[2] = {-1, -1};  // found luma and chroma descriptors, closed below
+    const bool described = !hyos::mscl::softwareForced() && hardwareFrame(dst, d, hw, &fds[0], &fds[1]);
+    const bool ok = fn(fd, dst->width, dst->height, d.y, d.uv, d.stride, d.uFirst ? 1 : 0, described ? &hw : nullptr) == 0;
+    for (int c : fds)
+        if (c >= 0) close(c);
+    return ok;
+}
+
 // The scale (or copy) on the MSCL of the `crop` rect of the source. False: the CPU does it.
 bool scaleHardware(ImageBuffer* dst, ImageBuffer* src, const Planes& s, const Planes& d,
                    const hyos::mscl::Rect& crop) {
@@ -481,6 +505,9 @@ extern "C" __attribute__((visibility("default"))) int hyos_micam_resize(ImageBuf
             __android_log_print(ANDROID_LOG_INFO, kTag, "%ux%u: fusion crop %.2f -> %ux%u at %u,%u", sw, sh, zoom,
                                 crop.w, crop.h, crop.x, crop.y);
     }
+    // A downscale of a whole frame the ISP already wrote at the destination's size (the adapter's
+    // anchor stream): a 1.5 MP copy instead of scaling the 12 MP frame (23/12/2026).
+    if (zoom <= 1.001f && !s.uFirst && (sw != dw || sh != dh) && anchorCopy(src->fd[0], dst, d)) return 0;
     if (scaleHardware(dst, src, s, d, crop)) return 0;
     if (zoom > 1.001f) {  // the CPU paths below scale the whole of s: move it to the crop
         s.y += static_cast<uint64_t>(crop.y) * s.stride + crop.x;

@@ -439,6 +439,62 @@ bool copyFrame(buffer_handle_t from, buffer_handle_t to, uint32_t width, uint32_
     return true;
 }
 
+bool yuvPlanesOf(buffer_handle_t handle, YuvPlanes* out) {
+    const Gralloc& g = gralloc();
+    if (g.aimapper == nullptr || handle == nullptr || out == nullptr) return false;
+    constexpr int64_t kPlaneLayouts = 15;  // StandardMetadataType.PLANE_LAYOUTS
+    uint8_t bytes[4096];
+    const int32_t size = g.aimapper->v5.getStandardMetadata(handle, kPlaneLayouts, bytes, sizeof(bytes));
+    if (size <= 0 || size > static_cast<int32_t>(sizeof(bytes))) return false;
+    // The encoding of android.hardware.graphics.common.PlaneLayout[] (gralloc4 encodeMetadata): the
+    // MetadataType header (string, int64), the count, then per plane its components (string, type,
+    // offsetInBits, sizeInBits) and eight int64 values.
+    size_t at = 0;
+    auto integer = [&](int64_t* v) {
+        if (static_cast<size_t>(size) - at < sizeof(*v)) return false;
+        memcpy(v, bytes + at, sizeof(*v));
+        at += sizeof(*v);
+        return true;
+    };
+    auto skipString = [&]() {
+        int64_t length = 0;
+        if (!integer(&length) || length < 0 || static_cast<uint64_t>(length) > static_cast<size_t>(size) - at) return false;
+        at += static_cast<size_t>(length);
+        return true;
+    };
+    int64_t type = 0, count = 0;
+    if (!skipString() || !integer(&type) || type != kPlaneLayouts || !integer(&count) || count != 2) return false;
+    constexpr int64_t kY = 1, kCb = 2, kCr = 4;  // PlaneLayoutComponentType
+    int64_t values[2][8] = {};
+    int64_t cbBits = -1, crBits = -1;
+    bool luma = false;
+    for (int p = 0; p < 2; ++p) {
+        int64_t components = 0;
+        if (!integer(&components) || components < 1 || components > 4) return false;
+        for (int64_t c = 0; c < components; ++c) {
+            int64_t value = 0, offsetBits = 0, sizeBits = 0;
+            if (!skipString() || !integer(&value) || !integer(&offsetBits) || !integer(&sizeBits)) return false;
+            if (p == 0 && value == kY) luma = true;
+            if (p == 1 && value == kCb) cbBits = offsetBits;
+            if (p == 1 && value == kCr) crBits = offsetBits;
+        }
+        for (int64_t& v : values[p])
+            if (!integer(&v)) return false;
+    }
+    // values: offsetInBytes, sampleIncrementInBits, strideInBytes, widthInSamples, heightInSamples,
+    // totalSizeInBytes, horizontalSubsampling, verticalSubsampling.
+    if (!luma || cbBits < 0 || crBits < 0 || values[0][1] != 8 || values[1][1] != 16 || values[0][2] <= 0 ||
+        values[1][2] <= 0) {
+        return false;
+    }
+    out->lumaOffset = values[0][0];
+    out->chromaOffset = values[1][0];
+    out->lumaStride = static_cast<uint32_t>(values[0][2]);
+    out->chromaStride = static_cast<uint32_t>(values[1][2]);
+    out->vuOrder = crBits < cbBits;
+    return true;
+}
+
 bool scaleRaw16(buffer_handle_t handle, uint32_t width, uint32_t height, int mul, int add, int max) {
     if (handle == nullptr || handle->numFds < 1 || width == 0 || height == 0 || mul < 1) return false;
     const int fd = handle->data[0];

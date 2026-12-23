@@ -843,3 +843,9 @@ newest last.
   (removed; the 1.6 GB of old dumps were deleted at the owner's request).
 - D2TW over the AOD: the temporary KernelSU module is gone and `config_powerDecoupleInteractiveModeFromDisplay` resolves true
   from the image's overlay; the owner's double tap test is pending.
+- Camera research the same day (bind mounts and `hyos_micam_probe` from a private mount namespace): the Samsung ISP mirror
+  works only on the HAL's video stream (multi-plane NV21, 0x11d); the reprocessed still is not mirrored. The rear preview now
+  comes from the ISP's own 1440x1080 output (the anchor stream) instead of scaling the 12 MP frame: 300/300 frames with the
+  CPU copy; the MSCL copy is built, not tested. Tests paused at the owner's request: the phone was hot (CPU zones
+  79-84 °C, battery 52.7 °C). Details in `docs/micam-adapter.md` ("MPP and the Exynos image blocks", "Preview from the ISP").
+  The bind mounts (adapter, `hyos_micam_service` from a tmpfs at `/mnt/hyos_kit`) go away at the next reboot.

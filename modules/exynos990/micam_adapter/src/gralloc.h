@@ -39,4 +39,14 @@ bool copyFrame(buffer_handle_t from, buffer_handle_t to, uint32_t width, uint32_
 // Returns false when the buffer is smaller than the frame or cannot be mapped.
 bool scaleRaw16(buffer_handle_t handle, uint32_t width, uint32_t height, int mul, int add, int max);
 
+// The semi-planar 4:2:0 layout of an imported buffer, from the mapper's PLANE_LAYOUTS (with the
+// Stable-C mapper only): row pitch of the luma and chroma planes, their offsets as the mapper gives
+// them, and the chroma order. False for another layout or without the Stable-C mapper.
+struct YuvPlanes {
+    uint32_t lumaStride = 0, chromaStride = 0;
+    int64_t lumaOffset = 0, chromaOffset = 0;
+    bool vuOrder = false;  // Cr before Cb (NV21)
+};
+bool yuvPlanesOf(buffer_handle_t handle, YuvPlanes* out);
+
 }  // namespace hyos::micam

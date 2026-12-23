@@ -12,15 +12,20 @@
 
 #include <android/hardware_buffer.h>
 #include <poll.h>
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cinttypes>
 #include <cmath>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -36,6 +41,7 @@
 #include <system/graphics.h>
 
 #include "gralloc.h"
+#include "hwscaler.h"
 #include "metadata.h"
 
 // libnativewindow, declared in the VNDK header vndk/hardware_buffer.h (not in the NDK headers used).
@@ -116,15 +122,29 @@ constexpr uint32_t kSamsungZoomRatio = 0x80040015;
 constexpr uint32_t kSamsungRunningPhysicalId = 0x8000003e;
 std::atomic<float> gFusionZoom{0.0f};
 // The zoom left past the HAL crop of each buffer handed to the seamless zoom camera, by DMA-BUF
-// inode: the MIVI service scaler crops it when that buffer is its source (hyos_micam_fusion_crop),
+// (inodeOf: by name since 23/12/2026; by the shared inode, the last request's zoom served every buffer):
+// the MIVI service scaler crops it when that buffer is its source (hyos_micam_fusion_crop),
 // since the app streams never pass through the fusion plugin, which only fills the anchor
 // (08/12/2026). Only crops above 1 are kept.
 std::mutex gCropLock;
 std::unordered_map<uint64_t, float> gCropByInode;
 
+// The identity of a buffer's DMA-BUF. On this 4.19 kernel every DMA-BUF file shares one anonymous
+// inode (fstat gives the same st_ino for all; readlink names them `anon_inode:dmabuf_ion-<n>`, the
+// ION buffer number), so the name tells them apart (23/12/2026: keyed by the inode, every buffer
+// pointed to the last request's entry); other files keep their inode.
 uint64_t inodeOf(int fd) {
+    if (fd < 0) return 0;
+    char path[32], name[128];
+    snprintf(path, sizeof(path), "/proc/self/fd/%d", fd);
+    const ssize_t length = readlink(path, name, sizeof(name) - 1);
+    if (length > 0 && memmem(name, static_cast<size_t>(length), "dmabuf", 6) != nullptr) {
+        uint64_t hash = 1469598103934665603ull;  // FNV-1a
+        for (ssize_t i = 0; i < length; ++i) hash = (hash ^ static_cast<uint8_t>(name[i])) * 1099511628211ull;
+        return hash | 1;
+    }
     struct stat st;
-    return fd >= 0 && fstat(fd, &st) == 0 ? static_cast<uint64_t>(st.st_ino) : 0;
+    return fstat(fd, &st) == 0 ? static_cast<uint64_t>(st.st_ino) : 0;
 }
 
 void markCrop(buffer_handle_t handle, float crop) {
@@ -136,6 +156,143 @@ void markCrop(buffer_handle_t handle, float crop) {
         gCropByInode[inode] = crop;
     else
         gCropByInode.erase(inode);
+}
+
+// The preview the ISP already writes (23/12/2026). The anchor stream (addAnchor) is a 1440x1080 or
+// 1920x1080 output of the Samsung MCSC in every request, which the adapter used to drop, while the
+// MIVI preview graph scaled the 12 MP YUV frame of the same request on the MSCL (two passes of about
+// 9 and 10 ms per frame, service/scaler.cpp). For every core buffer handed to the HAL next to an
+// anchor buffer, the anchor buffer and the frame are kept by the core buffer's DMA-BUF inode, and
+// hyos_micam_anchor_copy (below) copies that frame's anchor into the preview buffer instead.
+struct AnchorState {
+    uint32_t frame = 0;
+    bool ready = false;  // back from the HAL with status OK, its release fence consumed
+    int pins = 0;        // copies in progress: the adapter does not hand a pinned buffer to the HAL
+    // The buffer mapped once (mapAnchor): luma and interleaved chroma, which the HAL's preview
+    // buffers keep in two DMA-BUFs (AHardwareBuffer_lockPlanes describes them as one plane).
+    const uint8_t* y = nullptr;
+    const uint8_t* uv = nullptr;
+    uint32_t yStride = 0, uvStride = 0, width = 0, height = 0;
+    bool vuOrder = false;
+    int syncFd[2] = {-1, -1};  // the handle's DMA-BUFs, for DMA_BUF_IOCTL_SYNC around the CPU read
+    void* map[2] = {nullptr, nullptr};
+    size_t mapLength[2] = {0, 0};
+};
+
+// Maps an anchor buffer for the CPU copy (its imported `handle`, `width` x `height`). False when its
+// layout is not a semi-planar 4:2:0 the mapper describes.
+bool mapAnchor(buffer_handle_t handle, uint32_t width, uint32_t height, AnchorState* s) {
+    YuvPlanes planes;
+    if (handle == nullptr || handle->numFds < 1 || !yuvPlanesOf(handle, &planes)) return false;
+    const int lumaFd = handle->data[0];
+    const off_t lumaSize = lseek(lumaFd, 0, SEEK_END);
+    const uint64_t lumaBytes = static_cast<uint64_t>(planes.lumaStride) * height;
+    const uint64_t chromaBytes = static_cast<uint64_t>(planes.chromaStride) * (height / 2);
+    if (lumaSize <= 0 || planes.lumaOffset < 0 || static_cast<uint64_t>(planes.lumaOffset) + lumaBytes > static_cast<uint64_t>(lumaSize)) {
+        return false;
+    }
+    int chromaFd = lumaFd;
+    uint64_t chromaAt = static_cast<uint64_t>(planes.chromaOffset);
+    if (planes.chromaOffset < 0 || chromaAt + chromaBytes > static_cast<uint64_t>(lumaSize)) {
+        // Arm's multi-plane layouts: the chroma in its own DMA-BUF (the second fd), from its start.
+        if (handle->numFds < 2) return false;
+        chromaFd = handle->data[1];
+        const off_t chromaSize = lseek(chromaFd, 0, SEEK_END);
+        if (chromaSize <= 0 || chromaBytes > static_cast<uint64_t>(chromaSize)) return false;
+        chromaAt = 0;
+    }
+    s->mapLength[0] = static_cast<size_t>(lumaSize);
+    s->map[0] = mmap(nullptr, s->mapLength[0], PROT_READ, MAP_SHARED, lumaFd, 0);
+    if (s->map[0] == MAP_FAILED) {
+        s->map[0] = nullptr;
+        return false;
+    }
+    s->syncFd[0] = lumaFd;
+    const uint8_t* chromaBase = static_cast<const uint8_t*>(s->map[0]);
+    if (chromaFd != lumaFd) {
+        s->mapLength[1] = static_cast<size_t>(lseek(chromaFd, 0, SEEK_END));
+        s->map[1] = mmap(nullptr, s->mapLength[1], PROT_READ, MAP_SHARED, chromaFd, 0);
+        if (s->map[1] == MAP_FAILED) {
+            s->map[1] = nullptr;
+            munmap(s->map[0], s->mapLength[0]);
+            s->map[0] = nullptr;
+            return false;
+        }
+        s->syncFd[1] = chromaFd;
+        chromaBase = static_cast<const uint8_t*>(s->map[1]);
+    }
+    s->y = static_cast<const uint8_t*>(s->map[0]) + planes.lumaOffset;
+    s->uv = chromaBase + chromaAt;
+    s->yStride = planes.lumaStride;
+    s->uvStride = planes.chromaStride;
+    s->vuOrder = planes.vuOrder;
+    s->width = width;
+    s->height = height;
+    return true;
+}
+
+void unmapAnchor(AnchorState* s) {
+    for (int i = 0; i < 2; ++i) {
+        if (s->map[i] != nullptr) munmap(s->map[i], s->mapLength[i]);
+        s->map[i] = nullptr;
+        s->syncFd[i] = -1;
+    }
+    s->y = s->uv = nullptr;
+}
+std::mutex gAnchorLock;
+std::condition_variable gAnchorUnpinned;
+std::unordered_map<const AHardwareBuffer*, AnchorState> gAnchorStates;
+std::unordered_map<uint64_t, std::pair<AHardwareBuffer*, uint32_t>> gAnchorBySource;
+
+bool anchorPinned(const AHardwareBuffer* buffer) {
+    std::lock_guard lock(gAnchorLock);
+    auto it = gAnchorStates.find(buffer);
+    return it != gAnchorStates.end() && it->second.pins > 0;
+}
+
+// The anchor `buffer` carries `frame` for every core buffer of the request (lock_ of the session held).
+void markAnchor(AHardwareBuffer* buffer, uint32_t frame, const std::vector<camera3_stream_buffer_t>& outputs,
+                const camera3_stream_t* anchorStream) {
+    std::lock_guard lock(gAnchorLock);
+    AnchorState& state = gAnchorStates[buffer];
+    state.frame = frame;
+    state.ready = false;
+    for (const auto& o : outputs) {
+        if (o.stream == anchorStream || o.buffer == nullptr || *o.buffer == nullptr || (*o.buffer)->numFds < 1) continue;
+        const uint64_t inode = inodeOf((*o.buffer)->data[0]);
+        if (inode != 0) gAnchorBySource[inode] = {buffer, frame};
+    }
+}
+
+// The anchor `buffer` of `frame` is filled (after its release fence) or failed.
+void anchorBack(AHardwareBuffer* buffer, uint32_t frame, bool ok) {
+    std::lock_guard lock(gAnchorLock);
+    auto it = gAnchorStates.find(buffer);
+    static int logged = 0;
+    if (logged++ < 4)
+        ALOGI("preview anchor of frame %u back: %s, %s", frame, ok ? "OK" : "error",
+              it == gAnchorStates.end() ? "unknown buffer" : it->second.frame == frame ? "same frame" : "other frame");
+    if (it != gAnchorStates.end() && it->second.frame == frame) it->second.ready = ok;
+}
+
+// The session drops its anchor buffers: forget them, after any copy in progress.
+void forgetAnchors(const std::vector<AHardwareBuffer*>& buffers) {
+    std::unique_lock lock(gAnchorLock);
+    for (AHardwareBuffer* b : buffers) {
+        gAnchorUnpinned.wait_for(lock, std::chrono::milliseconds(200), [&] {
+            auto it = gAnchorStates.find(b);
+            return it == gAnchorStates.end() || it->second.pins == 0;
+        });
+        auto it = gAnchorStates.find(b);
+        if (it != gAnchorStates.end()) unmapAnchor(&it->second);
+        gAnchorStates.erase(b);
+    }
+    for (auto it = gAnchorBySource.begin(); it != gAnchorBySource.end();) {
+        if (std::find(buffers.begin(), buffers.end(), it->second.first) != buffers.end())
+            it = gAnchorBySource.erase(it);
+        else
+            ++it;
+    }
 }
 // Xiaomi vendor operation mode of the 60 fps video session (the app's 0x8000 | fps). The core sends
 // it straight to the HAL, mapped to NORMAL, with the frame rate only in the requests.
@@ -838,6 +995,7 @@ private:
 
     // After a configuration (lock_ held): the anchor's buffers for its new max_buffers, or none.
     void setAnchorBuffers(bool anchored) {
+        forgetAnchors(anchorBuffers_);
         for (buffer_handle_t h : anchorHandles_) freeBuffer(h);
         for (AHardwareBuffer* b : anchorBuffers_) AHardwareBuffer_release(b);
         anchorHandles_.clear();
@@ -863,6 +1021,24 @@ private:
             anchorHandles_.push_back(h);
         }
         anchorBusy_.assign(anchorHandles_.size(), 0);
+        anchorUsed_.assign(anchorHandles_.size(), 0);
+        // Mapped once for the preview copy (hyos_micam_anchor_copy).
+        int mapped = 0;
+        {
+            std::lock_guard al(gAnchorLock);
+            for (size_t i = 0; i < anchorBuffers_.size(); ++i) {
+                AnchorState& state = gAnchorStates[anchorBuffers_[i]];
+                if (mapAnchor(anchorHandles_[i], anchor_->width, anchor_->height, &state)) ++mapped;
+            }
+            if (mapped > 0) {
+                const AnchorState& s = gAnchorStates[anchorBuffers_[0]];
+                ALOGI("camera %d: anchor layout: luma pitch %u, chroma pitch %u (%s DMA-BUF), %s; %d of %zu mapped", id_,
+                      s.yStride, s.uvStride, s.syncFd[1] >= 0 ? "own" : "same", s.vuOrder ? "V-U" : "U-V", mapped,
+                      anchorBuffers_.size());
+            } else if (!anchorBuffers_.empty()) {
+                ALOGW("camera %d: anchor layout not readable: the preview is scaled", id_);
+            }
+        }
         ALOGI("camera %d: anchor preview stream %ux%u format 0x%x usage 0x%llx, %zu of %u buffers", id_,
               anchor_->width, anchor_->height, anchor_->format, static_cast<unsigned long long>(anchor_->usage),
               anchorHandles_.size(), count);
@@ -946,10 +1122,19 @@ private:
         mirrorFrames_.erase(it);
     }
 
-    // A free anchor buffer for a request (lock_ held); false when there is none.
+    // A free anchor buffer for a request (lock_ held); false when there is none. A buffer the MIVI
+    // service is copying from (hyos_micam_anchor_copy) is not free.
     bool takeAnchor(camera3_stream_buffer_t& out) {
+        // The free buffer used longest ago: the one just back from the HAL keeps its frame until the
+        // MIVI preview graph copied it (23/12/2026: taking the first free one reused a third of them).
+        size_t pick = anchorHandles_.size();
         for (size_t i = 0; i < anchorHandles_.size(); ++i) {
-            if (anchorBusy_[i]) continue;
+            if (anchorBusy_[i] || anchorPinned(anchorBuffers_[i])) continue;
+            if (pick == anchorHandles_.size() || anchorUsed_[i] < anchorUsed_[pick]) pick = i;
+        }
+        if (pick < anchorHandles_.size()) {
+            const size_t i = pick;
+            anchorUsed_[i] = ++anchorUseCount_;
             anchorBusy_[i] = 1;
             out.stream = anchor_.get();
             out.buffer = &anchorHandles_[i];
@@ -963,14 +1148,24 @@ private:
         return false;
     }
 
-    // Frees `buffer` if it is an anchor buffer (lock_ held).
-    bool releaseAnchor(const buffer_handle_t* buffer) {
+    // Frees `buffer` if it is an anchor buffer (lock_ held); its AHardwareBuffer in *ahb.
+    bool releaseAnchor(const buffer_handle_t* buffer, AHardwareBuffer** ahb = nullptr) {
         if (anchorHandles_.empty() || buffer < anchorHandles_.data() ||
             buffer >= anchorHandles_.data() + anchorHandles_.size()) {
             return false;
         }
         anchorBusy_[buffer - anchorHandles_.data()] = 0;
+        if (ahb != nullptr) *ahb = anchorBuffers_[buffer - anchorHandles_.data()];
         return true;
+    }
+
+    // The AHardwareBuffer of an anchor buffer handle (lock_ held), null for another buffer.
+    AHardwareBuffer* anchorBufferOf(const buffer_handle_t* buffer) const {
+        if (anchorHandles_.empty() || buffer < anchorHandles_.data() ||
+            buffer >= anchorHandles_.data() + anchorHandles_.size()) {
+            return nullptr;
+        }
+        return anchorBuffers_[buffer - anchorHandles_.data()];
     }
 
     // Rolls a failed configuration back: the streams the HAL knew stay (lock_ held).
@@ -1502,7 +1697,12 @@ private:
                 if (carried && !pendingSettings_) pendingSettings_ = carried;
             } else {
                 camera3_stream_buffer_t anchor = {};
-                if (takeAnchor(anchor)) outputs.push_back(anchor);
+                if (takeAnchor(anchor)) {
+                    outputs.push_back(anchor);
+                    // The preview of this frame for every core buffer of the request (and the
+                    // mirror buffers, filled from the primary one).
+                    markAnchor(anchorBufferOf(anchor.buffer), request.frameNumber, outputs, anchor_.get());
+                }
                 // Mirror buffers stay here until the primary stream's frame comes back.
                 bool primaryGoes = false;
                 for (const auto& o : outputs) {
@@ -1605,14 +1805,17 @@ private:
         std::vector<int> fences;
         std::vector<StreamBuffer> giveBack;
         bool anchorOnly = false;  // an anchor buffer came back (the core never sees it)
+        std::vector<std::pair<AHardwareBuffer*, bool>> anchorsBack;  // ready for the preview copy once fenced
         std::vector<StreamBuffer> mirrored;  // mirror buffers filled from this result's primary buffer
         std::vector<NotifyMsg> mirrorErrors;
         {
             std::lock_guard lock(lock_);
             for (uint32_t i = 0; i < r->num_output_buffers; ++i) {
                 const camera3_stream_buffer_t& b = r->output_buffers[i];
-                if (releaseAnchor(b.buffer)) {
+                AHardwareBuffer* anchorBuffer = nullptr;
+                if (releaseAnchor(b.buffer, &anchorBuffer)) {
                     if (b.release_fence >= 0) fences.push_back(b.release_fence);
+                    anchorsBack.emplace_back(anchorBuffer, b.status == CAMERA3_BUFFER_STATUS_OK);
                     anchorOnly = true;
                     continue;
                 }
@@ -1655,6 +1858,7 @@ private:
         }
         if (!mirrorErrors.empty()) callback_->notify(mirrorErrors);
         for (int fd : fences) consumeFence(fd);
+        for (const auto& [buffer, ok] : anchorsBack) anchorBack(buffer, r->frame_number, ok);
         if (device_->common.version >= CAMERA_DEVICE_API_VERSION_3_5) {
             for (uint32_t i = 0; i < r->num_physcam_metadata; ++i) {
                 PhysicalCameraMetadata p;
@@ -1805,6 +2009,8 @@ private:
     std::vector<AHardwareBuffer*> anchorBuffers_;
     std::vector<buffer_handle_t> anchorHandles_;
     std::vector<char> anchorBusy_;
+    std::vector<uint64_t> anchorUsed_;  // when each anchor buffer was last handed to the HAL (takeAnchor)
+    uint64_t anchorUseCount_ = 0;
     // Mirror YUV streams of a seamless zoom camera (configureStreams; lock_): kept out of the HAL,
     // filled with a copy of the primary stream's frame. mirrorFrames_: frame -> its mirror buffers.
     int32_t primaryYuv_ = -1;
@@ -2251,4 +2457,162 @@ extern "C" __attribute__((visibility("default"))) float hyos_micam_fusion_crop(i
     std::lock_guard lock(hyos::micam::gCropLock);
     auto it = hyos::micam::gCropByInode.find(inode);
     return it != hyos::micam::gCropByInode.end() ? it->second : 1.0f;
+}
+
+// For the MIVI service scaler (service/scaler.cpp): copies the preview the ISP wrote for the frame of
+// the core buffer whose DMA-BUF is `fd` (the anchor of that request, see markAnchor) into a semi-planar
+// 4:2:0 buffer of `width` x `height` (luma `y`, interleaved chroma `uv`, both `stride` bytes a row; V-U
+// order unless `uFirst`). The copy runs on the MSCL when `hw` describes the destination for it (a
+// hyos::mscl::Frame of the same build, from the scaler's hardwareFrame) and both chroma orders are V-U;
+// on the CPU otherwise (the anchor is not cached: about 5-7 ms there, 23/12/2026). 0 when copied; -1
+// when there is no ready anchor of that size for the frame (the scaler then scales the frame itself).
+// /data/vendor/camera/hyos_preview_scale keeps the scaling (checked once a second).
+extern "C" __attribute__((visibility("default"))) int hyos_micam_anchor_copy(int fd, uint32_t width, uint32_t height,
+                                                                            uint8_t* y, uint8_t* uv, int stride,
+                                                                            int uFirst, const void* hw) {
+    using namespace hyos::micam;
+    static std::atomic<int64_t> checkedAt{0};
+    static std::atomic<bool> scale{false};
+    const int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
+                                std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (checkedAt.exchange(now) != now) {
+        const bool off = access("/data/vendor/camera/hyos_preview_scale", F_OK) == 0;
+        if (scale.exchange(off) != off) ALOGI("preview from the ISP anchor %s (switch file)", off ? "off" : "on");
+    }
+    if (scale.load() || y == nullptr || uv == nullptr || stride < static_cast<int>(width) || (width & 1) ||
+        (height & 1)) {
+        return -1;
+    }
+    const uint64_t inode = inodeOf(fd);
+    if (inode == 0) return -1;
+    AHardwareBuffer* buffer = nullptr;
+    AnchorState a;  // a copy of the pinned buffer's mapping
+    {
+        std::lock_guard lock(gAnchorLock);
+        // Why a frame is scaled instead, counted and logged every 300 calls.
+        static int calls = 0, noSource = 0, noState = 0, otherFrame = 0, notReady = 0;
+        if (++calls % 300 == 0)
+            ALOGI("preview anchor: %d calls, no anchor for the buffer %d, dropped %d, reused %d, not back yet %d", calls,
+                  noSource, noState, otherFrame, notReady);
+        auto source = gAnchorBySource.find(inode);
+        if (source == gAnchorBySource.end()) {
+            ++noSource;
+            return -1;
+        }
+        auto state = gAnchorStates.find(source->second.first);
+        if (state == gAnchorStates.end() || state->second.frame != source->second.second || !state->second.ready) {
+            if (state == gAnchorStates.end())
+                ++noState;
+            else if (state->second.frame != source->second.second)
+                ++otherFrame;
+            else
+                ++notReady;
+            if (notReady + otherFrame + noState <= 4)
+                ALOGI("preview anchor of frame %u (anchor at frame %u, %s): scaled", source->second.second,
+                      state == gAnchorStates.end() ? 0 : state->second.frame,
+                      state != gAnchorStates.end() && state->second.ready ? "ready" : "not ready");
+            return -1;
+        }
+        if (state->second.y == nullptr || state->second.width != width || state->second.height != height) {
+            static int other = 0;
+            if (other++ < 4)
+                ALOGI("preview anchor %ux%u (%s) for a %ux%u preview: scaled", state->second.width, state->second.height,
+                      state->second.y != nullptr ? "mapped" : "not mapped", width, height);
+            return -1;
+        }
+        buffer = source->second.first;
+        ++state->second.pins;
+        a = state->second;  // the mapping, stable while pinned
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const bool dstVuOrder = uFirst == 0;
+    // The MSCL: the anchor's two DMA-BUFs (NV21M) into the destination as described by the scaler,
+    // 1:1. Its frames label a single-buffer destination NV21 whatever its order, so only V-U to V-U.
+    bool hardware = false;
+    if (hw != nullptr && a.vuOrder && dstVuOrder && !hyos::mscl::softwareForced()) {
+        hyos::mscl::Frame src;
+        src.stride = a.yStride;
+        src.rows = height;
+        src.fd[0] = a.syncFd[0];
+        if (a.syncFd[1] >= 0) {
+            src.format = hyos::mscl::Format::kNv21M;
+            src.fd[1] = a.syncFd[1];
+        } else {
+            src.format = hyos::mscl::Format::kNv21;
+            src.rows = static_cast<uint32_t>((a.uv - a.y) / a.yStride);
+        }
+        src.rect = {0, 0, width, height};
+        hyos::mscl::Frame dst = *static_cast<const hyos::mscl::Frame*>(hw);
+        dst.rect = {0, 0, width, height};
+        hardware = a.uvStride == a.yStride && hyos::mscl::scale(src, dst, 200);
+        static std::atomic<int> refused{0};
+        if (!hardware && refused++ < 4) ALOGI("preview anchor: MSCL copy refused, CPU copy");
+    }
+    if (hardware) {
+        {
+            std::lock_guard lock(gAnchorLock);
+            auto state = gAnchorStates.find(buffer);
+            if (state != gAnchorStates.end()) --state->second.pins;
+            gAnchorUnpinned.notify_all();
+        }
+        static std::atomic<int64_t> hwUs{0};
+        static std::atomic<int> hwCopies{0};
+        const int64_t total = hwUs += std::chrono::duration_cast<std::chrono::microseconds>(
+                                             std::chrono::steady_clock::now() - start).count();
+        const int n = ++hwCopies;
+        if (n == 1) ALOGI("preview from the ISP anchor: %ux%u on the MSCL", width, height);
+        if (n % 120 == 0) {
+            hwUs -= total;
+            ALOGI("preview from the ISP anchor: %" PRId64 " us per MSCL copy (last 120)", total / 120);
+        }
+        return 0;
+    }
+    // The ISP wrote the buffer: invalidate the CPU cache over it before reading.
+    for (int fd : a.syncFd) {
+        if (fd < 0) continue;
+        dma_buf_sync sync{DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
+        ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+    }
+    for (uint32_t row = 0; row < height; ++row)
+        memcpy(y + static_cast<size_t>(row) * stride, a.y + static_cast<size_t>(row) * a.yStride, width);
+    for (uint32_t row = 0; row < height / 2; ++row) {
+        uint8_t* d = uv + static_cast<size_t>(row) * stride;
+        const uint8_t* s = a.uv + static_cast<size_t>(row) * a.uvStride;
+        if (a.vuOrder == dstVuOrder) {
+            memcpy(d, s, width);
+        } else {
+            for (uint32_t x = 0; x < width; x += 2) {
+                d[x] = s[x + 1];
+                d[x + 1] = s[x];
+            }
+        }
+    }
+    for (int fd : a.syncFd) {
+        if (fd < 0) continue;
+        dma_buf_sync sync{DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ};
+        ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+    }
+    {
+        std::lock_guard lock(gAnchorLock);
+        auto state = gAnchorStates.find(buffer);
+        if (state != gAnchorStates.end()) --state->second.pins;
+        gAnchorUnpinned.notify_all();
+    }
+    static std::atomic<int> logged{0};
+    if (logged++ == 0)
+        ALOGI("preview from the ISP anchor: %ux%u, %s chroma, into %s", width, height, a.vuOrder ? "V-U" : "U-V",
+              dstVuOrder ? "V-U" : "U-V");
+    const bool ok = true;
+    if (ok) {
+        static std::atomic<int64_t> totalUs{0};
+        static std::atomic<int> copies{0};
+        const int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                   std::chrono::steady_clock::now() - start).count();
+        const int64_t total = totalUs += us;
+        if (++copies % 120 == 0) {
+            totalUs -= total;
+            ALOGI("preview from the ISP anchor: %" PRId64 " us per copy (last 120)", total / 120);
+        }
+    }
+    return ok ? 0 : -1;
 }
