@@ -157,3 +157,13 @@ dimensions) and is dropped when the framework restarts, so resource tests used t
 (DevicesAndroidOverlay) bind-mounted over the original and a framework restart. The libperfmgr power HAL runs as root with the
 system group; its single `dac_override` denial at boot is an early write before the sysfs nodes get their owners, and the later
 writes to `/sys/class/sec/tsp/input/enabled` and `cmd` work.
+
+## The S20+ kept the bool false (22/12/2026)
+
+Reported on the S20+ (0.4.0): double tap still did not wake over the AOD. `HyosTouchAodOverlay` was installed and enabled,
+but `cmd overlay lookup android android:bool/config_powerDecoupleInteractiveModeFromDisplay` answered `false`. Three static
+overlays set that bool: the LineageOS vendor's `FrameworkResOverlayCommon` (`/vendor/overlay`, priority 100, true), the nezha
+`FrameworksResCommon_Sys` (`android.overlay.common`, `/product/overlay`, priority 100, **false**) and ours (`/product/overlay`,
+priority 10, true). In one partition the higher priority wins, and product wins over vendor, so nezha's false won; the
+M21s donor's overlay does not set it, which is why the M21s worked. `cmd overlay set-priority` does nothing on a static
+overlay. Fix: our overlay at priority 999. Not tested on the S20+ yet (next image).
