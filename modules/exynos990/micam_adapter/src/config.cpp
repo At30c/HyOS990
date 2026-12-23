@@ -268,13 +268,18 @@ bool loadConfig(const char* path, Config& config) {
                 config.nightExposures.push_back(exposure);
                 ok = true;
             }
-        } else if (keyword == "hdr" && words.size() >= 3 && words.size() <= 9) {
+        } else if (keyword == "hdr" && words.size() >= 3 && words.size() <= 10) {
             Config::Hdr hdr;
             long long v;
-            if (parseCamera(words[1], hdr.camera) && parseInt(words[2], v) && v >= 1 && v <= 6) {
+            size_t count = words.size();
+            if (count > 3 && strcmp(words[count - 1], "yuv") == 0) {
+                hdr.yuv = true;
+                --count;
+            }
+            if (count <= 9 && parseCamera(words[1], hdr.camera) && parseInt(words[2], v) && v >= 1 && v <= 6) {
                 hdr.frames = static_cast<int>(v);
                 ok = true;
-                for (size_t i = 3; ok && i < words.size(); ++i) {
+                for (size_t i = 3; ok && i < count; ++i) {
                     ok = parseInt(words[i], v) && v >= -96 && v <= 96;
                     if (ok) hdr.ev[i - 3] = static_cast<int>(v);
                 }

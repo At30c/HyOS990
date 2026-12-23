@@ -8687,3 +8687,10 @@ before, none after); `tests/test_build.sh` passes.
   not told, the multi-frame photo burst gets up to 125 ms), threshold 900, no RAW super resolution or RAW HDR; the YUV
   MFNR leaves out frames at another exposure. The adapter also no longer adds the anchor buffer to a RAW request.
   Tested with bind mounts: night photo at 1/8 s (4x brighter), 2x photo saved, no abort (`docs/micam-raw-plugins.md`).
+- YUV HDR on camera 20 (`plugins/hwproc/yuvtone.{h,cpp}` new, `tests/yuvtone_test.cpp` new, `plugins/hwproc/plugin.cpp`,
+  `src/config.{h,cpp}`, `src/session.{h,cpp}`, `src/provider.cpp`, `hyos_micam.conf`, `configs/micam-adapter/CMakeLists.txt`,
+  `scripts/micam_adapter_build.sh`): `hdr ... yuv` underexposes the multi-frame YUV burst by 1.6 EV when the app's HDR is
+  not off (nezha's "HDR A" is sent as 2) and 2 % or more of the last ISP preview is blown; each result carries
+  `xiaomi.hyos990.hdrGain`, and after the merge the plugin gives the light back with a local tone map (guided-filter base
+  layer, soft shoulder, chroma follows luma). Host test PASS; on the device (forced by `/data/vendor/camera/hyos_hdr_force`
+  in the dark) the chain ran end to end (11 ms frames, tone 81 ms, photo saved). A real HDR scene is still to test.

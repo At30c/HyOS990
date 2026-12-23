@@ -104,6 +104,11 @@ rm -rf -- "${out_dir:?}/misys-scratch"
 step mfnr-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/mfnr_test" \
     "$module/tests/mfnr_test.cpp" "$module/plugins/hwproc/mfnr.cpp"
 step mfnr-test-run "$out_dir/mfnr_test"
+# The tone of the YUV HDR photo (plugins/hwproc/yuvtone.h): an underexposed scene with shadows and
+# highlights given its light back: the shadows recovered, the highlights not clipped, the hue kept.
+step yuvtone-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/yuvtone_test" \
+    "$module/tests/yuvtone_test.cpp" "$module/plugins/hwproc/yuvtone.cpp"
+step yuvtone-test-run "$out_dir/yuvtone_test"
 # The GPU MFNR kernels (plugins/hwproc/mfnr_kernels.cl): OpenCL C syntax with the host clang, then the
 # same file compiled as C++ and driven as an accelerator, which must give the CPU merge byte for byte.
 step mfnr-cl-syntax clang -x cl -cl-std=CL1.2 -fsyntax-only -Xclang -finclude-default-header \

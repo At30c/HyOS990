@@ -275,6 +275,49 @@ void anchorBack(AHardwareBuffer* buffer, uint32_t frame, bool ok) {
     if (it != gAnchorStates.end() && it->second.frame == frame) it->second.ready = ok;
 }
 
+// The share of blown highlights (luma 250 and up) in the newest preview the ISP wrote (the anchor
+// buffer of the latest frame back from the HAL), on every 8th row and column: our HDR scene check
+// for the app's automatic HDR ("hdr ... yuv", 23/12/2026; the Xiaomi scene detector is not here).
+// -1 when no anchor is ready.
+// The share of blown highlights in the preview from which the automatic HDR takes an HDR burst.
+constexpr double kHdrClippedShare = 0.02;
+
+double anchorClippedShare() {
+    const AHardwareBuffer* buffer = nullptr;
+    AnchorState a;
+    {
+        std::lock_guard lock(gAnchorLock);
+        auto newest = gAnchorStates.end();
+        for (auto it = gAnchorStates.begin(); it != gAnchorStates.end(); ++it) {
+            if (!it->second.ready || it->second.y == nullptr) continue;
+            if (newest == gAnchorStates.end() || it->second.frame > newest->second.frame) newest = it;
+        }
+        if (newest == gAnchorStates.end()) return -1.0;
+        buffer = newest->first;
+        ++newest->second.pins;
+        a = newest->second;
+    }
+    dma_buf_sync sync{DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
+    if (a.syncFd[0] >= 0) ioctl(a.syncFd[0], DMA_BUF_IOCTL_SYNC, &sync);
+    uint64_t clipped = 0, count = 0;
+    for (uint32_t y = 0; y < a.height; y += 8) {
+        const uint8_t* row = a.y + static_cast<size_t>(y) * a.yStride;
+        for (uint32_t x = 0; x < a.width; x += 8) {
+            clipped += row[x] >= 250;
+            ++count;
+        }
+    }
+    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
+    if (a.syncFd[0] >= 0) ioctl(a.syncFd[0], DMA_BUF_IOCTL_SYNC, &sync);
+    {
+        std::lock_guard lock(gAnchorLock);
+        auto it = gAnchorStates.find(buffer);
+        if (it != gAnchorStates.end()) --it->second.pins;
+        gAnchorUnpinned.notify_all();
+    }
+    return count ? static_cast<double>(clipped) / count : -1.0;
+}
+
 // The session drops its anchor buffers: forget them, after any copy in progress.
 void forgetAnchors(const std::vector<AHardwareBuffer*>& buffers) {
     std::unique_lock lock(gAnchorLock);
@@ -554,7 +597,8 @@ void addNightResult(Metadata& own, const camera_metadata_t* meta, int cameraId,
 // Reported while the app's HDR is on (mode 2); auto (1) needs a scene detector of our own (pending),
 // and a dark scene stays with the super night.
 void addHdrResult(Metadata& own, const SessionOptions::Hdr& hdr, bool dark) {
-    const bool on = !dark && hdr.mode && hdr.mode->load(std::memory_order_relaxed) == 2;
+    // "hdr ... yuv": the app never hears of an HDR scene (no RAW HDR burst); the adapter handles it.
+    const bool on = !hdr.yuv && !dark && hdr.mode && hdr.mode->load(std::memory_order_relaxed) == 2;
     uint8_t detected = on ? 1 : 0;
     own.update(hdr.detectedTag, &detected, TYPE_BYTE, 1);
     std::vector<uint8_t> checker;
@@ -567,8 +611,11 @@ void addHdrResult(Metadata& own, const SessionOptions::Hdr& hdr, bool dark) {
     own.update(hdr.checkerTag, checker.data(), TYPE_BYTE, checker.size());
 }
 
+// hdrGain: the light the frame lacks when it is a YUV HDR burst frame ("hdr ... yuv"), 0 otherwise; put
+// into its result carrying android.sensor.exposureTime as xiaomi.hyos990.hdrGain.
 std::shared_ptr<MiMetadata> resultCopy(const camera_metadata_t* meta, int cameraId, int afMode,
-                                       const SessionOptions& options, std::atomic<int>* lastPhysical) {
+                                       const SessionOptions& options, std::atomic<int>* lastPhysical,
+                                       float hdrGain = 0.0f) {
     if (meta == nullptr) return std::make_shared<MiMetadata>(Metadata::create(nullptr));
     camera_metadata_ro_entry_t e;
     // A logical camera: the physical camera the HAL names in this result picks the entries. The
@@ -595,7 +642,7 @@ std::shared_ptr<MiMetadata> resultCopy(const camera_metadata_t* meta, int camera
     }
     const bool night = options.night.sceneTag != 0 && options.night.dark != nullptr;
     const bool hdr = options.hdr.statusTag != 0 && options.hdr.mode != nullptr;
-    const bool frameResult = (!values->empty() || !derives->empty() || night || hdr) &&
+    const bool frameResult = (!values->empty() || !derives->empty() || night || hdr || hdrGain > 0.0f) &&
                              find_camera_metadata_ro_entry(meta, ANDROID_SENSOR_EXPOSURE_TIME, &e) == 0;
     // A Samsung logical camera (seamless zoom 20) may name its own physical sensor here, a Samsung
     // id the core does not know (or one of our other cameras): it is replaced too.
@@ -611,6 +658,7 @@ std::shared_ptr<MiMetadata> resultCopy(const camera_metadata_t* meta, int camera
     if (frameResult) addResultValues(own, meta, *values, *derives);
     if (frameResult && night) addNightResult(own, meta, cameraId, options.night);
     if (frameResult && hdr) addHdrResult(own, options.hdr, night && options.night.dark->load());
+    if (frameResult && hdrGain > 0.0f && options.hdr.gainTag != 0) own.update(options.hdr.gainTag, &hdrGain, TYPE_FLOAT, 1);
     if (!hasId) {
         own.update(ANDROID_LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID, const_cast<char*>(own_id.c_str()), TYPE_BYTE,
                    own_id.size() + 1);
@@ -1549,7 +1597,27 @@ private:
         const bool nightFrame = night.expGain > 0 && night.dark && night.dark->load();
         // "nightexp ... yuv": the multi-frame YUV photo burst (still capture requests) instead.
         const bool yuvNight = nightFrame && night.yuv && still;
-        if ((nightFrame || (hdrFrame && hdr.compensationStep > 0)) && night.autoExposureNs && night.autoIso) {
+        // "hdr ... yuv": with the app's HDR not off, the multi-frame YUV photo burst at ev[0] when the
+        // preview the ISP wrote last has at least kHdrClippedShare of blown highlights, decided at the
+        // burst's first frame for all of them (the app on nezha offers off and automatic only, "HDR A",
+        // which it sends as mode 2). A dark scene stays with the night.
+        bool yuvHdr = false;
+        if (hdr.yuv && hdr.mode && still && !nightFrame && hdr.compensationStep > 0 && hdr.ev[0] < 0) {
+            const int mode = hdr.mode->load(std::memory_order_relaxed);
+            if (request.frameNumber != lastStillFrame_ + 1) {
+                burstHdr_ = false;
+                if (mode != 0) {
+                    const double share = anchorClippedShare();
+                    // Test switch: /data/vendor/camera/hyos_hdr_force takes every automatic burst as HDR.
+                    burstHdr_ = share >= kHdrClippedShare || access("/data/vendor/camera/hyos_hdr_force", F_OK) == 0;
+                    ALOGI("camera %d: frame %u: automatic HDR: %.1f%% of the preview blown: %s", id_,
+                          request.frameNumber, share * 100, burstHdr_ ? "HDR burst" : "normal burst");
+                }
+            }
+            lastStillFrame_ = request.frameNumber;
+            yuvHdr = burstHdr_;
+        }
+        if ((nightFrame || yuvHdr || (hdrFrame && hdr.compensationStep > 0)) && night.autoExposureNs && night.autoIso) {
             bool raw = false;
             {
                 std::lock_guard lock(lock_);
@@ -1561,7 +1629,7 @@ private:
             const int64_t baseNs = night.autoExposureNs->load(std::memory_order_relaxed);
             const int32_t baseIso = night.autoIso->load(std::memory_order_relaxed);
             const camera_metadata_t* from = hal.settings;
-            if ((raw || yuvNight) && from == nullptr) {
+            if ((raw || yuvNight || yuvHdr) && from == nullptr) {
                 std::lock_guard lock(lock_);
                 if (state_) from = settingsOf(state_);
             }
@@ -1587,6 +1655,30 @@ private:
             } else if (raw && hdrFrame) {
                 ALOGW("camera %d: frame %u: HDR burst frame without a base exposure; auto exposure kept", id_,
                       request.frameNumber);
+            }
+            if (!raw && yuvHdr && from != nullptr && baseNs > 0 && baseIso > 0) {
+                // The YUV HDR frame: shorter by ev[0], ISO kept; its result tells our merge the gain.
+                const double stops = std::clamp(hdr.ev[0] * hdr.compensationStep, -4.0, 0.0);
+                int64_t exposureNs = static_cast<int64_t>(static_cast<double>(baseNs) * std::exp2(stops));
+                exposureNs = std::max<int64_t>(exposureNs, 100000);
+                const float gain = static_cast<float>(static_cast<double>(baseNs) / exposureNs);
+                int32_t iso = baseIso;
+                Metadata own(clone_camera_metadata(from));
+                uint8_t aeOff = ANDROID_CONTROL_AE_MODE_OFF;
+                own.update(ANDROID_CONTROL_AE_MODE, &aeOff, TYPE_BYTE, 1);
+                own.update(ANDROID_SENSOR_EXPOSURE_TIME, &exposureNs, TYPE_INT64, 1);
+                own.update(ANDROID_SENSOR_SENSITIVITY, &iso, TYPE_INT32, 1);
+                int64_t frameNs = std::max<int64_t>(exposureNs, 33333333);
+                own.update(ANDROID_SENSOR_FRAME_DURATION, &frameNs, TYPE_INT64, 1);
+                nightSettings = std::make_shared<MiMetadata>(Metadata::create(own.toAndroidMetaReleaseImpl()));
+                hal.settings = settingsOf(nightSettings);
+                {
+                    std::lock_guard lock(lock_);
+                    while (hdrGains_.size() >= 32) hdrGains_.erase(hdrGains_.begin());
+                    hdrGains_[request.frameNumber] = gain;
+                }
+                ALOGI("camera %d: frame %u: HDR YUV photo frame at %.2f ms ISO %d (%+.2f EV, auto %.2f ms; gain %.2f)",
+                      id_, request.frameNumber, exposureNs / 1e6, iso, stops, baseNs / 1e6, gain);
             }
             if ((raw ? nightFrame && !night.yuv : yuvNight) && from != nullptr && baseNs > 0 && baseIso > 0) {
                 const double want = static_cast<double>(baseNs) * baseIso * night.expGain;  // ns × ISO
@@ -1819,7 +1911,20 @@ private:
         CaptureResult& out = results[0];
         out.frameNumber = r->frame_number;
         out.partialResult = r->partial_result;
-        out.result = resultCopy(r->result, id_, afMode_.load(), options_, &activePhysical_);
+        // A YUV HDR burst frame ("hdr ... yuv"): its gain goes with its result carrying the exposure.
+        float hdrGain = 0.0f;
+        if (options_.hdr.yuv && r->result != nullptr) {
+            camera_metadata_ro_entry_t e;
+            if (find_camera_metadata_ro_entry(r->result, ANDROID_SENSOR_EXPOSURE_TIME, &e) == 0) {
+                std::lock_guard lock(lock_);
+                auto it = hdrGains_.find(r->frame_number);
+                if (it != hdrGains_.end()) {
+                    hdrGain = it->second;
+                    hdrGains_.erase(it);
+                }
+            }
+        }
+        out.result = resultCopy(r->result, id_, afMode_.load(), options_, &activePhysical_, hdrGain);
         out.inputBuffer.streamId = -1;
         out.inputBuffer.acquireFence = -1;
         out.inputBuffer.releaseFence = -1;
@@ -2037,6 +2142,11 @@ private:
     int32_t primaryYuv_ = -1;
     std::set<int32_t> mirrors_;
     std::map<uint32_t, std::vector<camera3_stream_buffer_t>> mirrorFrames_;
+    // "hdr ... yuv": the gain of each YUV HDR burst frame in flight, for its result (lock_).
+    std::map<uint32_t, float> hdrGains_;
+    // "hdr ... yuv": the last still request and whether its burst is an HDR one (request thread).
+    uint32_t lastStillFrame_ = UINT32_MAX - 1;
+    bool burstHdr_ = false;
     std::shared_ptr<IMicamDeviceCallback> callback_;
     Callbacks ops_ = {};
     std::mutex configureLock_;

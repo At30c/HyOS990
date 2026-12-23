@@ -3,7 +3,8 @@
 // the MediaTek post-processing provider (ISP reprocess); this one runs the multi-frame noise
 // reduction on the CPU (mfnr.cpp) for the MfnrInstance nodes of the photo graphs, which
 // scripts/micam_graphs.pl keeps while it bypasses the RAW and BSS nodes (the reference choice is
-// part of the merge here). A RAW16 input is developed instead (raw2yuv.h, docs/micam-raw2yuv.md):
+// part of the merge here). A YUV HDR burst (xiaomi.hyos990.hdrGain in its frames' metadata, the adapter's
+// "hdr ... yuv") gets its light back after the merge (yuvtone.h). A RAW16 input is developed instead (raw2yuv.h, docs/micam-raw2yuv.md):
 // into YUV on the GPU (the CPU when OpenCL is missing) when the output port is YUV, the Raw2Yuv
 // nodes, or copied when the output is RAW16 too, the Raw2Raw nodes (rodin's MediaTek RAW-domain
 // steps). The development reads the frame's result metadata the engine attaches to the input
@@ -42,6 +43,7 @@
 #include "raw2yuv.h"
 #include "rawmerge.h"
 #include "rawsr.h"
+#include "yuvtone.h"
 
 #define LOG_TAG "HyosHwproc"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -131,6 +133,7 @@ static_assert(sizeof(MiaNodeInterface) == 88);
 struct Frame {
     uint32_t format = 0;
     hyos::mfnr::Image image;
+    float hdrGain = 0.0f;  // xiaomi.hyos990.hdrGain of a YUV HDR burst frame (the adapter's "hdr ... yuv")
     std::vector<uint8_t> copy;  // set when the frame was copied (one image per call)
 };
 
@@ -267,6 +270,33 @@ struct FrameMetadata {
         return {};
     }
 };
+
+// The gain of a YUV HDR burst frame (xiaomi.hyos990.hdrGain, put by the adapter's "hdr ... yuv"): the light
+// it lacks; 0 for any other frame.
+float hdrGainOf(const ImageParams& p) {
+    std::vector<float> v = FrameMetadata(p).get("xiaomi.hyos990.hdrGain");
+    return v.empty() ? 0.0f : v[0];
+}
+
+// The light of a YUV HDR photo given back to the merged (or copied) output (yuvtone.h).
+void toneHdr(const hyos::mfnr::Image& out, float gain, const char* instance) {
+    if (!(gain > 1.05f)) return;
+    hyos::yuvtone::Frame f;
+    f.y = out.y;
+    f.uv = out.uv;
+    f.width = out.width;
+    f.height = out.height;
+    f.stride = out.stride;
+    f.uvStride = out.uvStride;
+    hyos::yuvtone::Options o;
+    o.gain = gain;
+    hyos::yuvtone::Stats st;
+    if (hyos::yuvtone::apply(f, o, &st, 8))
+        LOGI("%s: HDR tone, gain %.2f: luma %.1f -> %.1f (grid gain %.2f..%.2f) in %.0f ms", instance, gain, st.meanBefore,
+             st.meanAfter, st.minGain, st.maxGain, st.milliseconds);
+    else
+        LOGW("%s: HDR tone refused (gain %.2f, %dx%d)", instance, gain, out.width, out.height);
+}
 
 // The development parameters of one frame. `missing` lists what fell back to a default.
 hyos::raw2yuv::Params frameParams(const ImageParams& p, int width, int height, std::string* missing) {
@@ -558,6 +588,7 @@ int HwprocPlugin::merge(std::vector<Frame>& frames, const ImageParams& outParams
         LOGW("%s: merge refused (%zu frames %dx%d): copying the first frame", instance_.c_str(), images.size(),
              out.width, out.height);
         copyImage(images[0], out);
+        toneHdr(out, frames[0].hdrGain, instance_.c_str());
         return 0;
     }
     char line[512];
@@ -572,6 +603,9 @@ int HwprocPlugin::merge(std::vector<Frame>& frames, const ImageParams& outParams
     LOGI("%s", line);
     LOGI("%s: noise per bin %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f", instance_.c_str(), st.noise[0], st.noise[1],
          st.noise[2], st.noise[3], st.noise[4], st.noise[5], st.noise[6], st.noise[7]);
+    // A YUV HDR photo: the burst lacks the light its reference frame carries in its metadata.
+    if (st.reference >= 0 && st.reference < static_cast<int>(frames.size()))
+        toneHdr(out, frames[st.reference].hdrGain, instance_.c_str());
     if (dump) dumpImage(out, "out", 0, stamp);
     return 0;
 }
@@ -945,6 +979,7 @@ int HwprocPlugin::processRequest(ProcessRequestInfo* info) {
         Frame f;
         if (!toImage(*p, &f.image)) continue;
         f.format = field<uint32_t>(*p, 0);
+        f.hdrGain = hdrGainOf(*p);
         frames.push_back(std::move(f));
     }
     if (frames.empty()) {
@@ -956,6 +991,7 @@ int HwprocPlugin::processRequest(ProcessRequestInfo* info) {
         for (size_t i = 0; i < inputs.size() && i < frames.size(); ++i) {
             if (pending_.size() >= static_cast<size_t>(hyos::mfnr::kMaxFrames)) break;
             pending_.push_back(copyFrame(*inputs[i], frames[i].image));
+            pending_.back().hdrGain = frames[i].hdrGain;
         }
         LOGI("%s: kept, %zu pending", instance_.c_str(), pending_.size());
         return 0;

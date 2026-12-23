@@ -81,6 +81,15 @@
 //                                       manual exposure: the last auto-exposed frame's exposure
 //                                       scaled by the frame's android.control.aeExposureCompensation
 //                                       (in the characteristics' compensation steps), ISO kept
+//   hdr <id|*> <frames> <ev>... yuv  while the app's HDR is not off (nezha's "HDR A" is sent as 2) and
+//                                       2 % or more of the last preview is blown (luma 250 and up), the
+//                                       multi-frame YUV photo burst
+//                                       (still capture requests) goes at <ev> (the first one, in
+//                                       compensation steps), ISO kept, and the app is not told (no
+//                                       RAW HDR burst: camera 20 cannot capture RAW, 23/12/2026); each
+//                                       such frame result carries xiaomi.hyos990.hdrGain (float, the
+//                                       light it lacks), which our hwproc MfnrInstance gives back
+//                                       after the merge with its local tone map (yuvtone.h)
 //   logical <as> <role> <master> <slave>
 //                                       a logical multi-camera of two Samsung cameras opened
 //                                       together (the rear portrait camera, Xiaomi role 61:
@@ -164,6 +173,7 @@ struct Config {
         int camera;      // -1 = every camera
         int frames = 6;  // xiaomi.hdr.hdrChecker number
         int ev[6] = {};  // per-frame EV, in the checker's units
+        bool yuv = false;  // the YUV photo burst at ev[0] (the app is not told; xiaomi.hyos990.hdrGain per frame)
     };
     struct Logical {
         int as;      // framework id

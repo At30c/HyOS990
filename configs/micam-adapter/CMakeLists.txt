@@ -201,7 +201,8 @@ add_library(hwproc_plugin SHARED "${MICAM_SOURCE_DIR}/plugins/hwproc/plugin.cpp"
     "${MICAM_SOURCE_DIR}/plugins/hwproc/mfnr.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/mfnr_cl.cpp"
     "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cpu.cpp"
     "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cl.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/rawmerge.cpp"
-    "${MICAM_SOURCE_DIR}/plugins/hwproc/localtone.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/rawsr.cpp")
+    "${MICAM_SOURCE_DIR}/plugins/hwproc/localtone.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/rawsr.cpp"
+    "${MICAM_SOURCE_DIR}/plugins/hwproc/yuvtone.cpp")
 set_target_properties(hwproc_plugin PROPERTIES PREFIX "" OUTPUT_NAME com.xiaomi.plugin.hwproc)
 target_include_directories(hwproc_plugin PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_compile_options(hwproc_plugin PRIVATE -O3)

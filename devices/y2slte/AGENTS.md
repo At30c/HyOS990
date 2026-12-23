@@ -862,3 +862,8 @@ newest last.
   HAL cannot capture RAW in its dual seamless zoom mode. Now (bind mounts): YUV night (six 125 ms frames at ISO 3200
   merged by our MFNR, EXIF 1/8 s, 4x brighter than the 30 ms photo), 2x photo saved, no abort; RAW super resolution and
   RAW HDR off on camera 20 (`docs/micam-raw-plugins.md`). The phone stayed at 42-46 °C over these tests.
+- YUV HDR on camera 20 (same day, bind mounts): nezha's app has HDR off/auto only ("HDR A" reaches the adapter as
+  mode 2). With HDR A and 2 % or more of the preview blown, the burst goes 1.6 EV under and our merge gives the light
+  back with a local tone map. Forced in the dark (`/data/vendor/camera/hyos_hdr_force`, night off in a test conf):
+  frames at 11 ms, tone gain 3.03 in 81 ms, photo saved, no abort. The phone reached 73 °C once when the camera was left
+  open after a menu test; tests waited for it to cool to ~42 °C. A real bright HDR scene is still to be tried.

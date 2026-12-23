@@ -696,7 +696,43 @@ camera 20, which the adapter opens as the Samsung camera 0 in its dual seamless 
   on the GPU, the photo's EXIF 1/8 s, mean red 66 against 9 for the same scene at 30 ms before;
   a 2x photo in the dark: saved, two frames left out for their exposure, no abort.
 - RAW stays usable on single cameras (the kit's camera 0 tests). For camera 20 the processing goes
-  on in YUV: HDR next.
+  on in YUV (the HDR below).
+
+## The YUV HDR on camera 20 (23/12/2026)
+
+The RAW HDR burst aborts the HAL on camera 20 (section above), so its HDR follows the HDR+ idea
+(S. W. Hasinoff et al., "Burst photography for high dynamic range and low-light imaging on mobile
+cameras", ACM TOG 35(6), 2016; our own simpler version) on the YUV the ISP gives:
+
+1. **Adapter** (`hdr 20 6 -16 -16 -16 -16 -16 -16 yuv`): the app is not told of an HDR scene (no RAW
+   HDR burst). nezha's app offers HDR off and automatic only; its "HDR A" reaches the requests as
+   `xiaomi.hdr.hdrChecker.status` 2. With the HDR not off, at the first still request of a burst the
+   adapter reads the newest preview the ISP wrote (the anchor buffer, `anchorClippedShare`): with 2 %
+   or more of it blown (luma 250 and up, every 8th row and column) the six frames of the multi-frame
+   photo go 1.6 EV under the auto exposure (ISO kept), and each frame's result carries
+   `xiaomi.hyos990.hdrGain` (float, 3.03 here: the light it lacks). A dark scene stays with the night.
+   Test switch: `/data/vendor/camera/hyos_hdr_force` takes every such burst as HDR.
+2. **hwproc `MfnrInstance`**: merges the burst as usual (less noise in the shadows of the short
+   frames), then, when the reference frame carries a gain, gives the light back with
+   `plugins/hwproc/yuvtone.{h,cpp}`: the linear luminance (inverse sRGB) on a grid of 32-pixel cells,
+   an edge-preserving base layer (self-guided filter of the log luminance, as `localtone.cpp`), a
+   gain per cell of `shoulder(base, g) / base` with `shoulder(v, g) = g·v / (1 + (g − 1)·v)` (the
+   dark regions get the whole gain, the bright ones less: the highlights roll off instead of
+   clipping), each pixel times the gain of its place back through the sRGB curve, and the chroma
+   scaled with its 2x2 block's luma (the hue stays).
+3. **Host test** (`tests/yuvtone_test.cpp`, in `micam_adapter_build.sh`): a scene with a dark room, a
+   window that the normal exposure blows out entirely, and a red patch, encoded as the ISP's YUV at the
+   normal exposure and 1.6 EV under it. After the tone: room luma 55.4 against 56.2 at the normal
+   exposure, window 0 % clipped (100 % at normal) with its texture (spread 10.1 against 0), red hue
+   108.0° against 108.3°, 4 ms for 1024x768.
+4. **Device** (bind mounts, HDR forced by the test switch in the dark scene, the night threshold raised
+   in a test conf so the HDR could run): six frames at 11 ms ISO 3200 (auto 33 ms), merged in 2.8 s on
+   the GPU, the tone (gain 3.03, luma 6.6 → 18.1) in 81 ms, photo saved. With the real conf in the
+   dark, the night wins over "HDR A".
+
+Still to do: a real HDR scene (the room here had no light), the 2 % threshold and the -1.6 EV, and
+whether the Samsung ISP's own live HDR (`SAMSUNG_ANDROID_CONTROL_LIVE_HDR_MODE` 2 in the requests)
+already holds some highlights.
 
 ## Next steps
 

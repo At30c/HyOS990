@@ -541,11 +541,20 @@ private:
             e.count > 0 && e.data.r[0].denominator != 0) {
             hdr.compensationStep = static_cast<double>(e.data.r[0].numerator) / e.data.r[0].denominator;
         }
+        if (chosen->yuv) {
+            int gainType;
+            if (!resolveTag("xiaomi.hyos990.hdrGain", &hdr.gainTag, &gainType) || gainType != TYPE_FLOAT) {
+                ALOGW("camera %d: hdr yuv: xiaomi.hyos990.hdrGain not declared as float; off", camera);
+                return;
+            }
+            hdr.yuv = true;
+        }
         hdr.mode = std::make_shared<std::atomic<int>>(0);
         session.hdr = std::move(hdr);
-        ALOGI("camera %d: hdr burst %d frames, ev %d %d %d %d %d %d, compensation step %.3f EV", camera,
+        ALOGI("camera %d: hdr burst %d frames, ev %d %d %d %d %d %d, compensation step %.3f EV%s", camera,
               chosen->frames, chosen->ev[0], chosen->ev[1], chosen->ev[2], chosen->ev[3], chosen->ev[4],
-              chosen->ev[5], session.hdr.compensationStep);
+              chosen->ev[5], session.hdr.compensationStep,
+              session.hdr.yuv ? ", on the YUV photo burst (the app is not told)" : "");
     }
 
     // A Samsung logical camera (seamless zoom 20: wide 0, tele 52, ultra wide 2) takes its frames

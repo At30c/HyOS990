@@ -89,6 +89,8 @@ struct SessionOptions {
         int32_t ev[6] = {};
         double compensationStep = 0;  // android.control.aeCompensationStep, in EV
         std::shared_ptr<std::atomic<int>> mode;  // the app's last HDR mode
+        bool yuv = false;      // "hdr ... yuv": the YUV photo burst at ev[0], the app not told
+        uint32_t gainTag = 0;  // xiaomi.hyos990.hdrGain (float, result of such a frame)
     };
     Hdr hdr;
     // Config "rawscale": RAW16 frames rewritten as min(v × mul + add, max) (mul 0 = off).

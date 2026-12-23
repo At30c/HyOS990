@@ -59,7 +59,7 @@ tester. Other models are refused by the installer.
   working yet: the 0.6x ultra-wide button, the beauty effect and Xiaomi's photo processing (night,
   HDR, portrait blur, multi-frame); switching lenses while zooming may shift the framing. 4K at
   60 fps drops some frames (the phone gets hot). Filters are not tested yet.
-  Up to 0.4.1, a photo at 1.5x zoom or more, or with the HDR button on, closes the camera (the Samsung
+  Up to 0.4.1, a photo at 1.5x zoom or more, or with HDR on auto ("HDR A"), closes the camera (the Samsung
   driver cannot take the RAW burst those modes ask for); fixed for the next update.
 - **NFC**: turns on and reads cards (MIFARE Classic and a bank card in NFC Tools, 04/12/2026). A
   bank card held still is re-detected about once a second in NFC Tools. NDEF tags and contactless
