@@ -44,16 +44,22 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
    peaks near 100 GB: donor 10 GB downloaded and 21 GB extracted, port 13 GB, kernel objects up to
    20 GB, images and packages 14 GB, tools 14 GB);
 3. restores the release keys from the `HYOS_RELEASE_KEYS` secret (base64 of a tar.gz of
-   `~/.hyos990-keys`, set with `gh secret set`, never printed) and stops when it is missing, so a
-   build never falls back to the public test keys;
+   `~/.hyos990-keys`, never printed). Only the owner creates it, from the owner's machine:
+   `tar -C ~/.hyos990-keys -cz . | base64 -w0 | gh secret set HYOS_RELEASE_KEYS --repo At30c/HyOS990`
+   (it exists since 14/12/2026). Since 23/12/2026 a run without it signs with the public AOSP test
+   keys (`scripts/release_keys.sh` falls back to them), warns, and names the artifact `...-testkeys`:
+   a test build whose OTA cannot update a device running a release build (before, the job stopped);
 4. `./build.sh <device> --to deps`; the donor is pinned to the nezha blob recipe (`blobs/nezha`, the
    HyperOS of the last release: the catalog lists only the newest one and drops older versions), so
    `blobs.sh fetch nezha --local` downloads that package and takes the nezha camera blobs, and
    `./build.sh <device> --from extract --to extract` extracts it (the download stage is skipped) and
-   the pinned LineageOS vendor, whose ZIP comes from the draft release `inputs-lineage-y2s-20261121`
-   of this repository (the nightly left the LineageOS mirror; drafts are only visible with push
-   access, hence `contents: write`; nothing is pushed); the donor package is deleted once extracted; HyperOS packages download with aria2c over every Xiaomi host that answers
-   (`scripts/downloader.sh`, the same logic as `scripts/blobs.sh`);
+   the pinned LineageOS vendor, whose ZIP comes from a draft release of this repository when one
+   keeps it (`inputs-lineage-y2s-20261121` for the 21/11 nightly, which left the LineageOS mirror;
+   drafts are only visible with push access, hence `contents: write`; nothing is pushed) and
+   otherwise, since 23/12/2026, from the official mirror (`HYOS_LINEAGE_VENDOR_URL`, the 19/12
+   nightly of `bases-0.4.0`), SHA-256 checked either way; the donor package stays for the
+   first-stage ramdisk of the package stage; HyperOS packages download with aria2c over every
+   Xiaomi host that answers (`scripts/downloader.sh`, the same logic as `scripts/blobs.sh`);
 5. the rodin camera blobs (`blobs.sh fetch rodin --local --prune`) and the global eSIM LPA
    (`lpa_global.sh fetch`: the global package pinned in `configs/lpa-global.conf`, the one of the
    0.2.9 LPA, because the catalog lists only the newest global builds and some come without an MD5;
@@ -68,7 +74,12 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
    erofs-utils builds) before the dependencies and saves a new one after the build step, also when
    it failed, with `ccache -s` in the log; the repository cache limit is 10 GB, oldest evicted first;
 7. uploads the recovery ZIP, the full OTA ZIP, `loader.img`, `boot_slot.img` and `SHA256SUMS` as the
-   artifact `HyOS990-<device>-<version>-<commit>` (7 days); on failure, `out/logs/`.
+   artifact `HyOS990-<device>-<version>-<commit>` (7 days); on failure, `out/logs/` (7 days) and,
+   since 23/12/2026, the last 120 lines of the build log in the job log itself (kept 90 days): the
+   cause of the failure of run 49375154357 (14/12, build step after 1 h 8 min) was lost with its
+   log artifact.
+
+Running it on a branch: `gh workflow run build.yml --ref bases-0.4.0 -f device=y2slte -f sbl_ref=main`.
 
 Releases (publishing to At30c/HyOS990-OTA) need their own
 workflow and a token with write access to that repository; not written yet (`docs/ota-updater.md`

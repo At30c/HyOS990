@@ -11,6 +11,7 @@
 #include <string>
 
 #include "gralloc4/backend4.h"
+#include "gralloc4/metadata4.h"
 
 namespace hyos::gralloc4 {
 
@@ -74,6 +75,24 @@ inline Failure toDescriptorInfo(const Request& r, bool noGpuOnlyAfbc, Descriptor
     out->usage = usage;
     out->reservedSize = static_cast<uint64_t>(r.reservedSize);
     return Failure::kNone;
+}
+
+// The stride AllocationResult carries: strideFor() on the WIDTH and PLANE_LAYOUTS of the new buffer,
+// read the way the Stable-C mapper reads them for STRIDE (mapper4.cpp), so the two always agree (the
+// HyperOS libui refuses an import whose STRIDE differs). fallback (Arm's stride) only when the buffer
+// cannot be imported here.
+inline uint32_t allocationStride(Backend* b, const native_handle_t* raw, uint32_t fallback) {
+    buffer_handle_t imported = nullptr;
+    if (!raw || b->importBuffer(raw, &imported) != kNone || !imported) return fallback;
+    std::vector<uint8_t> value, planes;
+    uint64_t width = 0;
+    uint32_t stride = fallback;
+    if (b->get(imported, {kStandardName, kWidth}, &value) == kNone && decodeStandardInteger(value, kWidth, &width)) {
+        if (b->get(imported, {kStandardName, kPlaneLayouts}, &planes) != kNone) planes.clear();
+        stride = strideFor(planes, static_cast<uint32_t>(width));
+    }
+    b->freeBuffer(imported);
+    return stride;
 }
 
 // A gralloc 4 error of createDescriptor or allocate.

@@ -18,8 +18,9 @@
 # The single store "str wzr, [x19, #1008]" in Surface::disconnect (system/lib64/libgui.so,
 # 0x13d1b8) becomes a nop: the Surface keeps the same generation as its BufferQueue. Validated
 # live on 30/11/2026 with a bind mount: no attach failure and no freeze in Pinterest.
-# Only the exact HyperOS OS4.0.5.0.XPACNXM library is patched (SHA-256 checked); another
-# version stops the build so the offset can be checked again. The 32-bit libgui is left alone
+# Only the exact HyperOS OS4.0.5.0.XPACNXM library is patched (SHA-256 checked; OS4.0.7.0.XPACNXM
+# ships the same libgui.so byte for byte, checked on 23/12/2026); another version stops the build
+# so the offset can be checked again. The 32-bit libgui is left alone
 # (64-bit-only zygote).
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }

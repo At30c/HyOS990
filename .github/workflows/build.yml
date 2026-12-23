@@ -9,8 +9,10 @@
 # - the ShitBootloader (public At30c/ShitBootloader), checked out next to this repository where
 #   scripts/kernel_slot.sh looks for it (HYOS_SBL_DIR default ../ShitBootloader);
 # - the private release keys (scripts/release_keys.sh), from the HYOS_RELEASE_KEYS secret (base64 of
-#   a tar.gz of ~/.hyos990-keys). Without it the build falls back to the public test keys, which the
-#   devices with release builds refuse for OTA, so the job stops instead.
+#   a tar.gz of ~/.hyos990-keys), which only the owner creates. Without it the build signs with the
+#   public AOSP test keys and says so (warning, artifact name ending in -testkeys): such a build is for
+#   testing only, its OTA cannot update a device that runs a release build (since 23/12/2026; before,
+#   the job stopped).
 # Disk: about 100 GB at the peak (docs/ci.md), so the job frees the preinstalled toolchains and puts
 # out/ on the larger of / and /mnt.
 name: Build
@@ -97,14 +99,21 @@ jobs:
           key: ccache-${{ inputs.device }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-${{ inputs.device }}-
 
+      # Without the secret scripts/release_keys.sh falls back to the public test keys of security/.
       - name: Release keys
+        id: keys
         env:
           KEYS: ${{ secrets.HYOS_RELEASE_KEYS }}
         run: |
-          [[ -n $KEYS ]] || { echo "::error::HYOS_RELEASE_KEYS secret missing"; exit 1; }
-          install -d -m 700 ~/.hyos990-keys
-          printf '%s' "$KEYS" | base64 -d | tar -xz -C ~/.hyos990-keys
-          chmod 600 ~/.hyos990-keys/*
+          if [[ -n $KEYS ]]; then
+              install -d -m 700 ~/.hyos990-keys
+              printf '%s' "$KEYS" | base64 -d | tar -xz -C ~/.hyos990-keys
+              chmod 600 ~/.hyos990-keys/*
+              echo "suffix=" >> "$GITHUB_OUTPUT"
+          else
+              echo "::warning::HYOS_RELEASE_KEYS secret missing: signing with the public test keys (test build only, its OTA cannot update a release build)"
+              echo "suffix=-testkeys" >> "$GITHUB_OUTPUT"
+          fi
           bash scripts/release_keys.sh status
 
       - name: Dependencies
@@ -121,10 +130,11 @@ jobs:
           ls -la out/downloads/hyperos/nezha/
           df -h out/ | tail -1
 
-      # The pinned LineageOS nightly left the mirror: its copy is an asset of a draft release of this
-      # repository (scripts/dependencies.sh HYOS_LINEAGE_VENDOR_*); lineage_vendor.sh uses the local
-      # copy first and checks its SHA-256.
-      - name: LineageOS vendor (pinned copy)
+      # Nightlies leave the LineageOS mirror after a few weeks: a copy of an old pinned nightly is an asset
+      # of a draft release of this repository (scripts/dependencies.sh HYOS_LINEAGE_VENDOR_*). When the
+      # pinned nightly has no such copy, lineage_vendor.sh downloads it from HYOS_LINEAGE_VENDOR_URL (the
+      # official mirror) in the extract step; both paths check its SHA-256.
+      - name: LineageOS vendor (pinned copy, when kept)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -132,7 +142,10 @@ jobs:
           sum=$(sed -n 's/^HYOS_LINEAGE_VENDOR_SHA256=//p' scripts/dependencies.sh)
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
               -q ".[] | select(.draft) | .assets[] | select(.name == \"$name\") | .id" | head -1)
-          [[ -n $id ]] || { echo "::error::$name not found in the draft releases"; exit 1; }
+          if [[ -z $id ]]; then
+              echo "::notice::$name is not kept in a draft release: the extract step downloads it from the LineageOS mirror"
+              exit 0
+          fi
           mkdir -p out/downloads/lineage/y2s
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "out/downloads/lineage/y2s/$name"
           echo "$sum  out/downloads/lineage/y2s/$name" | sha256sum -c
@@ -190,7 +203,7 @@ jobs:
           cp -t out/artifact "$pkg"/kernel-slot/loader.img "$pkg"/kernel-slot/boot_slot.img
           (cd out/artifact && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           version=$(sed -n 's/^VERSION=//p' configs/version.conf)
-          echo "name=HyOS990-$DEVICE-$version-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "name=HyOS990-$DEVICE-$version-$(git rev-parse --short HEAD)${{ steps.keys.outputs.suffix }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -199,6 +212,14 @@ jobs:
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
+
+      # The job log is kept 90 days, the log artifact 7: the cause of the failure of 14/12 (run
+      # 49375154357) was lost with its artifact.
+      - name: End of the build log on failure
+        if: failure()
+        run: |
+          f=$(ls -t out/logs/build/*.log 2>/dev/null | head -1)
+          [[ -z $f ]] || { echo "== $f"; tail -n 120 "$f"; }
 
       - name: Logs on failure
         if: failure()

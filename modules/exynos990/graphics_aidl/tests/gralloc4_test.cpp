@@ -312,6 +312,19 @@ void addBuffers(Fake& f) {
     raw10.allocationSize = 5040 * 3024;
     raw10.fdSizes = {static_cast<size_t>(raw10.allocationSize)};
     f.buffers[6] = raw10;
+    // A GPU-only AFBC RGBA buffer whose layout has no row pitch.
+    Buffer afbc{7, 1, 1080, 2400, {}, 0, {}, {}};
+    afbc.planes.push_back({{{8, 0, 8}, {16, 8, 8}, {32, 16, 8}, {64, 24, 8}}, {0, 0, 0, 1088, 2400, 1 << 23, 1, 1}});
+    afbc.allocationSize = 1 << 23;
+    afbc.fdSizes = {1 << 23};
+    f.buffers[7] = afbc;
+}
+
+bool readStride(const AIMapper* m, buffer_handle_t b, uint32_t* stride) {
+    const int32_t size = m->v5.getStandardMetadata(b, kStride, nullptr, 0);
+    if (size <= 0) return false;
+    std::vector<uint8_t> v(static_cast<size_t>(size));
+    return m->v5.getStandardMetadata(b, kStride, v.data(), v.size()) == size && decodeStandardU32(v, kStride, stride);
 }
 
 std::vector<uint8_t> metadata(const AIMapper* m, buffer_handle_t b, int64_t type, int32_t* result) {
@@ -382,15 +395,27 @@ void mapperChecks() {
     const int32_t needed = m->v5.getStandardMetadata(h[1], kWidth, small, sizeof(small));
     CHECK(needed > 8 && small[0] == 0xAB, "short destination: size %d returned, nothing written", needed);
 
-    // STRIDE from the first plane.
-    const std::map<int, uint64_t> strides = {{1, 1984}, {2, 1920}, {3, 4032}, {4, 1 << 20}, {5, 1088}};
+    // STRIDE: a uint32_t from the first plane; Arm's byte-stride rule for RAW10; the width without a
+    // row pitch (AFBC). The allocator returns the same value for the same buffer.
+    const std::map<int, uint32_t> strides = {{1, 1984}, {2, 1920}, {3, 4032}, {4, 1 << 20}, {5, 1088}, {6, 5040},
+                                             {7, 1080}};
+    const int32_t strideSize = 8 + static_cast<int32_t>(strlen(kStandardName)) + 8 + 4;
     for (const auto& [id, expected] : strides) {
-        uint64_t stride = 0;
-        CHECK(readInteger(m, h[id], kStride, &stride) && stride == expected, "format 0x%x: STRIDE %llu (expected %llu)",
-              fake.buffers[id].format, static_cast<unsigned long long>(stride), static_cast<unsigned long long>(expected));
+        uint32_t stride = 0;
+        CHECK(m->v5.getStandardMetadata(h[id], kStride, nullptr, 0) == strideSize && readStride(m, h[id], &stride) &&
+                  stride == expected,
+              "format 0x%x: STRIDE %u, 4-byte value (expected %u)", fake.buffers[id].format, stride, expected);
+        native_handle_t* r = fake.raw(id);
+        const uint32_t allocated = allocationStride(&fake, r, 77);
+        CHECK(allocated == stride, "format 0x%x: the allocator returns the same stride (%u)", fake.buffers[id].format,
+              allocated);
+        native_handle_close(r);
+        native_handle_delete(r);
     }
-    CHECK(m->v5.getStandardMetadata(h[6], kStride, nullptr, 0) == -AIMAPPER_ERROR_UNSUPPORTED,
-          "RAW10: STRIDE unsupported (no whole-byte sample)");
+    native_handle_t* stranger = native_handle_create(0, 1);
+    stranger->data[0] = 99;
+    CHECK(allocationStride(&fake, stranger, 77) == 77, "allocator: Arm's stride kept when the buffer cannot be imported");
+    native_handle_delete(stranger);
     AIMapper_MetadataType strideType{kStandardName, kStride};
     CHECK(m->v5.getMetadata(h[3], strideType, nullptr, 0) == m->v5.getStandardMetadata(h[3], kStride, nullptr, 0),
           "getMetadata with the standard name goes through getStandardMetadata");
@@ -499,8 +524,8 @@ void mapperChecks() {
               dump.entries[0].second == kWidth,
           "dumpBuffer reports each entry");
     Dump everything;
-    CHECK(m->v5.dumpAllBuffers(onBegin, onEntry, &everything) == AIMAPPER_ERROR_NONE && everything.begins == 6 &&
-              everything.entries.size() == 12,
+    CHECK(m->v5.dumpAllBuffers(onBegin, onEntry, &everything) == AIMAPPER_ERROR_NONE && everything.begins == 7 &&
+              everything.entries.size() == 14,
           "dumpAllBuffers: one begin per imported buffer (%d)", everything.begins);
 
     // Free: every import released; a second free fails.

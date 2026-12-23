@@ -16,6 +16,7 @@
 #include <sys/system_properties.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -66,6 +67,18 @@ g4::Request requestOf(const BufferDescriptorInfo& info) {
     return r;
 }
 
+// The stride of the result is the one the Stable-C mapper answers for STRIDE (allocator4_logic.h);
+// a difference from Arm's is logged (the first 32 times), for the device checks.
+uint32_t resultStride(g4::Backend* backend, uint32_t armStride, const std::vector<native_handle_t*>& buffers,
+                      int32_t format) {
+    static std::atomic<int> logged{0};
+    const uint32_t own = g4::allocationStride(backend, buffers.empty() ? nullptr : buffers.front(), armStride);
+    if (own != armStride && logged.fetch_add(1) < 32)
+        __android_log_print(5, "HyosAllocator4", "format 0x%x: stride %u from the plane layout, Arm's %u", format,
+                            own, armStride);
+    return own;
+}
+
 // The handles' descriptors move into the parcelables (no extra dup); the handles are deleted.
 void toResult(uint32_t stride, std::vector<native_handle_t*>& buffers, AllocationResult* result) {
     result->stride = static_cast<int32_t>(stride);
@@ -95,7 +108,7 @@ class Allocator4 final : public allocator::BnAllocator {
         const g4::Failure f = g4::failureOf(
                 backend_->allocateDescriptor(descriptor, static_cast<uint32_t>(count), &stride, &buffers));
         if (f != g4::Failure::kNone) return failed(f, "gralloc 4 allocation (descriptor) failed");
-        toResult(stride, buffers, result);
+        toResult(resultStride(backend_, stride, buffers, -1), buffers, result);
         return ndk::ScopedAStatus::ok();
     }
 
@@ -113,7 +126,7 @@ class Allocator4 final : public allocator::BnAllocator {
                                 d.height, d.format, static_cast<unsigned long long>(d.usage), count);
             return failed(f, "gralloc 4 allocation failed");
         }
-        toResult(stride, buffers, result);
+        toResult(resultStride(backend_, stride, buffers, d.format), buffers, result);
         return ndk::ScopedAStatus::ok();
     }
 

@@ -163,16 +163,39 @@ inline bool decodePlaneLayouts(const std::vector<uint8_t>& bytes, std::vector<Pl
     return reader.done();
 }
 
-// The stride in pixels of the first plane, as AllocationResult::stride gives it: the row pitch in
-// bytes over the bytes per sample (one byte for the luma of the YUV formats and for BLOB).
-inline bool strideFromPlaneLayouts(const std::vector<uint8_t>& bytes, uint64_t* stride) {
-    std::vector<PlaneLayout> planes;
-    if (!decodePlaneLayouts(bytes, &planes) || planes.empty()) return false;
-    const PlaneLayout& p = planes.front();
-    if (p.sampleIncrementInBits <= 0 || p.strideInBytes <= 0 || (p.strideInBytes * 8) % p.sampleIncrementInBits)
-        return false;
-    *stride = static_cast<uint64_t>(p.strideInBytes * 8 / p.sampleIncrementInBits);
+// STRIDE is a uint32_t (StandardMetadataType.aidl) and must equal AllocationResult::stride: the
+// HyperOS libui (Gralloc5Mapper::validateBufferSize) refuses an imported buffer whose STRIDE differs
+// from the stride it was allocated with. Gralloc 4 has no STRIDE, so the Stable-C mapper and the
+// AIDL allocator over it both take it from this one function, on the same PLANE_LAYOUTS: the pixel
+// stride of the first plane (row pitch over bytes per sample, which is Arm's alloc_width for linear
+// formats); the row pitch itself when the plane has no whole sample size (Arm's rule for RAW10 and
+// RAW12: pixel stride = byte stride); the width when there is no usable layout (AFBC).
+inline std::vector<uint8_t> encodeStandardU32(int64_t type, uint32_t value) {
+    MetadataWriter writer;
+    writer.standardHeader(type);
+    std::vector<uint8_t>& bytes = writer.bytes();
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(&value);
+    bytes.insert(bytes.end(), p, p + sizeof(value));
+    return std::move(bytes);
+}
+
+inline bool decodeStandardU32(const std::vector<uint8_t>& bytes, int64_t type, uint32_t* value) {
+    if (bytes.size() < sizeof(*value)) return false;
+    const size_t header = bytes.size() - sizeof(*value);
+    MetadataReader reader(bytes.data(), header);
+    if (!reader.standardHeader(type) || !reader.done()) return false;
+    memcpy(value, bytes.data() + header, sizeof(*value));
     return true;
+}
+
+inline uint32_t strideFor(const std::vector<uint8_t>& planeLayouts, uint32_t width) {
+    std::vector<PlaneLayout> planes;
+    if (!decodePlaneLayouts(planeLayouts, &planes) || planes.empty()) return width;
+    const PlaneLayout& p = planes.front();
+    if (p.strideInBytes <= 0 || p.strideInBytes > INT32_MAX) return width;
+    if (p.sampleIncrementInBits > 0 && (p.strideInBytes * 8) % p.sampleIncrementInBits == 0)
+        return static_cast<uint32_t>(p.strideInBytes * 8 / p.sampleIncrementInBits);
+    return static_cast<uint32_t>(p.strideInBytes);
 }
 
 }  // namespace hyos::gralloc4

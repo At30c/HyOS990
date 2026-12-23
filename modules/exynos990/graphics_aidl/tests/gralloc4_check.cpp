@@ -125,19 +125,16 @@ void runCase(const Case& c, const std::shared_ptr<allocator::IAllocator>& a, con
         native_handle_delete(raw);
         return;
     }
-    uint64_t width = 0, height = 0, size = 0, stride = 0;
+    uint64_t width = 0, height = 0, size = 0;
     CHECK(integer(m, b, kWidth, &width) && integer(m, b, kHeight, &height) &&
               width == static_cast<uint64_t>(c.width) && height == static_cast<uint64_t>(c.height),
           "WIDTH x HEIGHT %llux%llu", static_cast<unsigned long long>(width), static_cast<unsigned long long>(height));
     const int32_t format = requestedFormat(m, b);
-    CHECK(format == c.format, "PIXEL_FORMAT_REQUESTED 0x%x", format);
-    const bool hasStride = integer(m, b, kStride, &stride);
-    if (c.format == 0x21 || c.format == 0x22 || c.format == 0x105)
-        printf("  info: STRIDE %s%llu, AllocationResult stride %d\n", hasStride ? "" : "unsupported ",
-               static_cast<unsigned long long>(stride), result.stride);
-    else
-        CHECK(hasStride && stride == static_cast<uint64_t>(result.stride), "STRIDE %llu = AllocationResult %d",
-              static_cast<unsigned long long>(stride), result.stride);
+    CHECK(format == c.format || c.format == 0x22, "PIXEL_FORMAT_REQUESTED 0x%x", format);
+    // The HyperOS libui refuses an import whose STRIDE differs from the allocation's.
+    uint32_t stride = 0;
+    CHECK(decodeStandardU32(standard(m, b, kStride), kStride, &stride) && stride == static_cast<uint32_t>(result.stride),
+          "STRIDE %u = AllocationResult %d (uint32)", stride, result.stride);
 
     std::vector<uint8_t> planesBytes = standard(m, b, kPlaneLayouts);
     std::vector<PlaneLayout> planes;

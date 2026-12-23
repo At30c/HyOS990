@@ -205,12 +205,19 @@ int32_t getStandardMetadata(buffer_handle_t buffer, int64_t type, void* destinat
     Backend* b = backend();
     if (!buffer || !b) return -AIMAPPER_ERROR_BAD_BUFFER;
     std::vector<uint8_t> value;
-    int32_t e = getValue(b, buffer, {kStandardName, type}, &value);
-    if (type == kStride && (e == kUnsupported || e == kBadValue)) {
-        uint64_t stride = 0;
-        e = getValue(b, buffer, {kStandardName, kPlaneLayouts}, &value);
-        if (e == kNone && !strideFromPlaneLayouts(value, &stride)) e = kUnsupported;
-        if (e == kNone) value = encodeStandardInteger(kStride, stride);
+    int32_t e;
+    if (type == kStride) {
+        // Always ours, never the backend's: it must be what allocator4_service.cpp returned.
+        uint64_t width = 0;
+        e = getValue(b, buffer, {kStandardName, kWidth}, &value);
+        if (e == kNone && !decodeStandardInteger(value, kWidth, &width)) e = kBadBuffer;
+        if (e == kNone) {
+            std::vector<uint8_t> planes;
+            if (getValue(b, buffer, {kStandardName, kPlaneLayouts}, &planes) != kNone) planes.clear();
+            value = encodeStandardU32(kStride, strideFor(planes, static_cast<uint32_t>(width)));
+        }
+    } else {
+        e = getValue(b, buffer, {kStandardName, type}, &value);
     }
     if (e != kNone) return -e;
     if (type == kAllocationSize) limitAllocationSize(buffer, &value);
