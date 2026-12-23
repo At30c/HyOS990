@@ -24,4 +24,9 @@ static_assert(__builtin_offsetof(ImageBuffer, plane) == 24 && __builtin_offsetof
 // hold or the hardware fails: the caller then mirrors on the CPU.
 bool mirrorImage(const ImageBuffer* src, ImageBuffer* dst, bool horizontal);
 
+// Copies src into dst on the MSCL (a 1:1 pass, exact: the identity phase of the filters,
+// src/hwscaler.h), with the same conditions as mirrorImage except the padding rule. Used for
+// mialgo2::PluginUtils::miCopyBuffer (service/copy_compat.cpp). False: the caller copies on the CPU.
+bool copyImage(const ImageBuffer* src, ImageBuffer* dst);
+
 }  // namespace hyos::micam

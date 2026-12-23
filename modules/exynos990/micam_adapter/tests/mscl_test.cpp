@@ -212,6 +212,25 @@ bool photoSteps(Buffer& src, int iterations) {
     printf("mirror in place: %s\n", refused ? "refused" : "NOT refused");
     ok = ok && refused;
 
+    // 6b. Plain 1:1 copy into another buffer (miCopyBuffer between the photo nodes, service/copy_compat.cpp).
+    if (!scale(nv21, out, 500)) {
+        printf("FAIL: 1:1 copy refused\n");
+        return false;
+    }
+    flipped.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+    bad = memcmp(flipped.data, before.data(), frameBytes) != 0;
+    flipped.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+    printf("4032x3024 copy: %s\n", bad == 0 ? "identical to the source" : "DIFFERS from the source");
+    ok = ok && bad == 0;
+    printf("  hardware %.2f ms per frame\n", timeMs(iterations, [&] { scale(nv21, out, 500); }));
+    printf("  CPU memcpy %.2f ms per frame\n", timeMs(iterations, [&] {
+               src.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+               flipped.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
+               memcpy(flipped.data, src.data, frameBytes);
+               flipped.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE);
+               src.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+           }));
+
     // 7. Information: a picture narrower (left-right) or shorter (top-bottom) than the buffer.
     for (Flip f : {Flip::kHorizontal, Flip::kVertical}) {
         const uint32_t w = f == Flip::kHorizontal ? W - 64 : W, h = f == Flip::kVertical ? H - 64 : H;

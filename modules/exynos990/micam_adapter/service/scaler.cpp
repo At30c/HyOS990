@@ -417,11 +417,9 @@ std::atomic<int> gScaled{0};
 constexpr uint32_t kYcbcr420 = 0x23;  // HAL_PIXEL_FORMAT_YCbCr_420_888
 constexpr uint32_t kNv21 = 0x11;      // HAL_PIXEL_FORMAT_YCrCb_420_SP
 
-}  // namespace
-
-namespace hyos::micam {
-
-bool mirrorImage(const ImageBuffer* src, ImageBuffer* dst, bool horizontal) {
+// A same-size pass of src into dst on the MSCL, plain or mirrored (mirrorImage, copyImage): both
+// semi-planar 4:2:0 (0x23 or 0x11; the chroma order is kept), different DMA-BUFs, not NV12M.
+bool sameSizePass(const ImageBuffer* src, ImageBuffer* dst, hyos::mscl::Flip flip) {
     if (src == nullptr || dst == nullptr || src->plane[0] == nullptr || dst->plane[0] == nullptr) return false;
     if (src->width != dst->width || src->height != dst->height || src->width < 16 || src->height < 16) return false;
     for (const uint32_t format : {src->format, dst->format})
@@ -431,16 +429,26 @@ bool mirrorImage(const ImageBuffer* src, ImageBuffer* dst, bool horizontal) {
     hyos::mscl::Frame fs, fd;
     int fds[4] = {-1, -1, -1, -1};
     bool ok = hardwareFrame(src, s, fs, &fds[0], &fds[1]) && hardwareFrame(dst, d, fd, &fds[2], &fds[3]);
-    // The picture has to fill the buffer in the mirrored direction: whether the MSCL mirrors inside
-    // the rect or across the whole buffer is not known yet (tests/mscl_test.cpp prints it), so no
-    // padding column (horizontal) or row (vertical) is allowed.
-    if (ok && horizontal) ok = fs.stride == src->width && fd.stride == dst->width;
-    if (ok && !horizontal) ok = fs.rows == src->height && fd.rows == dst->height;
-    ok = ok && hyos::mscl::mirror(fs, fd, horizontal ? hyos::mscl::Flip::kHorizontal : hyos::mscl::Flip::kVertical, 500);
+    // A mirrored picture has to fill the buffer in the mirrored direction: whether the MSCL mirrors
+    // inside the rect or across the whole buffer is not known yet (tests/mscl_test.cpp prints it),
+    // so no padding column (horizontal) or row (vertical) is allowed.
+    if (ok && flip == hyos::mscl::Flip::kHorizontal) ok = fs.stride == src->width && fd.stride == dst->width;
+    if (ok && flip == hyos::mscl::Flip::kVertical) ok = fs.rows == src->height && fd.rows == dst->height;
+    if (ok) ok = flip == hyos::mscl::Flip::kNone ? hyos::mscl::scale(fs, fd, 500) : hyos::mscl::mirror(fs, fd, flip, 500);
     for (int c : fds)
         if (c >= 0) close(c);
     return ok;
 }
+
+}  // namespace
+
+namespace hyos::micam {
+
+bool mirrorImage(const ImageBuffer* src, ImageBuffer* dst, bool horizontal) {
+    return sameSizePass(src, dst, horizontal ? hyos::mscl::Flip::kHorizontal : hyos::mscl::Flip::kVertical);
+}
+
+bool copyImage(const ImageBuffer* src, ImageBuffer* dst) { return sameSizePass(src, dst, hyos::mscl::Flip::kNone); }
 
 }  // namespace hyos::micam
 

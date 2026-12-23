@@ -248,6 +248,14 @@ swflip_so="$rodin/odm/lib64/camera/plugins/capture/com.xiaomi.plugin.swflip.so"
 if [[ -f $swflip_so ]] && ! grep -q "JUMP_SLOT.* $swflip_process" <<< "$("$tc/bin/llvm-readelf" -r "$swflip_so")"; then
     echo "Error: rodin's swflip no longer calls $swflip_process through its PLT (another rodin build?)." >&2; exit 1
 fi
+# The copies between the photo nodes on the MSCL: the service replaces PluginUtils::miCopyBuffer
+# (service/copy_compat.cpp), which the capture plugins (filter, watermark, swflip...) call through their PLT.
+micopy=_ZN7mialgo211PluginUtils12miCopyBufferEPNS_13MiImageBufferES2_
+grep -qx "$micopy" <<< "$service_exports" || { echo "Error: hyos_micam_service does not export $micopy." >&2; exit 1; }
+filter_so="$rodin/odm/lib64/camera/plugins/capture/com.xiaomi.plugin.filter.so"
+if [[ -f $filter_so ]] && ! grep -q "JUMP_SLOT.* $micopy" <<< "$("$tc/bin/llvm-readelf" -r "$filter_so")"; then
+    echo "Error: rodin's filter no longer calls $micopy through its PLT (another rodin build?)." >&2; exit 1
+fi
 # The engine customization library exports GetInstance only.
 [[ $("$tc/bin/llvm-nm" -D --defined-only "$custom" | awk '{print $3}') == GetInstance ]] || {
     echo "Error: libmialgoengine_custom.so must export GetInstance only." >&2; exit 1;
