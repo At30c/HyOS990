@@ -30,7 +30,8 @@ add_library(micamera_adapter SHARED
     "${MICAM_SOURCE_DIR}/src/provider.cpp"
     "${MICAM_SOURCE_DIR}/src/record_format.cpp"
     "${MICAM_SOURCE_DIR}/src/session.cpp"
-    "${MICAM_SOURCE_DIR}/src/tags.cpp")
+    "${MICAM_SOURCE_DIR}/src/tags.cpp"
+    "${MICAM_SOURCE_DIR}/src/yuv_copy.cpp")
 set_target_properties(micamera_adapter PROPERTIES OUTPUT_NAME micamera_adapter)
 target_link_options(micamera_adapter PRIVATE -Wl,-soname,libmicamera_adapter.so)
 # libcom.xiaomi.metadatautils (rodin): MiMetadata. libhardware, libcutils (port vendor): gralloc import.
@@ -50,6 +51,7 @@ add_executable(service "${MICAM_SOURCE_DIR}/service/main.cpp"
     "${MICAM_SOURCE_DIR}/service/swflip_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/copy_compat.cpp"
     "${MICAM_SOURCE_DIR}/service/dmabufheap_compat.cpp"
+    "${MICAM_SOURCE_DIR}/service/streambuffer_compat.cpp"
     "${MICAM_SOURCE_DIR}/src/hwscaler.cpp"
     "${MICAM_SOURCE_DIR}/service/camera_manager_test.cpp")
 # Test only: catches the exception of the interposed getCameraDevice (camera_manager_test.cpp).
@@ -119,6 +121,8 @@ target_link_options(service PRIVATE -Wl,--allow-shlib-undefined
     # The MIVI stack's DMA-BUF heap allocations on the legacy ION (service/dmabufheap_compat.cpp).
     -Wl,--export-dynamic-symbol=DmabufHeapAllocSystem
     -Wl,--export-dynamic-symbol=DmabufHeapAlloc
+    # The core's copies between stream buffers by layout (service/streambuffer_compat.cpp).
+    -Wl,--export-dynamic-symbol=_ZN5mihal18StreamBufferWraper23copyFromIdenticalFormatERKS0_NSt3__110shared_ptrI10MiMetadataEE
     -Wl,--export-dynamic-symbol=_ZNK5mihal13CameraManager15getCameraDeviceEi
     -Wl,--export-dynamic-symbol=_ZZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance
     -Wl,--export-dynamic-symbol=_ZGVZN7mialgo215MiaPlatformInfo11getInstanceEvE8instance

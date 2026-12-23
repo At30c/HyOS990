@@ -321,6 +321,14 @@ void dumpFrame(AHardwareBuffer* buffer, const char* path) {
     }
     AHardwareBuffer_Desc d;
     AHardwareBuffer_describe(buffer, &d);
+    // The chroma order the allocator gives this format (the HAL writes it whatever it is).
+    if (planes.planeCount >= 3 && planes.planes[1].data != nullptr && planes.planes[2].data != nullptr) {
+        const auto* cb = static_cast<const uint8_t*>(planes.planes[1].data);
+        const auto* cr = static_cast<const uint8_t*>(planes.planes[2].data);
+        printf("  layout of format 0x%x: Cb %s Cr (pixel stride %u, rows %u): %s\n", d.format, cb < cr ? "before" : "after",
+               planes.planes[1].pixelStride, planes.planes[1].rowStride,
+               planes.planes[1].pixelStride == 2 ? (cb < cr ? "NV12 (U-V)" : "NV21 (V-U)") : "planar");
+    }
     FILE* f = fopen(path, "we");
     if (f != nullptr) {
         // I420-like layout: Y rows, then U and V subsampled, read through the plane strides.

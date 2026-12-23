@@ -850,3 +850,9 @@ newest last.
   cooled, the MSCL copy: 600/600 frames, 3.5-3.9 ms on the MSCL, right colors. Then the MSCL client got the driver's
   frame rate QoS and context reuse: 12 MP jobs about twice as fast in `hyos_mscl_test`, preview passes unchanged (~3.5 ms). Details in `docs/micam-adapter.md` ("MPP and the Exynos image blocks", "Preview from the ISP").
   The bind mounts (adapter, `hyos_micam_service` from a tmpfs at `/mnt/hyos_kit`) go away at the next reboot.
+- Quick thumbnail (the owner's report: wrong colors right after the shutter, right in the gallery): red and blue were swapped
+  (dark red scene shown blue, mean RGB 19/22/31 against 22/14/15 in the preview). The core memcpys the NV21 quickview frame
+  into the app's YCbCr_420_888 stream, which the app reads as U-V; the service now makes that copy by layout in the app's
+  order on the MSCL. Tested with bind mounts: thumbnail 28/15/19 against the preview's 39/19/22, photo saved, no crash,
+  3.5-3.8 ms per quickview copy on the MSCL. The phone went from 37 to 77 °C (BIG) during the short test and was cooling
+  (65 °C) a minute after the camera closed.

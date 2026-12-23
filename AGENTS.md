@@ -8672,3 +8672,10 @@ before, none after); `tests/test_build.sh` passes.
   ~5 ms job from the device tree's tables) and contexts reused by shape. `hyos_mscl_test`: 12 MP jobs about twice as fast
   (e.g. copy 14.3 -> 6.5 ms, NV21 to NV12M 13.5 -> 6.2 ms, 12 MP to 1440x1080 9.7 -> 4.1 ms); the preview's 1.5 MP passes
   unchanged (~3.5 ms, already the lowest, most efficient level). Tested with the test tool and a 15 s preview.
+- Quick thumbnail colors (`service/streambuffer_compat.cpp`, new; `src/yuv_copy.cpp`, new, export `hyos_micam_yuv_copy`;
+  `configs/micam-adapter/CMakeLists.txt`; `scripts/micam_adapter_build.sh`): the thumbnail after the shutter had red and
+  blue swapped. The core's `copyFromIdenticalFormat` memcpys the quickview frame (0x11, V-U) into the app's YCbCr_420_888
+  stream, which the app reads as U-V. The service now defines that function: same-size semi-planar copies go by layout
+  (packed layout when the mapper has none), V-U for 0x11 and U-V for 0x23, on the MSCL (CPU fallback, rodin's copy for
+  anything else). Tested with bind mounts: the thumbnail has the preview's tint, photo saved, the quickview copies take
+  3.5-3.8 ms on the MSCL instead of a CPU memcpy. The probe also prints the measured chroma order of each format.

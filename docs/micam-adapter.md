@@ -1074,7 +1074,8 @@ Eighth series (06/12/2026, the scaler leaves the kit; logs
 
 The owner's test of the photo build (vendor `c5eb79f2…`) found: tap to focus crashed the app,
 video did not open, beauty crashed the app, exposure compensation only flickered, zoom did
-nothing, and the quick thumbnail had wrong colors (the gallery photo was right). Runs in
+nothing, and the quick thumbnail had wrong colors (the gallery photo was right; fixed on 23/12/2026, see "The quick
+thumbnail's colors"). Runs in
 `out/micam-vendor/y2slte/test-logs/20261206T15*`.
 
 1. Tap to focus: the Samsung HAL sends `afState` in a partial result without `afMode`, and the
@@ -1716,6 +1717,35 @@ REQBUFS, S_FMT, STREAMON). `hyos_mscl_test 20` (ms per job, before -> after): 40
 NV12M 12 MP 13.5 -> 6.2, in-place swap 6.8 -> 6.0, top-bottom mirror 14.1 -> 6.2, 12 MP copy 14.3 -> 6.5. The preview's two
 1.5 MP passes stay at ~3.3-4 ms: at the lowest level (they need ~65 MHz), which is also the efficient one, since a higher
 level renewed every 33 ms would keep the memory clock at its top while the camera is open.
+
+### The quick thumbnail's colors (23/12/2026)
+
+The thumbnail the camera app shows right after the shutter had red and blue swapped (a dark red scene showed blue); it
+became right only when the gallery opened the saved photo. It does not come from the photo pipeline: the core's
+`[EarlyPic]` takes the anchor frame of its quickview queue (format 0x11, a copy of the preview the engine wrote) and
+`mihal::StreamBufferWraper::copyFromImpl` fills the app's YUV stream (1440x1080 YCbCr_420_888, 0x23) with it. From the
+disassembly of `libmicamera_hal_core.so`, `copyFromImpl` dispatches on the destination (`w23`) and source (`w24`) stream
+formats: 0x11 into 0x23 goes to `copyFromIdenticalFormat`, which maps both ImageBuffers (`processData`:
+`GraphicBufferMapper::getAllocationSize`, then lock) and copies min(size) bytes with one `memcpy`; the same function copies
+every preview frame into the quickview queue (0x11 into 0x11). Both buffers are a packed 1440x1080 in one DMA-BUF here
+(2334720 bytes, pitch 1440, chroma right after the luma, plus a 12288-byte metadata fd), so the bytes landed in place, but
+in V-U order, while the app reads its 0x23 stream as U-V, the Xiaomi stack's convention for that format (the photo frames
+already follow it, `swapChroma` in `src/gralloc.cpp`).
+
+- `service/streambuffer_compat.cpp`: the service defines `copyFromIdenticalFormat` (exported, so the core's PLT binds to
+  it). For two semi-planar 4:2:0 frames of the same size (0x11 or 0x23) with status OK it waits for the destination's
+  acquire fence (the core's `waitAndCloseAcquireFence`) and has the adapter copy by layout, V-U for 0x11 and U-V for 0x23;
+  anything else, and any failure, goes to rodin's function. Fields used: +64 the buffer status, +68 the acquire fence,
+  +112 the `mihal::ImageBuffer`; the ImageBuffer getters are the core's exported functions.
+- `src/yuv_copy.cpp` (exported `hyos_micam_yuv_copy`): each plane where its buffer's layout says, from the mapper's
+  PLANE_LAYOUTS or, when the mapper has none (the core's buffers, imported by libui, get none from `yuvPlanesOf`), the packed
+  layout of a DMA-BUF too small for a wider pitch; one 1:1 MSCL pass (NV21 to NV12 when the orders differ), the CPU when
+  the MSCL refuses. Each distinct pair of layouts is logged once.
+- Device (bind mounts, rear camera): the thumbnail now has the preview's tint (mean RGB of the thumbnail 28/15/19 against
+  39/19/22 for the preview; 19/22/31 before), the photo is saved as before, no crash. The quickview copies left the CPU:
+  3.5-3.8 ms each on the MSCL (about 30 a second while the preview runs).
+- Still to do: `yuvPlanesOf` has no answer for buffers imported by libui; the packed rule covers the 1440x1080 streams,
+  other sizes with a wider pitch still go to rodin's copy.
 
 ## Hardware JPEG (SMFC, 22/12/2026)
 

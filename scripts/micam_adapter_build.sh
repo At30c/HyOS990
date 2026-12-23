@@ -227,8 +227,9 @@ done
 # Anything else exported would be a hidden-visibility mistake, except hyos_micam_fusion_zoom
 # (the requested Samsung zoom, read by our fusion plugins in the same process) and
 # hyos_micam_fusion_crop (the zoom past the HAL crop per buffer, read by the service scaler) and
-# hyos_micam_anchor_copy (the preview the ISP wrote for a buffer's frame, copied by the service scaler).
-extra=$(grep -vxE "GetInstance|hyos_micam_fusion_zoom|hyos_micam_fusion_crop|hyos_micam_anchor_copy|$core_import" <<< "$exports" || true)
+# hyos_micam_anchor_copy (the preview the ISP wrote for a buffer's frame, copied by the service scaler) and
+# hyos_micam_yuv_copy (the core's copies between stream buffers by layout, service/streambuffer_compat.cpp).
+extra=$(grep -vxE "GetInstance|hyos_micam_fusion_zoom|hyos_micam_fusion_crop|hyos_micam_anchor_copy|hyos_micam_yuv_copy|$core_import" <<< "$exports" || true)
 [[ -z $extra ]] || { echo "Error: unexpected exports:" >&2; echo "$extra" >&2; exit 1; }
 # The service loads rodin's libui first (NEEDED order), so every libui.so in the process is it.
 "$tc/bin/llvm-readelf" -d "$service" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | head -n 1 | grep -qx libui.so || {
