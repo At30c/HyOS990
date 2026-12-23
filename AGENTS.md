@@ -8565,3 +8565,63 @@ before, none after); `tests/test_build.sh` passes.
   package, 13 GB), downloaded with aria2c and verified by the downloader's MD5.
 - Not extracted: `out/` has 23 GB free and the extraction needs about 17 to 20 GB, which would leave too little for the
   0.4.1 build. The owner has to free space in `out/` first (nothing was deleted).
+
+## 23/12/2026 — AIDL allocator and Stable-C mapper over the HIDL gralloc 4.0 (branch bases-0.4.0, 0.4.1)
+
+- Reason: on 0.4.0 (LineageOS 19/12 vendor, Arm's HIDL allocator and mapper 4.0, no `gralloc.universal990`) the camera did
+  not open: `vendor/AIDL graphics` stepped aside on gralloc 4 and the MIVI core waits in `AServiceManager_waitForService` for
+  the AIDL allocator (backtrace of 22/12, cameraserver with 0 cameras). The owner chose to rebuild the chain over HIDL 4.0.
+- `modules/exynos990/graphics_aidl/src/gralloc4/`: `backend4.h` (plain C++ interface), `hidl4_backend.cpp` (Arm's
+  `-impl` libraries loaded in the process with `HIDL_FETCH_IMapper`/`HIDL_FETCH_IAllocator`), `mapper4.cpp` (Stable-C
+  mapper, metadata bytes passed through, STRIDE, raw handles by temporary import, ALLOCATION_SIZE at most the DMA-BUF in
+  `data[0]`, whole-buffer locks for an empty region, AIMapper fence ownership), `allocator4_service.cpp` with
+  `allocator4_logic.h` (AIDL allocator V2), `metadata4.h`. Details in `docs/aidl-graphics.md` ("The chain over gralloc 4").
+- STRIDE: a uint32_t that must equal `AllocationResult::stride` (the HyperOS libui refuses an import otherwise). Gralloc 4 has
+  none, so the mapper and the allocator both compute it with `strideFor()` from the buffer's WIDTH and PLANE_LAYOUTS (pixel
+  stride of plane 0; Arm's byte-stride rule for RAW10/12; the width without a row pitch); the allocator logs where it differs
+  from Arm's. The gralloc1 mapper wrote STRIDE on 8 bytes, which libui read only because it does not check the length.
+- Build: `scripts/graphics_build.sh` picks the variant from the port's vendor (`GRALLOC` = 4 in the result), fetches the
+  pinned `.hal` files (`HYOS_GRAPHICS4_SOURCE_PROJECTS`, LineageOS hardware/interfaces at the boot control commit),
+  generates headers with the audio build's hidl-gen and builds `configs/graphics/gralloc4/CMakeLists.txt` with the platform
+  libc++ ABI against the vendor's `libhidlbase`/`libutils`/`libcutils`/`libc++` (as the audio and gatekeeper HALs);
+  `clang++` added to the graphics group for the host test. `port/vendor/AIDL graphics/apply.sh` installs on either gralloc
+  and rebuilds when the result was built for the other one.
+- Checks: `tests/gralloc4_test.cpp` (host, in the build: fake Arm-like backend over YCbCr_420_888, NV12M, RAW16, BLOB,
+  RGBA_8888, RAW10 and an AFBC-like layout; PASS); ARM64 link with `--no-undefined` and the static symbol audit; the mapper
+  needs only `libhidlbase libutils libcutils liblog libc++` (a subset of Arm's mapper's own) and exports only
+  `AIMapper_loadIMapper` and `ANDROID_HAL_STABLEC_VERSION`; no `__ndk1` symbol. The SELinux rules exist in the 0.4.0 port
+  (allocator server add/find, servicemanager binder, plat service context; `libhidlbase`, `libutils`, `libcutils` are
+  `same_process_hal_file`). Device test tool `hyos_gralloc4_check` (result `test/`, not installed).
+- Commits `5785567` and `4fbd87c`. Not tested on a device.
+
+## 23/12/2026 — HyperOS nezha OS4.0.7.0.XPACNXM as the donor (branch bases-0.4.0)
+
+- Reason: the owner asked (23/12, morning) to delete the old version and use the new one now, so 0.4.1 carries it together
+  with the gralloc 4 chain (instead of a separate 0.4.2).
+- `out/` cleanup asked by the owner first (23 to 46 GB free): the unpublished 0.4.0 OTA ZIP and its publication parts,
+  the y2s kernel objects (the y2slte ROM serves both), the full rodin extraction (rebuilt by `blobs.sh` from
+  `out/blobs-archive` when needed), the 06/12 camera vendor image work directory (its test logs kept), the 20/12
+  temporaries, the `micam-stack-*` test variants and the November/early December kernel ZIPs. Kept: the 0.3.3 and 0.4.0
+  OTA bases, the 0.4.0 images, the 19/12 recovery ZIP the owner installed, kernels, tools and analyses.
+- Extracted into `out/extract-next` first (with VERSION=latest two nezha extractions stop the builder), then the 4.0.5.0
+  extraction was deleted (needed for the disk too) and 4.0.7.0 moved into `out/extract/hyperos/nezha/`; the downloaded
+  package stays for the first-stage ramdisk of the package stage.
+- `blobs/nezha/device-blob.conf` points at the 4.0.7.0 package (odm OS4.0.7.0.XPACN, timestamp 1793786307); the portrait
+  files are identical (`blobs.sh update nezha`: proprietary-files.txt unchanged).
+- `libgui.so` is identical (Surface generation patch unchanged). `libmisurfaceflinger.so` changed, but `setPrivacyMode` is
+  the same code at the same addresses (only the `bl` targets moved with the PLT), so `system_ext/SurfaceFlinger privacy mode
+  cache` accepts both hashes.
+- The 0.4.0 images were saved as `out/ota/base/0.4.0` (the save-base format of `ota_publish.sh`, by hand so the 0.3.3 base
+  stays), hashes checked against the 0.4.0 OTA origin.
+- 0.4.1 built from base (`out/logs/build/20261223T101023Z.rj8xtr.log`, 37 min, code 0, 86 modules); the whole split policy
+  compiled with secilc as init does (OK). OTA: full A/B package 6.1 GB and incremental from 0.4.0 of 604 MB (larger than
+  usual: the new donor changed every HyperOS partition; system_dlkm went whole, the 0.4.0 base had none); parts and
+  manifest in `out/ota/y2slte/0.4.1/`, nothing published. Device steps in `devices/y2slte/AGENTS.md`.
+
+## 23/12/2026 — Actions build: test keys fallback, vendor from the mirror, log in the job
+
+- `.github/workflows/build.yml`: without `HYOS_RELEASE_KEYS` the build signs with the public test keys, warns and names the
+  artifact `...-testkeys` (it stopped before); the release keys never leave the owner's machine in this work (the secret
+  the owner created on 14/12 is only read). The LineageOS vendor comes from the official mirror when no draft release keeps
+  it (the 19/12 nightly); the last 120 lines of the build log go into the job log on failure (the cause of the 14/12
+  failure, run 49375154357, was lost with its 7-day artifact). `docs/ci.md` updated (with the command for the secret).

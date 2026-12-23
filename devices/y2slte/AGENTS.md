@@ -798,3 +798,28 @@ newest last.
 
 - Owner report. `HyosTouchAodOverlay` enabled, but the bool resolves false: nezha's `FrameworksResCommon_Sys` (priority 100,
   false) wins over ours (priority 10). Module fixed with priority 999 (root AGENTS). Confirmed: the fixed APK bound over the image copy by the temporary KernelSU module `/data/adb/modules/hyos_touchaod_test` (post-fs-data bind mount) made the bool true after a reboot and double tap woke the phone over the AOD (owner). Remove that module after installing an image with the fix (0.4.1).
+
+## 23/12/2026 — 0.4.1 built: HyperOS OS4.0.7.0 and the AIDL chain over gralloc 4 (branch bases-0.4.0)
+
+- `./build.sh y2slte --from base --to images` (log `out/logs/build/20261223T101023Z.rj8xtr.log`, 37 min, code 0): 86 modules,
+  HyperOS nezha OS4.0.7.0.XPACNXM as the donor, `vendor/AIDL graphics` installed "over the LineageOS gralloc 4" (mapper and
+  allocator identical to the graphics result, no gralloc1 backend library), both binary patches applied (libgui,
+  libmisurfaceflinger). The whole split policy compiled with secilc as init does (`-m -M true -G -N`, vendor 202604): OK.
+- OTA (`ota_payload.sh y2slte --base out/ota/base/0.4.0`, then `ota_publish.sh prepare`): full A/B package 6.1 GB
+  (`HyOS990_y2slte_0.4.1_ota.zip`, timestamp 1798022243) and incremental from 0.4.0 of 604 MB
+  (`HyOS990_y2slte_0.4.1_from_0.4.0_ota.zip`, md5 `1182b76f192847f39888a9afab7b1241`; system_dlkm went as a full
+  partition, the 0.4.0 base had none); parts and manifest in `out/ota/y2slte/0.4.1/`. Nothing published. The incremental
+  is much larger than 0.3.x's because the donor (4.0.5.0 to 4.0.7.0) changed under every HyperOS partition.
+- Not tested on the device. Tonight, after installing 0.4.1 through the Updater (local manifest, as 0.4.0):
+  1. Boot and screen: the phone reaches the lock screen; `adb shell service check android.hardware.graphics.allocator.IAllocator/default`
+     (found); `adb shell 'logcat -d -s HyosMapper4 HyosAllocator4 HyosGralloc4 | tail -30'` (no load error; any "stride ...
+     from the plane layout, Arm's ..." line names a format whose stride differs from Arm's, harmless by design).
+  2. `adb push out/graphics/y2slte-lineage/current/test/hyos_gralloc4_check /data/local/tmp/` then
+     `adb shell su -c 'LD_LIBRARY_PATH=/vendor/lib64 /data/local/tmp/hyos_gralloc4_check'`: PASS expected (NV12M may say
+     "info: allocation refused").
+  3. Camera: `adb shell dumpsys media.camera | grep -c 'Device '` (cameras listed), then preview, photo (rear and front) and
+     video in the app with `adb shell logcat -s HyosMicamAdapter HyosMscl HyosSwFlip HyosMiCopy HyosHwproc HyosJpeg`.
+  4. Then the camera hardware tools: `hyos_mscl_test 20`, `hyos_smfc_test`, `hyos_mfnr 4032 3024 6 3` (from
+     `out/micam-adapter/y2slte/current/test/`).
+  5. D2TW over the AOD with the image's own overlay: remove `/data/adb/modules/hyos_touchaod_test` and reboot first.
+- If the screen does not come up (a mapper problem would hit every app): the previous slot still holds 0.4.0.

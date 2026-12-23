@@ -60,6 +60,11 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
    nightly of `bases-0.4.0`), SHA-256 checked either way; the donor package stays for the
    first-stage ramdisk of the package stage; HyperOS packages download with aria2c over every
    Xiaomi host that answers (`scripts/downloader.sh`, the same logic as `scripts/blobs.sh`);
+4b. since 23/12/2026, the ShitBootloader's own dependencies (`scripts/dependencies.sh install` of that
+   repository: mkbootimg, `stb_truetype.h` and the Roboto font in its `out/tools`, with HyOS990's NDK
+   r25c as `SBL_NDK_DIR`, as `scripts/kernel_slot.sh` passes it). Run 51306292179 passed the downloads,
+   the extraction, kernel, port and images in about 55 minutes and stopped on them in the package stage
+   (the new job-log tail showed it); the 14/12 runs most likely stopped there too;
 5. the rodin camera blobs (`blobs.sh fetch rodin --local --prune`) and the global eSIM LPA
    (`lpa_global.sh fetch`: the global package pinned in `configs/lpa-global.conf`, the one of the
    0.2.9 LPA, because the catalog lists only the newest global builds and some come without an MD5;
