@@ -8625,3 +8625,9 @@ before, none after); `tests/test_build.sh` passes.
   the owner created on 14/12 is only read). The LineageOS vendor comes from the official mirror when no draft release keeps
   it (the 19/12 nightly); the last 120 lines of the build log go into the job log on failure (the cause of the 14/12
   failure, run 49375154357, was lost with its 7-day artifact). `docs/ci.md` updated (with the command for the secret).
+- Run 51306292179 (bases-0.4.0) passed kernel, port and images and stopped in the package stage on the ShitBootloader's own
+  dependencies (mkbootimg, `stb_truetype.h`, Roboto), which the runner never installed; new step "ShitBootloader
+  dependencies" (its `scripts/dependencies.sh install` with HyOS990's NDK r25c as `SBL_NDK_DIR`), commit 6e36942.
+- Run 51317742409: **first complete Actions build**, every step passed in 2 h 6 min (kernel to package and the full
+  OTA), signed with the release keys of the secret; artifact `HyOS990-y2slte-0.4.1-6e36942` (6.6 GB, kept until
+  30/12/2026).

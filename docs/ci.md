@@ -86,6 +86,11 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
 
 Running it on a branch: `gh workflow run build.yml --ref bases-0.4.0 -f device=y2slte -f sbl_ref=main`.
 
+First complete run: 51317742409 (23/12/2026, `bases-0.4.0` at 6e36942, 0.4.1 with HyperOS 4.0.7.0):
+every step passed in 2 h 6 min (kernel to package and the full OTA), signed with the release keys of
+the secret; artifact `HyOS990-y2slte-0.4.1-6e36942`, 6.6 GB. The local build of the same version
+took 37 min from base to images on a warm `out/` (no download, extraction or kernel).
+
 Releases (publishing to At30c/HyOS990-OTA) need their own
 workflow and a token with write access to that repository; not written yet (`docs/ota-updater.md`
 keeps the local release flow).
