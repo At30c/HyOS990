@@ -8536,3 +8536,32 @@ before, none after); `tests/test_build.sh` passes.
   (priority 10); the M21s donor does not set it.
 - `port/product/Touch low power during AOD`: overlay priority 999 (`overlay/AndroidManifest.xml`), reason in `compile.sh`.
   Details in `docs/d2tw-aod-samsung.md`. Confirmed on the S20+ the same night with the fixed APK bound by a temporary KernelSU module (owner: double tap wakes over the AOD).
+
+## 23/12/2026 — Copies between the photo nodes on the MSCL and MFNR on the GPU (branch bases-0.4.0)
+
+- Reason: the owner's direction of 22/12 (camera steps on the dedicated Exynos blocks, not the CPU, against lag and
+  heat), done in the free night window. Details in `docs/micam-adapter.md` ("Node copies on the MSCL and MFNR on the GPU").
+- Copies (commit `747a86a`): `service/copy_compat.cpp` defines `mialgo2::PluginUtils::miCopyBuffer` in
+  `hyos_micam_service`, which rodin's capture plugins (filter, watermark, swflip, movie effect, rawsuperlight) and
+  pluginutils call through their PLT; a same-size copy between two semi-planar 4:2:0 DMA-BUFs is one exact MSCL pass
+  (`copyImage`, `service/scaler.cpp`), anything else goes to rodin's function. Switch `hyos_mscl_software`.
+- MFNR: the full-resolution tile alignment and the 2×2 block merge of `plugins/hwproc/mfnr.cpp` run as OpenCL kernels
+  (`mfnr_kernels.cl`, embedded by CMake; `mfnr_cl.cpp`, `libOpenCL.so` by `dlopen`) through a new `Accelerator`
+  interface of `merge()`; the CPU does any step the GPU refuses or fails, and `/data/vendor/camera/hyos_mfnr_cpu` keeps
+  both on the CPU. The kernels use the CPU's integer arithmetic (the search cost is now `100 × SAD + samples ×
+  distance` on both), so the photo is the same bit for bit. New device tool `hyos_mfnr` (CPU vs GPU timing and
+  comparison) in the adapter's `test/`.
+- Checks: build steps `mfnr-cl-syntax` (host clang, `-x cl`) and `mfnr-cl-test` (the kernels compiled as C++ against the
+  CPU merge at three sizes with padded pitches: 0 bytes differ, same reference, offsets and weights; a refusing
+  accelerator gives the CPU result); the CPU host test still gives +5.8/+5.7 dB; `hyos_mscl_test` gained the 1:1 copy
+  case; full adapter build passed (`out/logs/micam_adapter_build/20261223T031502Z.aeB0ln.log`).
+- Pending: device tests (`hyos_mscl_test 20`, `hyos_mfnr 4032 3024 6 3`, photos with `logcat -s HyosMiCopy HyosHwproc`)
+  once 0.4.1 brings the camera back (the 0.4.0 MIVI core waits for the missing AIDL allocator).
+
+## 23/12/2026 — HyperOS nezha OS4.0.7.0.XPACNXM downloaded
+
+- Reason: the owner chose on 22/12 to move the port to the newest nezha CN build before the module cleanup.
+- `out/downloads/hyperos/nezha/nezha_images_OS4.0.7.0.XPACNXM_20261104.0000.00_17.0_cn_af9e5e3646.tgz` (Fastboot
+  package, 13 GB), downloaded with aria2c and verified by the downloader's MD5.
+- Not extracted: `out/` has 23 GB free and the extraction needs about 17 to 20 GB, which would leave too little for the
+  0.4.1 build. The owner has to free space in `out/` first (nothing was deleted).

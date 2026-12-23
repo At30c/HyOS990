@@ -9,6 +9,8 @@
 // 5. Merge: every 2x2 luma block (and its chroma sample) of a frame gets the weight
 //    1 below t0, 0 above t1, linear between, with t0/t1 from the noise of its brightness bin; the
 //    result is (reference + sum w*frame) / (1 + sum w).
+// The full-resolution step of 3 and step 5 try the Accelerator first (mfnr_cl.cpp, the same
+// integer arithmetic; mfnr_kernels.cl), per frame and per merge; any refusal falls back to the CPU.
 #include "mfnr.h"
 
 #include <algorithm>
@@ -87,29 +89,27 @@ double laplacianEnergy(const Plane& p) {
     return n ? static_cast<double>(sum) / static_cast<double>(n) : 0.0;
 }
 
-// Mean absolute difference of a[x, y] and b[x + dx, y + dy] over the rectangle, every step pixels.
-// The caller keeps every position inside both planes.
-double sad(const uint8_t* a, int as, const uint8_t* b, int bs, int x0, int y0, int w, int h, int dx, int dy,
-           int step) {
-    uint64_t s = 0, n = 0;
+// Sum of |a[x, y] - b[x + dx, y + dy]| over the rectangle, every step pixels. The caller keeps every
+// position inside both planes.
+uint64_t sad(const uint8_t* a, int as, const uint8_t* b, int bs, int x0, int y0, int w, int h, int dx, int dy,
+             int step) {
+    uint64_t s = 0;
     for (int y = y0; y < y0 + h; y += step) {
         const uint8_t* ra = a + static_cast<size_t>(y) * as;
         const uint8_t* rb = b + static_cast<size_t>(y + dy) * bs + dx;
         for (int x = x0; x < x0 + w; x += step) {
             int d = ra[x] - rb[x];
             s += static_cast<uint64_t>(d < 0 ? -d : d);
-            ++n;
         }
     }
-    return n ? static_cast<double>(s) / static_cast<double>(n) : 1e9;
+    return s;
 }
 
-struct Offset {
-    int dx = 0, dy = 0;
-};
-
 // Best offset of b against a within +-r around (cx, cy), over a rectangle of a that stays inside b
-// for every candidate (the rectangle is shrunk when needed).
+// for every candidate (the rectangle is shrunk when needed). Cost: the mean absolute difference plus
+// 0.01 per pixel of distance from the prediction (a slight preference for it breaks ties on flat
+// areas), compared exactly in integers: every candidate uses the same rectangle, so with n samples
+// mean + 0.01 * distance orders as 100 * sum + n * distance (the accelerator compares the same way).
 Offset search(const uint8_t* a, int as, const uint8_t* b, int bs, int pw, int ph, int x0, int y0, int w, int h,
               int cx, int cy, int r, int step) {
     int lo = std::max({0, -(cx - r)}), hi = std::max({0, cx + r});
@@ -118,12 +118,12 @@ Offset search(const uint8_t* a, int as, const uint8_t* b, int bs, int pw, int ph
     int rx1 = std::min(x0 + w, pw - hi), ry1 = std::min(y0 + h, ph - bot);
     Offset best{cx, cy};
     if (rx1 - rx0 < 4 || ry1 - ry0 < 4) return best;
-    double bestCost = 1e18;
+    const uint64_t samples = static_cast<uint64_t>((ry1 - ry0 + step - 1) / step) * ((rx1 - rx0 + step - 1) / step);
+    uint64_t bestCost = UINT64_MAX;
     for (int dy = cy - r; dy <= cy + r; ++dy) {
         for (int dx = cx - r; dx <= cx + r; ++dx) {
-            double c = sad(a, as, b, bs, rx0, ry0, rx1 - rx0, ry1 - ry0, dx, dy, step);
-            // A slight preference for the predicted offset breaks ties on flat areas.
-            c += 0.01 * (std::abs(dx - cx) + std::abs(dy - cy));
+            const uint64_t c = 100 * sad(a, as, b, bs, rx0, ry0, rx1 - rx0, ry1 - ry0, dx, dy, step) +
+                               samples * static_cast<uint64_t>(std::abs(dx - cx) + std::abs(dy - cy));
             if (c < bestCost) {
                 bestCost = c;
                 best = {dx, dy};
@@ -154,7 +154,7 @@ int sharpest(const std::vector<Image>& frames, double* scores) {
     return best;
 }
 
-bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads) {
+bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads, Accelerator* accelerator) {
     auto start = std::chrono::steady_clock::now();
     const int n = static_cast<int>(std::min<size_t>(frames.size(), kMaxFrames));
     if (n < 1) return false;
@@ -217,27 +217,65 @@ bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int
                 Offset g4 = search(a4.px.data(), a4.w, b4.px.data(), b4.w, a4.w, a4.h, m4, m4, a4.w - 2 * m4,
                                    a4.h - 2 * m4, 4 * g16.dx, 4 * g16.dy, kGlobalRefine4, 2);
                 align[i].global = {4 * g4.dx, 4 * g4.dy};
+                // The prediction of each tile from 1/4 (the tile with a 4 px margin), refined below.
                 align[i].tiles.resize(static_cast<size_t>(tilesX) * tilesY);
                 for (int ty = 0; ty < tilesY; ++ty) {
                     for (int tx = 0; tx < tilesX; ++tx) {
                         int x0 = tx * kTile, y0 = ty * kTile;
                         int tw = std::min(kTile, W - x0), th = std::min(kTile, H - y0);
-                        // 1/4: the tile with a 4 px margin.
                         int sx0 = std::max(0, x0 / 4 - 4), sy0 = std::max(0, y0 / 4 - 4);
                         int sw = std::min(a4.w, (x0 + tw) / 4 + 4) - sx0, sh = std::min(a4.h, (y0 + th) / 4 + 4) - sy0;
                         Offset o4 = search(a4.px.data(), a4.w, b4.px.data(), b4.w, a4.w, a4.h, sx0, sy0, sw, sh,
                                            g4.dx, g4.dy, kTileSearch4, 1);
-                        Offset o = search(R.y, R.stride, frames[i].y, frames[i].stride, W, H, x0, y0, tw, th,
-                                          4 * o4.dx, 4 * o4.dy, kTileSearch1, 2);
-                        // Keep the whole shifted tile inside the frame.
-                        o.dx = std::clamp(o.dx, -x0, W - (x0 + tw));
-                        o.dy = std::clamp(o.dy, -y0, H - (y0 + th));
-                        align[i].tiles[static_cast<size_t>(ty) * tilesX + tx] = o;
+                        align[i].tiles[static_cast<size_t>(ty) * tilesX + tx] = {4 * o4.dx, 4 * o4.dy};
                     }
                 }
             });
         }
         for (auto& t : pool) t.join();
+    }
+    // Full resolution (+-3 px, SAD on every second pixel): the accelerator, else the CPU.
+    {
+        std::vector<int> cpu;
+        int accelerated = 0;
+        for (int i = 0; i < n; ++i) {
+            if (i == ref) continue;
+            std::vector<Offset> aligned;
+            if (accelerator != nullptr &&
+                accelerator->alignTiles(R, frames[i], kTile, kTileSearch1, align[i].tiles, aligned) &&
+                aligned.size() == align[i].tiles.size()) {
+                align[i].tiles = std::move(aligned);
+                ++accelerated;
+            } else {
+                cpu.push_back(i);
+            }
+        }
+        st.acceleratedAlign = accelerated == n - 1;
+        std::vector<std::thread> pool;
+        for (int i : cpu)
+            pool.emplace_back([&, i] {
+                for (int ty = 0; ty < tilesY; ++ty)
+                    for (int tx = 0; tx < tilesX; ++tx) {
+                        int x0 = tx * kTile, y0 = ty * kTile;
+                        int tw = std::min(kTile, W - x0), th = std::min(kTile, H - y0);
+                        Offset& o = align[i].tiles[static_cast<size_t>(ty) * tilesX + tx];
+                        o = search(R.y, R.stride, frames[i].y, frames[i].stride, W, H, x0, y0, tw, th, o.dx, o.dy,
+                                   kTileSearch1, 2);
+                    }
+            });
+        for (auto& t : pool) t.join();
+        // Keep the whole shifted tile inside the frame.
+        for (int i = 0; i < n; ++i) {
+            if (i == ref) continue;
+            for (int ty = 0; ty < tilesY; ++ty)
+                for (int tx = 0; tx < tilesX; ++tx) {
+                    int x0 = tx * kTile, y0 = ty * kTile;
+                    int tw = std::min(kTile, W - x0), th = std::min(kTile, H - y0);
+                    Offset& o = align[i].tiles[static_cast<size_t>(ty) * tilesX + tx];
+                    o.dx = std::clamp(o.dx, -x0, W - (x0 + tw));
+                    o.dy = std::clamp(o.dy, -y0, H - (y0 + th));
+                }
+        }
     }
     for (int i = 0; i < n; ++i) {
         st.globalDx[i] = align[i].global.dx;
@@ -301,7 +339,22 @@ bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int
         if (t1q[b] <= t0q[b]) t1q[b] = t0q[b] + 1;
     }
 
-    // 5. Merge, by rows of tiles across the threads.
+    // 5. Merge: the accelerator, else by rows of tiles across the threads.
+    if (accelerator != nullptr) {
+        std::vector<std::vector<Offset>> offsets(n);
+        for (int i = 0; i < n; ++i) offsets[i] = align[i].tiles;
+        std::vector<uint64_t> weights;
+        const std::vector<Image> used(frames.begin(), frames.begin() + n);
+        if (accelerator->mergeBlocks(used, ref, kTile, offsets, t0q, t1q, out, weights) &&
+            weights.size() == static_cast<size_t>(n)) {
+            const double blocks = static_cast<double>(W / 2) * (H / 2);
+            for (int i = 0; i < n; ++i) st.meanWeight[i] = i == ref ? 1.0 : static_cast<double>(weights[i]) / 256.0 / blocks;
+            st.acceleratedMerge = true;
+            st.milliseconds =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            return true;
+        }
+    }
     std::vector<double> weightSum(static_cast<size_t>(n) * threads, 0.0);
     std::vector<uint64_t> blockCount(threads, 0);
     auto work = [&](int part) {

@@ -357,6 +357,25 @@ bool takeBalanced(const ImageParams& p) {
     return gBalanced.erase(inode) > 0;
 }
 
+// The GPU accelerator of the MFNR (mfnr_cl.cpp), one per process, created on first use; nullptr
+// when OpenCL is missing or with /data/vendor/camera/hyos_mfnr_cpu present (CPU only).
+const char kMfnrCpuSwitch[] = "/data/vendor/camera/hyos_mfnr_cpu";
+
+hyos::mfnr::Accelerator* mfnrAccelerator() {
+    static std::once_flag once;
+    static std::unique_ptr<hyos::mfnr::Accelerator> gpu;
+    if (access(kMfnrCpuSwitch, F_OK) == 0) return nullptr;
+    std::call_once(once, [] {
+        const char* error = nullptr;
+        gpu = hyos::mfnr::createOpenCl(&error);
+        if (gpu)
+            LOGI("mfnr: %s for the alignment and the merge", gpu->name());
+        else
+            LOGW("mfnr: no OpenCL (%s), merging on the CPU", error ? error : "?");
+    });
+    return gpu.get();
+}
+
 // One backend per process, shared by every Raw2Yuv node: the GPU, or the CPU when OpenCL is
 // missing or fails.
 std::mutex gBackendLock;
@@ -535,15 +554,18 @@ int HwprocPlugin::merge(std::vector<Frame>& frames, const ImageParams& outParams
         return 0;
     }
     hyos::mfnr::Stats st;
-    if (!hyos::mfnr::merge(images, out, &st, 8)) {
+    if (!hyos::mfnr::merge(images, out, &st, 8, mfnrAccelerator())) {
         LOGW("%s: merge refused (%zu frames %dx%d): copying the first frame", instance_.c_str(), images.size(),
              out.width, out.height);
         copyImage(images[0], out);
         return 0;
     }
     char line[512];
-    int len = snprintf(line, sizeof line, "%s: %d frames merged in %.0f ms, reference %d; sharpness/offset/weight:",
-                       instance_.c_str(), st.frames, st.milliseconds, st.reference);
+    int len = snprintf(line, sizeof line,
+                       "%s: %d frames merged in %.0f ms (alignment on the %s, merge on the %s), reference %d; "
+                       "sharpness/offset/weight:",
+                       instance_.c_str(), st.frames, st.milliseconds, st.acceleratedAlign ? "GPU" : "CPU",
+                       st.acceleratedMerge ? "GPU" : "CPU", st.reference);
     for (int i = 0; i < st.frames && len < static_cast<int>(sizeof line) - 40; ++i)
         len += snprintf(line + len, sizeof line - len, " [%.1f %+d,%+d %.2f]", st.sharpness[i], st.globalDx[i],
                         st.globalDy[i], st.meanWeight[i]);

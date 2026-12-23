@@ -1389,7 +1389,8 @@ result; `scripts/micam_stack.sh` installs it before the graphs are rewritten.
     global value, so a bin filled by a moving object keeps the ghost rejection.
   - Weight per 2×2 block: 1 below 1.5σ+1, 0 above 4σ+2, linear between. Chroma follows the
     luma weight with half the offset.
-  - Runs on 8 threads. Frames under 256 px, with odd sizes or with different sizes are refused,
+  - Runs on 8 threads (the full-resolution alignment and the merge on the GPU since 23/12: "MFNR on the GPU"
+    below). Frames under 256 px, with odd sizes or with different sizes are refused,
     and the first frame is copied instead.
 - **Output:** always written in the input's chroma order, whatever the output port format
   (`0x11` or `0x21` on the device). Before the plugin, the same `0x23` frames reached the filter,
@@ -1636,7 +1637,8 @@ the CPU steps they could take:
 | Front camera mirror (`swflip`) | MSCL (`V4L2_CID_HFLIP`, `VFLIP`, `ROTATE`), moved on 22/12 (below) | `/dev/video50` |
 | Lens distortion of the ultra-wide | GDC (`camera-pp/gdc`, firmware `gdc.bin`) | V4L2 m2m (camera-pp) |
 | JPEG size tuning | JSQZ (quantization tables from the image) | `/dev/jsqz` (`jsqz_device`) |
-| MFNR and RAW burst merge (`hwproc`) | GPU (OpenCL, as Raw2Yuv) or the NPU; no ISP path exposed for it | OpenCL / EDEN |
+| Copies between the photo nodes (`miCopyBuffer`) | MSCL (1:1 pass), moved on 23/12 (below) | `/dev/video50` |
+| MFNR and RAW burst merge (`hwproc`) | GPU (OpenCL, as Raw2Yuv) or the NPU; no ISP path exposed for it; the YUV MFNR alignment and merge moved to the GPU on 23/12 (below) | OpenCL / EDEN |
 
 The MFC block is the video codec (H.264, HEVC, VP9), already used by the recording through Codec2.
 
@@ -1671,7 +1673,7 @@ heat. After the JPEG, the two per-photo CPU passes the MSCL can do moved to it. 
 - **Limits.** The mirror takes only semi-planar 4:2:0 (0x23, 0x11), the same size in and out, two different buffers,
   and no padding in the mirrored direction (stride == width left-right, luma rows == height top-bottom) until the device
   test tells whether the MSCL mirrors inside the rect or across the buffer. With the mirror off, swflip's
-  `miCopyBuffer` stays a CPU copy, like the other node-to-node copies (a later step).
+  `miCopyBuffer` stays a CPU copy, like the other node-to-node copies (moved to the MSCL on 23/12, below).
 - **Switch.** `/data/vendor/camera/hyos_mscl_software` puts both steps back on the CPU (checked at most once a
   second, logged when it changes); the preview scaling is not affected.
 - **Checks.** Host test `tests/dmabuf_find_test.cpp` in the build (24 checks: the mapping, its offset and name, a new
@@ -1684,3 +1686,59 @@ heat. After the JPEG, the two per-photo CPU passes the MSCL can do moved to it. 
   the two `info:` lines tell whether the MSCL mirrors inside the rect. In the app: `logcat -s HyosMscl HyosSwFlip
   HyosMicamScaler HyosMicamAdapter`, with "chroma swapped to NV12 on the MSCL in N us" for every photo and "mirror on
   the MSCL" for a front photo.
+
+## Node copies on the MSCL and MFNR on the GPU (23/12/2026)
+
+The next two CPU steps of a photo, done in the owner's free night window. Neither is tested on the device: the camera of
+0.4.0 does not open until the AIDL allocator comes back (0.4.1).
+
+### Copies between the photo nodes
+
+- **What they were.** rodin's `mialgo2::PluginUtils::miCopyBuffer(dst, src)` (`libcom.xiaomi.pluginutils.so`,
+  disassembly) copies min(height) rows of min(stride) bytes per plane with `memcpy` (YUV 4:2:0 formats 0x11, 0x22, 0x23,
+  0x36; RAW16 and RAW10 as one plane; a few MediaTek formats) and returns 0, or -1 for an unknown format. A capture plugin
+  with nothing to do calls it through its PLT: filter without a filter, watermark off, swflip with the mirror off, movie
+  effect off, and `rawsuperlight_turbofusion`; pluginutils calls it through its own PLT too. Every photo crossed the graph
+  as several 12 MP copies.
+- **Now.** `service/copy_compat.cpp` defines the symbol in `hyos_micam_service`, which interposes the plugins' PLT calls
+  like `MiSwFlipPlugin::process`. A same-size copy between two semi-planar 4:2:0 DMA-BUFs (0x23 or 0x11; found from the
+  mapped addresses when the plugin hands no fds, `src/dmabuf_find.h`) is one MSCL pass (`copyImage`,
+  `service/scaler.cpp`), exact at 1:1 for the same reason as the in-place chroma swap. Anything else, and any failure,
+  calls rodin's own function (`dlopen` of pluginutils with `RTLD_NOLOAD`, then `dlsym`). rodin's memcpy plugin is not
+  affected: `scripts/micam_stack.sh` already renamed its import to `hyos_micam_resize`.
+- **Switch.** `/data/vendor/camera/hyos_mscl_software` keeps the copies on the CPU too. Log tag `HyosMiCopy` (counts and
+  the mean MSCL time).
+- **Checks.** The build checks the service export and the JUMP_SLOT of rodin's filter plugin; `hyos_mscl_test` gained a
+  1:1 copy case (6b), compared byte for byte, with the MSCL and `memcpy` times. Commit `747a86a`.
+
+### MFNR on the GPU
+
+- **What moved.** The two heavy steps of `plugins/hwproc/mfnr.cpp`, on the Mali through OpenCL (`mfnr_cl.cpp`, like
+  `raw2yuv_cl.cpp`: `libOpenCL.so` opened with `dlopen`, no link-time dependency):
+  - the full-resolution refinement of every 64×64 tile (±3 px around the 1/4-scale prediction), kernel `alignTiles`, one
+    work-item per tile;
+  - the merge of the 2×2 blocks (weights, luma and chroma sums, rounding), kernel `mergeBlocks`, one work-item per tile
+    column and block row, with one `atomic_add` per frame for the weight statistics.
+  BSS, the global alignment, the 1/4-scale tile predictions and the noise bins stay on the CPU (small images); the
+  predictions now run one thread per frame.
+- **Same result as the CPU.** The kernels use the CPU code's integer arithmetic, so the photo is the same bit for bit.
+  For that the search cost became an integer on the CPU as well: `100 × SAD + samples × distance` instead of
+  `mean + 0.01 × distance` (the same order, since every candidate of a tile compares the same number of samples). The
+  CPU host test still gives +5.8 and +5.7 dB with the same offsets and weights.
+- **Source.** `mfnr_kernels.cl` is plain OpenCL C in the common subset of C and C++ (scalar types, no vectors or local
+  memory). CMake embeds it as a string (`generated/mfnr_kernels_cl.h`, `file(READ)` and `file(CONFIGURE)`), and the host
+  test compiles the same file as C++ with the OpenCL qualifiers and `get_global_id` defined as plain C++.
+- **Fallback.** `merge()` takes an optional `Accelerator`. A step the GPU refuses or fails (no OpenCL, build error,
+  allocation, enqueue) runs on the CPU (the alignment frame by frame). The plugin creates the OpenCL accelerator once
+  per process. `/data/vendor/camera/hyos_mfnr_cpu` (checked for every photo) keeps both steps on the CPU. The
+  `HyosHwproc` line of each photo says "alignment on the GPU/CPU, merge on the GPU/CPU".
+- **Checks.** In the build:
+  - `mfnr-cl-syntax`: the kernels with the host clang (`-x cl -cl-std=CL1.2`), which also caught `half` used as a name;
+  - `mfnr-cl-test` (`tests/mfnr_cl_test.cpp`): the merge with the kernels run as C++ against the CPU merge at
+    1024×768×5, 1000×760×8 and 512×384×3 (padded pitches, `tests/mfnr_burst.h`). In all three: 0 bytes differ, the same
+    reference, offsets and frame weights, both steps on the accelerator, and a refusing accelerator gives the CPU result.
+  Full adapter build passed (`out/logs/micam_adapter_build/20261223T031502Z.aeB0ln.log`).
+- **Device test.** `adb push out/micam-adapter/y2slte/current/test/hyos_mfnr /data/local/tmp/` and
+  `adb shell su -c '/data/local/tmp/hyos_mfnr 4032 3024 6 3'` (width, height, frames, runs): a synthetic burst merged on
+  the CPU and on the GPU, with both times; PASS when 0 bytes differ, both steps ran on the GPU and the reference is the
+  same. Then a photo in the app with `logcat -s HyosHwproc`.

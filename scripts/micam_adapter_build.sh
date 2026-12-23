@@ -104,6 +104,13 @@ rm -rf -- "${out_dir:?}/misys-scratch"
 step mfnr-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/mfnr_test" \
     "$module/tests/mfnr_test.cpp" "$module/plugins/hwproc/mfnr.cpp"
 step mfnr-test-run "$out_dir/mfnr_test"
+# The GPU MFNR kernels (plugins/hwproc/mfnr_kernels.cl): OpenCL C syntax with the host clang, then the
+# same file compiled as C++ and driven as an accelerator, which must give the CPU merge byte for byte.
+step mfnr-cl-syntax clang -x cl -cl-std=CL1.2 -fsyntax-only -Xclang -finclude-default-header \
+    "$module/plugins/hwproc/mfnr_kernels.cl"
+step mfnr-cl-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/mfnr_cl_test" \
+    "$module/tests/mfnr_cl_test.cpp" "$module/plugins/hwproc/mfnr.cpp"
+step mfnr-cl-test-run "$out_dir/mfnr_cl_test"
 # The RAW16 burst merge of the super night node on a synthetic dark Bayer burst (same checks, plus
 # the colour filter phase).
 step rawmerge-test g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -o "$out_dir/rawmerge_test" \
@@ -182,6 +189,7 @@ hwproc="$objects/com.xiaomi.plugin.hwproc.so"
 capbokeh="$objects/com.xiaomi.plugin.capbokeh.so"
 capdepth="$objects/com.xiaomi.plugin.capdepth.so"
 raw2yuv="$objects/hyos_raw2yuv"
+mfnr_tool="$objects/hyos_mfnr"
 neuron="$objects/libneuron_runtime.8.so"
 nezha_adapter="$objects/libhyos_nezha.so"
 fusions=("$objects/libtriplepreview_interface.so" "$objects/libtriplecapture_interface.so")
@@ -196,7 +204,7 @@ done
 
 # 5. Static audit: architecture, no NDK runtime or search path, the exact exports the framework
 # looks up, and every platform symbol exported by the port (or the rodin provider library).
-for binary in "$library" "$service" "$probe" "$mscl_test" "$smfc_test" "$misys" "$custom" "$hwproc" "$raw2yuv" "$neuron" \
+for binary in "$library" "$service" "$probe" "$mscl_test" "$smfc_test" "$misys" "$custom" "$hwproc" "$raw2yuv" "$mfnr_tool" "$neuron" \
               "$nezha_adapter" "$capbokeh" "$capdepth" "${fusions[@]}"; do
     header=$("$tc/bin/llvm-readelf" -h "$binary")
     [[ $header == *ELF64* && $header == *AArch64* ]] || { echo "Error: $binary is not ARM64." >&2; exit 1; }
@@ -295,7 +303,7 @@ bionic="$tc/sysroot/usr/lib/aarch64-linux-android/$HYOS_CAMERA_API"
 "$tc/bin/llvm-readelf" --dyn-syms --wide "$link"/*.so "$library" "$bionic"/lib{c,m,dl}.so | \
     awk '$7 != "UND" && ($5 == "GLOBAL" || $5 == "WEAK") { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-available.txt"
-"$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$mscl_test" "$smfc_test" "$custom" "$misys" "$hwproc" "$raw2yuv" "$neuron" \
+"$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$mscl_test" "$smfc_test" "$custom" "$misys" "$hwproc" "$raw2yuv" "$mfnr_tool" "$neuron" \
     "$nezha_adapter" "$capbokeh" "$capdepth" "${fusions[@]}" | \
     awk '$7 == "UND" && ($5 == "GLOBAL" || $5 == "WEAK") && $8 != "" { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-required.txt"
@@ -326,7 +334,7 @@ cp -- "$service" "$misys" "$published/vendor/bin/hw/"
 # kit's /odm/lib64 for the ArcSoft super night test) are test tools: outside vendor/, never
 # installed by the port.
 mkdir -p "$published/test"
-cp -- "$probe" "$mscl_test" "$smfc_test" "$raw2yuv" "$neuron" "$published/test/"
+cp -- "$probe" "$mscl_test" "$smfc_test" "$raw2yuv" "$mfnr_tool" "$neuron" "$published/test/"
 cp -- "$module/hyos_micam.conf" "$published/vendor/etc/"
 {
     printf 'libmicamera_adapter.so, libmialgoengine_custom.so, com.xiaomi.plugin.hwproc.so,\n'
