@@ -8701,3 +8701,5 @@ before, none after); `tests/test_build.sh` passes.
   (`returnStreamBuffers`, `returnPendingMirrors`). Checked: two photos in a session, 0 buffers left, the core's
   `ImageBuffer` total at 0. The mirror stream's copy of every preview frame (CPU, 10-13 ms, ~24/s) moved to the MSCL
   (~9 ms, CPU free, preview 29-30 fps). Details in `docs/micam-adapter.md`.
+- MFNR default on the CPU (`plugins/hwproc/plugin.cpp`, owner's decision): 0.5-0.8 s a photo against 2.7-2.9 s on the
+  GPU; `/data/vendor/camera/hyos_mfnr_gpu` puts it back on the GPU (the old `hyos_mfnr_cpu` switch is gone). Checked: 520 ms.

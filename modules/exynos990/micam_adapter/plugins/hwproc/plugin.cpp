@@ -387,14 +387,16 @@ bool takeBalanced(const ImageParams& p) {
     return gBalanced.erase(inode) > 0;
 }
 
-// The GPU accelerator of the MFNR (mfnr_cl.cpp), one per process, created on first use; nullptr
-// when OpenCL is missing or with /data/vendor/camera/hyos_mfnr_cpu present (CPU only).
-const char kMfnrCpuSwitch[] = "/data/vendor/camera/hyos_mfnr_cpu";
+// The GPU accelerator of the MFNR (mfnr_cl.cpp), one per process, created on first use, only with
+// /data/vendor/camera/hyos_mfnr_gpu present; nullptr (the CPU) otherwise or when OpenCL is missing.
+// The CPU is the default since 23/12/2026 (owner's decision): a 6-frame 4032x3024 burst merged in
+// 0.5-0.8 s on the CPU against 2.7-2.9 s on the Mali-G77, which also warmed the phone more.
+const char kMfnrGpuSwitch[] = "/data/vendor/camera/hyos_mfnr_gpu";
 
 hyos::mfnr::Accelerator* mfnrAccelerator() {
     static std::once_flag once;
     static std::unique_ptr<hyos::mfnr::Accelerator> gpu;
-    if (access(kMfnrCpuSwitch, F_OK) == 0) return nullptr;
+    if (access(kMfnrGpuSwitch, F_OK) != 0) return nullptr;
     std::call_once(once, [] {
         const char* error = nullptr;
         gpu = hyos::mfnr::createOpenCl(&error);

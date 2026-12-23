@@ -1777,8 +1777,7 @@ primary, 10-13 ms a frame, about 24 a second (a third of a big core and ~1 GB/s 
 It now goes through `hyos_micam_yuv_copy` (a 1:1 MSCL pass, the bytes kept in their order, the CPU
 copy as the fallback): about 9 ms a frame on the MSCL, which it shares with the anchor and quickview
 copies; the preview stayed at 29-30 fps and the photo saved. The same session timed the multi-frame
-merge of a 6-frame burst: 0.5-0.8 s on the CPU against 2.7-2.9 s on the GPU (the default stays the
-GPU until the owner decides).
+merge of a 6-frame burst: 0.5-0.8 s on the CPU against 2.7-2.9 s on the GPU (the CPU became the default the same evening, owner's decision).
 
 ## Hardware JPEG (SMFC, 22/12/2026)
 
@@ -1940,8 +1939,10 @@ The next two CPU steps of a photo, done in the owner's free night window. Neithe
   test compiles the same file as C++ with the OpenCL qualifiers and `get_global_id` defined as plain C++.
 - **Fallback.** `merge()` takes an optional `Accelerator`. A step the GPU refuses or fails (no OpenCL, build error,
   allocation, enqueue) runs on the CPU (the alignment frame by frame). The plugin creates the OpenCL accelerator once
-  per process. `/data/vendor/camera/hyos_mfnr_cpu` (checked for every photo) keeps both steps on the CPU. The
-  `HyosHwproc` line of each photo says "alignment on the GPU/CPU, merge on the GPU/CPU".
+  per process. Since 23/12/2026 (evening, owner's decision) the CPU is the default: on the device a 6-frame burst took
+  0.5-0.8 s on the CPU against 2.7-2.9 s on the GPU (see "Buffer leak after photos"); `/data/vendor/camera/hyos_mfnr_gpu`
+  (checked for every photo) puts both steps on the GPU. (Before, the GPU was the default and `hyos_mfnr_cpu` the
+  switch.) The `HyosHwproc` line of each photo says "alignment on the GPU/CPU, merge on the GPU/CPU".
 - **Checks.** In the build:
   - `mfnr-cl-syntax`: the kernels with the host clang (`-x cl -cl-std=CL1.2`), which also caught `half` used as a name;
   - `mfnr-cl-test` (`tests/mfnr_cl_test.cpp`): the merge with the kernels run as C++ against the CPU merge at
