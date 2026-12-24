@@ -15,6 +15,7 @@ ebd8a166b048e550068dba8ce65ded43e5ac155df4623e98b7ad663707cef63f  HyOS990_S20Plu
 14e1ebd33cbf1135068b79e9f491747d45f1d8ad6c2bfda031e6e4feb5306837  OrangeFox_y2slte_recovery.img
 3e4d879256879113c3f626ec98c82d40819dcecee05ec041ffe8732acdddb2c0  OrangeFox_y2s_recovery.tar
 d25ed0c68aac51665379acd64a3a730bb39db57175b5d93c90ab3df88e2cddfa  OrangeFox_y2s_recovery.img
+1807088573c9e6e2c42b253f750a5eab88c7e2d20c2aba9b6fbae6c7a8eb2e95  KernelSU_Next_v3.4.2-199-gaa235b99_33554-release.apk
 ```
 
 Phones already on HyOS990 update through the Updater (Settings → About phone → check for updates). The full ZIP was

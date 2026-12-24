@@ -31,7 +31,8 @@ the installer checks the model and refuses other devices.
   - `HyOS990_S20Plus_20261219.zip` (full ROM, one for both models, installed from the recovery);
   - check them against the SHA-256 values in [beta-status.md](beta-status.md) before flashing
     (`sha256sum FILE` on Linux/macOS, `certutil -hashfile FILE SHA256` on Windows);
-  - optionally the KernelSU-Next Manager APK listed in the release notes.
+  - optionally `KernelSU_Next_v3.4.2-199-gaa235b99_33554-release.apk`, the KernelSU-Next Manager build that matches the ROM's kernel (root; source:
+    [KernelSU-Next at aa235b99](https://github.com/KernelSU-Next/KernelSU-Next/tree/aa235b99574b5b349cdb4980bcb98fd58e6abb28), GPL-3.0).
   Do not use the older 0.3.0 full ZIP: its installer stops with "parse errors".
 - The Samsung firmware for your model and region, in case you want to go back (see the last
   section). Download it before you start.
@@ -114,7 +115,7 @@ suffix; use the recovery from the same release. Nothing was written in that case
 
 - **USB debugging** is authenticated: accept the computer's key on the phone the first time.
 - **Root**: the kernel includes KernelSU-Next. Root is only granted to apps you allow in the
-  KernelSU-Next Manager (install the APK from the release notes). If you do not want root, do not
+  KernelSU-Next Manager (install the APK from the download folder). If you do not want root, do not
   install the Manager.
 - **Logs**: the kernel keeps its own boot logs in `/cache/hyos990-logs` (last boots only, kernel
   messages, no personal data). They help with bug reports.
