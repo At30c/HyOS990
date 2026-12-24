@@ -108,5 +108,13 @@ Copies for analysis only in `out/analysis/face/r8s-G780FXXUBFWD2/` (service SHA-
 The owner asked to test on the M21s (Exynos 9611) during work hours. Its vendor has the SEC_FR TA too
 (`/vendor/tee/00000000-0000-0000-0000-5345435f4652`, 8,315,237 bytes, another build than the S20+'s) and
 `CONFIG_SECURE_CAMERA_USE=y`. There is no Exynos 9611 dump on the GitLab mirror, so its own HAL would come from the
-SM-F415F firmware. First step planned: run the S20 FE service by hand from `/data/local/tmp` (files pushed, nothing
-installed) and read in the log how far it gets with the M21s TA (TEE session, camera choice, HIDL registration); not run yet.
+SM-F415F firmware.
+
+First run (24/12/2026, owner's approval): the S20 FE service started by hand from `/data/local/tmp/face` as root, with the
+missing libraries next to it (nothing installed). Every library resolved (`SehBiometricsFace starts`,
+`SehBiometricsFace::SehBiometricsFace`); it stopped at registration: hwservicemanager "Cannot find entry
+vendor.samsung.hardware.biometrics.face@2.0::ISehBiometricsFace/default in either framework or device VINTF manifest". The TA
+is not opened in the constructor (it opens on enrolment or authentication), so the TEE session and the camera choice are
+still untested. Next: a device manifest fragment for `ISehBiometricsFace/default` and `IBiometricsFace/default` (a
+module, or a bind mount plus a hwservicemanager restart for a live test), then a client: the framework (face sensor in
+`config_biometric_sensors`) or a small HIDL test client calling `setCallback`, `generateChallenge` and `enroll`.
