@@ -1,0 +1,11 @@
+# HyOS990: removes the Xiaomi CN keyboards an OTA leaves in /data/app (port/product/Gboard).
+# shell, like hyos_no2g: pm uninstall needs DELETE_PACKAGES, which shell has.
+service hyos_ime_cleanup /system/bin/sh /product/bin/hyos_ime_cleanup.sh
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+on property:sys.boot_completed=1
+    start hyos_ime_cleanup

@@ -82,4 +82,14 @@ At the owner's request Gboard replaces the Xiaomi CN keyboards: `port/product/Gb
 fields, stays) and installs `product/app/LatinImeGoogle/LatinImeGoogle.apk` from the nezha global ROM (the package of
 the eSIM LPA, `blobs/nezha_global`, found with `scripts/blobs.sh scan`), unchanged (Google's certificates, original
 `38918a45…` and current `bd324242…`, the same lineage as the Play Store Gboard, which keeps updating it). A missing path
-only warns, so the M21s (only `MiType`) takes the same module. Not tested in an image yet.
+only warns, so the M21s (only `MiType`) takes the same module. In the M21s 0.4.3 image (installed by OTA on 24/12):
+Gboard is the default keyboard, Sogou and MiType are gone.
+
+Baidu and iFlytek came from `product/data-app`, which Android copies to `/data/app` on the first boot, so an OTA from a
+build that had them leaves them installed (seen on the M21s after the 0.4.3 update). The module also ships
+`hyos_ime_cleanup` (`/product/etc/init/hyos-ime-cleanup.rc`, `/product/bin/hyos_ime_cleanup.sh`): at every
+`sys.boot_completed`, as shell (like `hyos_no2g`; `pm uninstall` needs DELETE_PACKAGES), it uninstalls
+`com.baidu.input_mi` and `com.iflytek.inputmethod.miui` only when they are at their preinstall path
+(`/data/app/BaiduIME/`, `/data/app/iFlytekIME/`); a keyboard installed again from a store (`/data/app/~~...`) is left
+alone. Tested on the M21s 0.4.3 by running the script as shell over adb: both removed, Gboard stays the default, a
+second run does nothing (0.17 s). The init service itself waits for the next image.

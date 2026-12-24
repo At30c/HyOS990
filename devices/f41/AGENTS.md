@@ -374,3 +374,27 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   - Not flashed or installed (needs the owner): order planned: back up boot, flash the 20261224 kernel (boot written as root
     with read-back check, or the ZIP from OrangeFox), check a normal boot, then the OTA through the Updater with a local
     manifest, watching the first `_b` boot (`/proc/hyos_boot_watchdog` should show `prazo=900`).
+- 24/12/2026 — **0.4.3 installed through the Updater; the first `_b` boot finished within the 900 s deadline** (owner's OK).
+  - Kernel: `boot` backed up (`out/backup/f41-boot-20261224/boot_before.img`, `0293f3d8…`, the dm-user boot); the
+    20261224 boot (`cc4c03e6…`) differs from it only in the kernel (Image `d1eba008…`; SBL 0.3.6 ramdisk, DTB and command
+    line identical; `dtbo` already identical, not written). Written as root with `dd`, read back equal. Normal boot on `_a`:
+    `boot_completed` 86 s after the reboot command, `prazo=300` (confirmed slot), SBL: previous boot confirmed.
+  - OTA: both parts pushed to `/data/local/tmp/hyos-ota` (MD5 `b5df92a5…`, equal), busybox httpd on 127.0.0.1:8099 and
+    `resetprop ro.hyos.ota.manifest` (scratchpad `ota_serve_f41_dev.sh`). The Updater (9.7.5) offered 0.4.3 (3707.2M),
+    downloaded it in about a minute, update_engine applied the 2420 operations in 8 min (12:10-12:18, no postinstall) and
+    reported `kSuccess`. "Reiniciar agora" in the Updater rebooted; the lock screen notification action did nothing while
+    locked.
+  - First `_b` boot: `hyos_ab: slot _b not confirmed: 5 tries left` and `HyOS990 boot timer: slot not confirmed yet,
+    deadline 900 seconds`; timer confirmed at 76 s (the bring-up rule confirms at `init.svc.zygote=running`),
+    `boot_completed` at about 143 s of uptime. misc afterwards: `_b` priority 15, successful; `_a` 14, not successful.
+    Snapshot merge completed in 146 s (757 MB of COW). system_server up without a crash, no RescueParty or OutOfMemoryError
+    (the 22/12 loop's 36 MB heap is gone: `heapgrowthlimit` 192m). Battery 35-36 °C. Logcat of the boot in
+    `out/logs/f41-ota-043-20261224/`.
+  - Live checks: Dalvik 0.75/512k/8m, the two lmkd props, Gboard the default keyboard, Sogou and MiType gone, the security
+    keyboard kept. Baidu and iFlytek were still installed from `/data/app/BaiduIME` and `/data/app/iFlytekIME` (copies of
+    the old `product/data-app`): the new `hyos_ime_cleanup` script of `port/product/Gboard`, run as shell over adb,
+    removed both (the service itself waits for the next image).
+  - `debug.stagefright.ccodec` stays 1 here: the f41 LineageOS vendor has only OMX (`IOmx/default`) and the software
+    Codec2 store, so the exynos990 Codec2 module does not apply.
+  - The f41 manifest's changelog is the S20+ one (passed with `--changelog`): an f41 changelog is needed before
+    publishing. Open from 22/12: the SBL still counts a reboot by the boot timer or init as confirmed.

@@ -8775,3 +8775,17 @@ before, none after); `tests/test_build.sh` passes.
   below 400 MB instead of firing whenever the kernel's free pages are below 75 MB; read from the lmkd code, measured on the
   M21s (cold app switches 9/12 -> 0/12). `devices/f41/port/vendor/Dalvik heap`: AOSP 2 GB free-space policy (0.75, 512k, 8m).
   Details in `devices/f41/AGENTS.md`. Not built yet.
+- `patches/kernel/lineage-universal9611/0042-boot-timer-longer-deadline-for-an-unconfirmed-slot.patch` (24/12): when
+  the A/B slot choice (`init/hyos_ab.c`) boots a slot not marked successful (the first boot after an OTA), the kernel
+  boot timer deadline goes from 300 to 900 s (`hyos_boot_watchdog_trial`, weak stub when the log collector is not built;
+  a deadline given with `hyos.boot_timeout=` is kept). Cause: the M21s loop of 22/12 had the timer fire during the ART
+  boot image compile and dexopt of the first `_b` boot. Built on Actions (run 51574111845) and tested on the M21s the
+  same day: `slot not confirmed yet, deadline 900 seconds` in the first `_b` boot after the 0.4.3 OTA, 300 s on
+  confirmed boots (`devices/f41/AGENTS.md`).
+- `port/product/Gboard` (24/12, later): `files/` adds `hyos_ime_cleanup` (`/product/etc/init/hyos-ime-cleanup.rc`,
+  `/product/bin/hyos_ime_cleanup.sh`), a shell service at `sys.boot_completed` that uninstalls Baidu
+  (`com.baidu.input_mi`) and iFlytek (`com.iflytek.inputmethod.miui`) only at their preinstall paths
+  (`/data/app/BaiduIME/`, `/data/app/iFlytekIME/`): they came from `product/data-app`, copied to `/data/app` on the first
+  boot, so an OTA to a build with Gboard left them installed (M21s 0.4.3). Script tested as shell on the M21s (both
+  removed, second run does nothing); the service is in no image yet (the S20+ 0.4.3 of 24/12 was built before it).
+  `docs/miui-keyboard-bar.md`.

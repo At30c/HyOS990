@@ -937,3 +937,6 @@ newest last.
   keyboards), incremental from 0.4.2 114,890,114 bytes, from 0.3.3 674,268,940 bytes; manifests for y2slte and y2s with
   both incrementals, timestamp 1798105280. 13 GB left. Pending: install on the owner's phone (local manifest), test
   video, Gboard and the keyboard bar, then publish (with the XDA thread, `docs/xda/s20plus-thread.bbcode`).
+- 24/12/2026 — The 0.4.3 images above predate `hyos_ime_cleanup` (`port/product/Gboard`): an OTA from 0.4.2 or 0.3.3 keeps
+  Baidu and iFlytek in `/data/app` (seen on the M21s). Only product changes; it needs a product rebuild and new packages,
+  or 0.4.4.
