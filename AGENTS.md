@@ -8749,3 +8749,11 @@ before, none after); `tests/test_build.sh` passes.
   decoding ran in software and the camera's 4K60 HEVC recording failed (software HEVC encoder, 512x512 at most). The
   donor vendor sets 4 too. In the y2slte port plan (52 of 87); not built yet. Live test and evidence in
   `docs/lineage-base.md` and `devices/y2slte/AGENTS.md`.
+- `port/product/Gboard keyboard bar` (24/12, owner reports on the S20+ 0.4.2): (1) a black band of the removed padding's
+  height showed when Gboard opened, until a key press: the padding was cleared from a layout listener, which re-lays out
+  the view but leaves the IME window (`WRAP_CONTENT`) at the padded height. `HyosGboardBar` now clears it from a pre-draw
+  listener and cancels that frame (at most twice in a row), so the next traversal resizes the window. (2) The bar's
+  clipboard was always empty: the plugin app's `InputProvider` answers only a package list and, for inserts, a certificate
+  SHA-1 list; `compile.sh` adds Gboard to both (original certificate `38918a45…5788`, which `GET_SIGNATURES` returns for its
+  rotated key, and the current `bd324242…a998`). Tested on the S20+ with a bind mount of the rebuilt APK: 8 entries read,
+  chunked insert accepted, owner confirmed copy and paste. `docs/miui-keyboard-bar.md`. Not built into an image yet.

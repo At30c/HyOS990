@@ -25,10 +25,25 @@ and `com.xiaomi.type`), not with Gboard.
   smali) clears the bottom padding of the Gboard `InputView`. Gboard pads it by the navigation bar
   inset (55 px on the M21s, read from a `cmd window dump-visible-window-views` dump: `InputView`
   `paddingBottom=55`, MIUI bar 151 px), which the bar already covers, so an empty band showed between
-  the keys and the bar. The padding is cleared from `changeViewForMiuiBottom` and from a layout
-  listener when Gboard sets it again, only while the bar is visible. A first attempt that moved the
-  bar up with a negative margin was undone: the plugin's height logic compensated it and the last key
-  row went under the bar.
+  the keys and the bar. The padding is cleared from `changeViewForMiuiBottom` and, when Gboard sets it
+  again, before the next frame is drawn (a pre-draw listener that cancels that frame, at most twice in a
+  row), only while the bar is visible. A first attempt that moved the bar up with a negative margin was
+  undone: the plugin's height logic compensated it and the last key row went under the bar.
+- The first version cleared the padding from a layout listener. That only laid the view out again: the
+  IME window (height `WRAP_CONTENT`) kept the padded height until the next full traversal, so on the
+  S20+ (0.4.2) a black band of the padding's height showed when the keyboard opened and went away at the
+  first key press. Clearing it before drawing and cancelling the frame makes the next traversal measure
+  the keyboard again and resize the window (24/12/2026).
+- Clipboard (24/12/2026): the bar's history lives in the plugin app's `InputProvider`
+  (`content://com.miui.phrase.input.provider`, process `com.miui.phrase`), which only answers callers in a
+  package list (`com.baidu.input_mi`, `com.iflytek.inputmethod.miui`, `com.sohu.inputmethod.sogou.xiaomi`,
+  `com.xiaomi.type`) and, for inserts (the keyboard's chunked transfer), callers whose certificate SHA-1
+  is in a list of five. The plugin runs in Gboard's process, so the provider refused it
+  (`非支持的白名单应用`, then `SecurityException: Permission Denied: 非法应用禁止访问数据`) and the clipboard
+  stayed empty. Gboard is added to the package list and its certificates to the SHA-1 list: the original
+  `38918a453d07199354f8b19af05ec6562ced5788` (Gboard rotated its key, and `GET_SIGNATURES` returns the
+  original one) and the current `bd32424203e0fb25f36b57e5aa356f9bdd1da998` (from `apksigner verify
+  --print-certs` of Gboard 18.8.4).
 
 ## Boot image
 
@@ -43,7 +58,12 @@ to check after the first image with these modules.
 On the M21s (bind mounts of the rebuilt jar and APK, framework restart): the bar appears with Gboard,
 the switch and clipboard buttons are there, and with the padding fix Gboard sits right on the bar
 (confirmed by the owner). The module build was checked against the port: its `miui-framework.jar` dex
-is identical to the tested one. Not tested on the S20+.
+is identical to the tested one.
+
+On the S20+ (0.4.2, 24/12/2026, bind mount of the rebuilt and signed `MIUIFrequentPhrase.apk`): the owner
+reported the black band (above) and an always empty clipboard. With the clipboard fix the keyboard got the
+8 saved entries (`mCurrentImeClipboardList = 8`), the chunked insert passed (`分块 0/ 传输成功`) and the owner
+confirmed copying and pasting from the bar. The pre-draw padding fix is in the same APK.
 
 ## Testing notes
 

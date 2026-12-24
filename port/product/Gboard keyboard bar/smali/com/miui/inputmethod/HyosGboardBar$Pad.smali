@@ -3,7 +3,7 @@
 .source "HyosGboardBar.java"
 
 # interfaces
-.implements Landroid/view/View$OnLayoutChangeListener;
+.implements Landroid/view/ViewTreeObserver$OnPreDrawListener;
 
 
 .method constructor <init>()V
@@ -12,8 +12,9 @@
     return-void
 .end method
 
-.method public onLayoutChange(Landroid/view/View;IIIIIIII)V
-    .locals 0
-    invoke-static {p1}, Lcom/miui/inputmethod/HyosGboardBar;->clear(Landroid/view/View;)V
-    return-void
+.method public onPreDraw()Z
+    .locals 1
+    invoke-static {}, Lcom/miui/inputmethod/HyosGboardBar;->preDraw()Z
+    move-result v0
+    return v0
 .end method

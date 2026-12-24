@@ -923,3 +923,8 @@ newest last.
   `resetprop debug.stagefright.ccodec 4` and mediaserver restarted: 4K60 HEVC recorded at 59.5 fps (668 frames in
   11.2 s, 46 Mbit/s, AAC) on `c2.exynos.hevc.encoder`, the adapter's `recordingMaxFps 60` in the session. New module
   `vendor/Exynos Codec2 on LineageOS`; 0.4.2 must not be published without it.
+- Gboard keyboard bar on 0.4.2 (owner, same night): black band under the keyboard until the first key press, and an
+  always empty clipboard (`InputProvider` refused Gboard: "Permission Denied: 非法应用禁止访问数据"). Both fixed in
+  `port/product/Gboard keyboard bar` (pre-draw padding clear; Gboard in the provider's package and certificate lists).
+  Bind mount of the rebuilt, signed `MIUIFrequentPhrase.apk` (`/data/local/tmp/kbfix2`): clipboard entries read (8),
+  insert accepted, copy and paste confirmed by the owner. Goes with the next build.
