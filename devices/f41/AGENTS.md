@@ -359,3 +359,18 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     services restarting and being killed (`com.qualcomm.qti.workloadclassifier`, already in the remove list of
     `system_ext/No Qualcomm, Chinese and payment apps`, `com.xiaomi.aiservice`, `aicr:cognitionService`, `com.xiaomi.ab`).
     Still to check: whether the S20+ (8 GB) lmkd has the same cw behaviour.
+- 24/12/2026 — **New OTA and the first-boot timer** (owner: new M21s OTA, find where the bootloop comes from). The loop of
+  22/12 had two causes: the 36m Dalvik heap (fixed on 22/12 in the module, now in an image) and the 300 s kernel boot timer
+  firing during the first boot after the update (ART boot image compile and app optimization).
+  - Kernel patch `0042` of the 9611 series: when the slot choice (`init/hyos_ab.c`) boots a slot not marked successful, the
+    boot timer deadline goes to 900 s (`hyos_boot_watchdog_trial`, weak stub when the collector is not built); a deadline set
+    with `hyos.boot_timeout=` is kept. Built on Actions run 51574111845 (series `3c622c57…`, Image `d1eba008…` with the new
+    message); now `out/kernel/out-lineage/f41`, the previous dm-user kernel kept in `out/kernel/out-lineage/f41-20261221`.
+    Kernel ZIP `HyOS990_kernel_f41_20261224.zip` (SHA-256 `501de0e9…`): boot header v2, ramdisk 2,770,632 bytes (the
+    ShitBootloader menu, same size as the installed one, under the 16 MiB limit).
+  - Images 0.4.3 (`./build.sh f41 --from base --to images`, 08:20-08:38) with today's modules: vendor Dalvik 0.75/512k/8m,
+    the two lmkd props in system, Gboard in, MiType out. Full VABC OTA `HyOS990_f41_0.4.3_ota.zip` 3,887,316,255 bytes
+    (23 min), manifest `out/ota/f41/0.4.3` (no incremental: no f41 base was saved).
+  - Not flashed or installed (needs the owner): order planned: back up boot, flash the 20261224 kernel (boot written as root
+    with read-back check, or the ZIP from OrangeFox), check a normal boot, then the OTA through the Updater with a local
+    manifest, watching the first `_b` boot (`/proc/hyos_boot_watchdog` should show `prazo=900`).
