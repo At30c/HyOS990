@@ -14,6 +14,8 @@ HyOS990 is an unofficial port of Xiaomi HyperOS 4 (Android 17) to the Exynos Gal
 
 Updates come through the HyperOS Updater, as background virtual A/B updates with one reboot. Most of them are incremental.
 
+[B]Other phones:[/B] only the Exynos Galaxy S20+ is supported. Any other model depends on someone who owns it and maintains it (see "How the project works" below). Please do not ask for device support.
+
 [SIZE=5][B]What works[/B][/SIZE]
 [LIST]
 [*]Boot, setup, the Xiaomi launcher, HyperOS animations and blur
@@ -94,7 +96,31 @@ Please use the [URL='https://github.com/At30c/HyOS990/issues']GitHub Issues[/URL
 [*]for reboots and boot problems: [ICODE]/cache/hyos990-logs[/ICODE] and [ICODE]/cache/shitbootloader/logs[/ICODE]
 [/LIST]
 Reports without a version and logs are hard to act on.
-Telegram: [TBD: channel link]
+
+Telegram:
+[LIST]
+[*]Group: [URL='https://t.me/+_sm-3jBhyPQxMWEx']https://t.me/+_sm-3jBhyPQxMWEx[/URL]
+[*]Channel: [URL='https://t.me/shitstockmodch']https://t.me/shitstockmodch[/URL]
+[/LIST]
+
+[SIZE=5][B]How the project works[/B][/SIZE]
+HyOS990 is an open-source builder (Bash, GPL-3.0), not a set of files patched by hand. One command does the whole build:
+[LIST=1]
+[*]It downloads the official HyperOS donor firmware and the official LineageOS build of the phone, both pinned by hash, and extracts them.
+[*]It applies the port modules.
+[*]It rebuilds from source the parts that have to change: the LineageOS-based fingerprint, vibrator, lights and boot control HALs, audio, the camera adapter, and the kernel with the HyOS990 patch series.
+[*]It signs everything and packs the images, the recovery ZIP and the OTA updates (full and incremental).
+[/LIST]
+
+The work is organized in layers, so each fix is written once:
+[LIST]
+[*][B]Base[/B]: HyperOS itself, shared by every phone (Updater, eSIM LPA, keyboard, debloat...).
+[*][B]Platform[/B] (the SoC): kernel source and patches, HALs, TEE, audio, display, camera. Today: Exynos 990 (Galaxy S20+) and Exynos 9611 (Galaxy M21s/F41, in development, not released).
+[*][B]Device[/B]: one configuration file per phone (model, panel size and density, fingerprint position, partition layout, NFC chip, haptics, eSIM...). Its values turn the matching platform modules on or off, plus a few modules of the phone's own.
+[/LIST]
+One build can serve several models: the S20+ LTE and 5G share one ROM, and the installer picks the right device tree overlay.
+
+[B]Other devices:[/B] a new phone needs a maintainer who owns it and keeps it working. The best starting point is a phone with official LineageOS (vendor and kernel), dynamic partitions and virtual A/B. The maintainer looks after the device folder (configuration, its own modules, kernel patches, testing on the phone); changes to the shared base go through the project owner (GitHub Issues or a direct message). The porting guide explains the steps: [URL='https://github.com/At30c/HyOS990/blob/main/docs/porting.md']porting.md[/URL]
 
 [SIZE=5][B]Source code[/B][/SIZE]
 [LIST]
