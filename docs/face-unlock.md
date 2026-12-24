@@ -162,3 +162,29 @@ for the fragment, `vendor_file` for the rest; no `.rc`, the service is started b
 `vendor_face.img` (269,824,000 bytes, `567fad73…`, fsck ok). `out/face-vendor/y2slte/flash_vendor.sh IMAGE` flashes
 `vendor_a` from fastbootd and checks the block device after the boot; restoring is the same script with the 0.4.3 vendor.
 The 0.4.3 vendor has to be back before the next incremental OTA, which checks the source partitions.
+
+### On the phone: TA session works, the camera is the blocker (24/12/2026)
+
+`vendor_face.img` was flashed to `vendor_a` (owner's go-ahead; `flash_vendor.sh`, block device checked `567fad73…`). The
+fragment was read at boot (no live restart), the service started by hand as root from `/vendor/bin/hw` and registered
+both interfaces, and the owner unlocked with the PIN normally.
+
+Client: `modules/exynos990/face/tests/hyos_face_test.cpp`, a HIDL `android.hardware.biometrics.face@1.0` client
+(`enumerate`, `id`, `auth [SECONDS]`), headers from `hidl-gen` over the `biometrics/face/1.0` `.hal` files of the LineageOS
+`android_hardware_interfaces` tree of the audio sources, built with the NDK r25c like the audio HAL
+(`_LIBCPP_ABI_NAMESPACE=__1`, `-nostdlib++`) against the phone's own 64-bit libraries (see the file header).
+
+`hyos_face_test enumerate` (as root, `LD_LIBRARY_PATH=/vendor/lib64:/system/lib64`): `setCallback` OK, `setActiveUser(0,
+/data/vendor_de/0/facedata)` OK, `enumerate` OK with 0 faces. In the service log:
+
+- the SEC_FR TA opened in TEEGRIS (`TA session : 0, version : 13.5.2.4.0`, path `/vendor/tee/…5345435f4652`,
+  `startTeegrisApp() succeed` in 94 ms), answered `TEEC_InvokeCommand` (security level 0 → 2, return 0) and closed cleanly
+  (`_ShutdownTeegrisApp() succeed`): the TEE side of Samsung's face recognition works on HyOS990;
+- the camera search failed: `getCameraIdList` sees 6 cameras (the MIVI adapter's), `[tag=1] add camera 1`, then
+  `selectCameraID_ByOptionTag - cannot find usable camera` (-5000) and `setCameraConfiguration is failed`. The service wants
+  the Samsung front camera marked by a Samsung option tag (on the M21s: the hidden `internal/4` camera with
+  `SECURE_IMAGE_DATA` and `samsung.android.control.availableFaceLockFpsRange`); the adapter does not expose it.
+
+Next: read in `libFaceService.so` which characteristic `selectCameraID_ByOptionTag` checks, then expose the Samsung HAL's
+secure front camera through the MIVI adapter (as a system-only camera, so apps do not list it), and run `auth`.
+The phone keeps the test vendor until then; the 0.4.3 vendor goes back before any OTA.

@@ -982,3 +982,9 @@ newest last.
     `com.android.se` crash in the crash buffer.
   - The four OrangeFox files of the Drive folder (img and Odin tar of both models) were replaced in place; the Drive
     item ids stayed the same, so the XDA links still work. The y2s (5G) build is still untested on a phone.
+- 24/12/2026 — **Face unlock test vendor on this phone** (owner's go-ahead): `vendor_a` = `vendor_face.img` (`567fad73…`,
+  the 0.4.3 vendor plus the Samsung face HAL files and a VINTF fragment; `docs/face-unlock.md`). Booted and unlocked with
+  the PIN normally. The SEC_FR TA opens and answers in TEEGRIS; the camera search fails (no Samsung face camera behind the
+  MIVI adapter). **Before any OTA, flash the 0.4.3 vendor back** (`out/face-vendor/y2slte/flash_vendor.sh
+  out/ota/base/0.4.3/vendor.img`, `c0c757d8…`): the incremental checks the source partitions. Earlier the same evening a live
+  `hwservicemanager` restart left the PIN unlock broken until a reboot; never restart the HALs on a running phone.
