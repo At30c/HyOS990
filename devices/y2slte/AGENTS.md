@@ -911,3 +911,15 @@ newest last.
   `out/ota/base/0.4.1` saved by hand first (timestamp 1798022243, lz4hc 9). 12 GB left on the out/ disk. Pending:
   install through the Updater from a local manifest, test the camera without the kit (preview, rear and front photo,
   video), then publish.
+- 0.4.2 installed (24/12, ~04:10) through the Updater from a local manifest (busybox httpd on 127.0.0.1:8099, 8 MB
+  incremental from 0.4.1). The 0.4.1 Updater still lacked the `current_rom_file_name` fix and fell back to the full
+  package (404); the key was removed by hand again (backup `UPDATER_PREF.xml.042.bak`). Booted slot `_b`, merged.
+  Base 0.4.0 and the 0.4.1 OTA parts deleted with the owner's OK (26 GB free).
+- Camera from the image, no kit (files equal to the build): rear photo (MFNR 2.6 s right after boot under memory pressure,
+  lmkd killing background apps; later 0.48-0.51 s), three front photos saved (two then moved to the gallery trash),
+  no crash. Video: blurred video mode, no recording: `MediaRecorder` prepare failed because 4K60 HEVC got the software
+  `c2.android.hevc.encoder`. Cause: `debug.stagefright.ccodec=1` from the HyperOS system build.prop leaves every
+  `c2.exynos.*` codec out of the list (`docs/lineage-base.md`), so video never recorded on 0.4.0-0.4.2. With
+  `resetprop debug.stagefright.ccodec 4` and mediaserver restarted: 4K60 HEVC recorded at 59.5 fps (668 frames in
+  11.2 s, 46 Mbit/s, AAC) on `c2.exynos.hevc.encoder`, the adapter's `recordingMaxFps 60` in the session. New module
+  `vendor/Exynos Codec2 on LineageOS`; 0.4.2 must not be published without it.

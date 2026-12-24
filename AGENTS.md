@@ -8743,3 +8743,9 @@ before, none after); `tests/test_build.sh` passes.
   developer's phone). `ota_publish.sh prepare` already lists every incremental it finds. `bash -n`, `--help` and the real
   run checked (both incrementals in the manifest, MD5s match the parts). `docs/ota-updater.md`.
 - 0.4.2 built and its OTA prepared on 24/12, not published (sizes and the camera checks in `devices/y2slte/AGENTS.md`).
+- New module `platforms/exynos990/port/vendor/Exynos Codec2 on LineageOS` (24/12, `VENDOR_BASES=lineage`, priority 40):
+  `debug.stagefright.ccodec=4` in the vendor build.prop. The HyperOS system build.prop sets 1, which lists only the
+  `c2.android.*` components; the 19/12 LineageOS vendor's `c2.exynos.*` codecs were missing from the codec list, so video
+  decoding ran in software and the camera's 4K60 HEVC recording failed (software HEVC encoder, 512x512 at most). The
+  donor vendor sets 4 too. In the y2slte port plan (52 of 87); not built yet. Live test and evidence in
+  `docs/lineage-base.md` and `devices/y2slte/AGENTS.md`.

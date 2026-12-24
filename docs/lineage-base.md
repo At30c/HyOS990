@@ -23,6 +23,17 @@ but the camera did not open (the MIVI core waits for the AIDL allocator); since 
 `vendor/AIDL graphics` installs its gralloc 4 variant over the HIDL allocator and mapper 4.0
 (`docs/aidl-graphics.md`, "The chain over gralloc 4").
 
+**Exynos Codec2 on the 19/12 vendor (24/12/2026).** The HyperOS `system/build.prop` sets
+`debug.stagefright.ccodec=1`; the donor vendor overrides it with `4`, the LineageOS vendor does not. With `1`,
+`Codec2InfoBuilder` lists only the `c2.android.*` (and `c2.vda.*`) components, so every `c2.exynos.*` codec of
+`samsung.hardware.media.c2-service` was left out of the codec list, although the store answered `listComponents` with
+all 13 (checked with `service call android.hardware.media.c2.IComponentStore/default 7`). Video decoding ran in
+software and the camera's 4K60 HEVC recording got `c2.android.hevc.encoder` (512x512 at most): `prepare failed`,
+blurred video mode. `platforms/exynos990/port/vendor/Exynos Codec2 on LineageOS` sets `4` in the vendor build.prop, as
+the donor does. Live (resetprop, mediaserver restarted so the list generator ran again): `c2.exynos.hevc.encoder` and
+`c2.exynos.h264.encoder` picked by type and configured for 4K60; the camera recorded 4K60 HEVC at 59.5 fps (668 frames
+in 11.2 s, 46 Mbit/s, AAC audio).
+
 Official `lineage-24.0-20261121-nightly-y2s-signed.zip` (SHA-256 `78ec9eb7…5d8`,
 `out/downloads/lineage/y2s/`, vendor extracted to `out/extract/lineage/y2s/lineage-24.0-20261121/`):
 
