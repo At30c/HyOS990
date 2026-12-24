@@ -150,3 +150,15 @@ with the PIN until a full reboot (which also undid the test; the boot after it u
 likely cause is that the TEEGRIS-backed gatekeeper or keystore does not recover from a HAL restart. The manifest has to
 be in place at boot instead: a test vendor image (the 0.4.3 vendor of `out/ota/base/0.4.3` plus the fragment, flashed
 from fastbootd and reverted the same way) or the real module.
+
+### Test vendor image (24/12/2026, not flashed yet)
+
+`out/face-vendor/y2slte/build_face_vendor.sh` copies the vendor tree of the port (`out/port/y2slte-lineage`), first packs
+it untouched exactly like `scripts/images.sh` (EROFS `lz4hc,9`, `-T 1640995200`, UUID from `hyos990-erofs:vendor`, AVB
+signed with the vendor toml of the 19/12 LineageOS extraction) and checks that the result is byte for byte the 0.4.3
+vendor (`out/ota/base/0.4.3/vendor.img`, `c0c757d8…`, the same as `vendor_a` on the owner's phone). Then it adds the
+VINTF fragment, the service in `bin/hw` and the eleven libraries in `lib64` (contexts inherited: `vendor_configs_file`
+for the fragment, `vendor_file` for the rest; no `.rc`, the service is started by hand as root after boot) and packs
+`vendor_face.img` (269,824,000 bytes, `567fad73…`, fsck ok). `out/face-vendor/y2slte/flash_vendor.sh IMAGE` flashes
+`vendor_a` from fastbootd and checks the block device after the boot; restoring is the same script with the 0.4.3 vendor.
+The 0.4.3 vendor has to be back before the next incremental OTA, which checks the source partitions.
