@@ -6,6 +6,8 @@
 // 2. Global alignment per frame: full search of +-6 px on the 1/16 luma, refined by +-3 px on 1/4.
 // 3. Tile alignment: 64x64 luma tiles, +-2 px around the global offset on 1/4, then +-3 px at full
 //    resolution (SAD on every second pixel). Offsets are clamped so a shifted tile stays inside.
+// 3b. With a Warper (the GDC): sub-pixel tile offsets, a smooth 33x33 field per frame, the frames warped
+//    by it and the tiles left with their integer residual (warpFrames).
 // 4. Noise: robust (median) spread of the 2x2 block difference to the reference, per brightness bin.
 // 5. Merge: every 2x2 luma block (and its chroma sample) of a frame gets the weight
 //    1 below t0, 0 above t1, linear between, with t0/t1 from the noise of its brightness bin; the
@@ -139,6 +141,138 @@ struct FrameAlign {
     std::vector<Offset> tiles;    // full resolution, row-major
 };
 
+// Sum of squared luma differences of the tile at (x0, y0, w, h) of a against b moved by (dx, dy), on
+// every second pixel of the part that stays inside b.
+uint64_t ssd(const Image& a, const Image& b, int x0, int y0, int w, int h, int dx, int dy) {
+    const int xa = std::max(x0, -dx), ya = std::max(y0, -dy);
+    const int xb = std::min(x0 + w, a.width - dx), yb = std::min(y0 + h, a.height - dy);
+    uint64_t s = 0;
+    for (int y = ya; y < yb; y += 2) {
+        const uint8_t* ra = a.y + static_cast<size_t>(y) * a.stride;
+        const uint8_t* rb = b.y + static_cast<size_t>(y + dy) * b.stride + dx;
+        for (int x = xa; x < xb; x += 2) {
+            const int d = ra[x] - rb[x];
+            s += static_cast<uint64_t>(d * d);
+        }
+    }
+    return s;
+}
+
+// Vertex of the parabola through the costs at -1, 0 and +1 (0 when they do not curve up), within half a
+// pixel.
+double vertex(uint64_t minus, uint64_t centre, uint64_t plus) {
+    const double den = static_cast<double>(minus) - 2.0 * centre + static_cast<double>(plus);
+    if (den <= 0) return 0.0;
+    return std::clamp(0.5 * (static_cast<double>(minus) - static_cast<double>(plus)) / den, -0.5, 0.5);
+}
+
+double median(std::vector<double>& v) {
+    std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+    return v[v.size() / 2];
+}
+
+// Bilinear value of a field at (x, y) of a W x H frame.
+void fieldAt(const Field& f, int W, int H, double x, double y, double* dx, double* dy) {
+    const double gx = std::clamp(x * 32.0 / W, 0.0, 32.0), gy = std::clamp(y * 32.0 / H, 0.0, 32.0);
+    const int j = std::min(31, static_cast<int>(gx)), i = std::min(31, static_cast<int>(gy));
+    const double fx = gx - j, fy = gy - i;
+    auto mix = [&](const float (*g)[kFieldSize]) {
+        const double top = g[i][j] * (1 - fx) + g[i][j + 1] * fx;
+        const double bottom = g[i + 1][j] * (1 - fx) + g[i + 1][j + 1] * fx;
+        return top * (1 - fy) + bottom * fy;
+    };
+    *dx = mix(f.dx);
+    *dy = mix(f.dy);
+}
+
+// 3b. Sub-pixel warp. Each tile offset gets a fraction of a pixel from the parabola through the SSD at
+// its neighbours; every frame gets a smooth field of them on the warper's 33x33 grid (the median of the
+// 3x3 tiles around each point, which leaves out a tile of moving content); the warper resamples the
+// frames by their fields, and each tile keeps only the integer residual of its offset against the
+// field at its centre (local motion the grid is too coarse for). False when the warper refuses: the
+// frames and the integer offsets stay as they were.
+bool warpFrames(const std::vector<Image>& frames, int ref, int tilesX, int tilesY, std::vector<FrameAlign>& align,
+                Warper* warper, int threads, std::vector<Image>& src, Stats& st) {
+    const int n = static_cast<int>(frames.size());
+    const int W = frames[0].width, H = frames[0].height;
+    const size_t tiles = static_cast<size_t>(tilesX) * tilesY;
+    std::vector<std::vector<double>> fx(n), fy(n);  // sub-pixel offsets per tile
+    std::vector<Field> fields(n);
+    std::vector<int> which;
+    std::vector<double> fraction(n, 0.0);
+    {
+        std::vector<std::thread> pool;
+        for (int i = 0; i < n; ++i) {
+            if (i == ref) continue;
+            which.push_back(i);
+            pool.emplace_back([&, i] {
+                const Image& R = frames[ref];
+                const Image& F = frames[i];
+                fx[i].resize(tiles);
+                fy[i].resize(tiles);
+                double frac = 0;
+                for (int ty = 0; ty < tilesY; ++ty)
+                    for (int tx = 0; tx < tilesX; ++tx) {
+                        const size_t t = static_cast<size_t>(ty) * tilesX + tx;
+                        const int x0 = tx * kTile, y0 = ty * kTile;
+                        const int tw = std::min(kTile, W - x0), th = std::min(kTile, H - y0);
+                        const Offset o = align[i].tiles[t];
+                        const uint64_t c = ssd(R, F, x0, y0, tw, th, o.dx, o.dy);
+                        const double ex = vertex(ssd(R, F, x0, y0, tw, th, o.dx - 1, o.dy), c,
+                                                 ssd(R, F, x0, y0, tw, th, o.dx + 1, o.dy));
+                        const double ey = vertex(ssd(R, F, x0, y0, tw, th, o.dx, o.dy - 1), c,
+                                                 ssd(R, F, x0, y0, tw, th, o.dx, o.dy + 1));
+                        fx[i][t] = o.dx + ex;
+                        fy[i][t] = o.dy + ey;
+                        frac += std::abs(ex) + std::abs(ey);
+                    }
+                fraction[i] = frac / (2.0 * tiles);
+                // The field: the median of the 3x3 tiles around each grid point.
+                std::vector<double> vx, vy;
+                for (int a = 0; a < kFieldSize; ++a)
+                    for (int b = 0; b < kFieldSize; ++b) {
+                        const int cx = std::clamp(static_cast<int>(b * W / 32.0 / kTile), 0, tilesX - 1);
+                        const int cy = std::clamp(static_cast<int>(a * H / 32.0 / kTile), 0, tilesY - 1);
+                        vx.clear();
+                        vy.clear();
+                        for (int ty = std::max(0, cy - 1); ty <= std::min(tilesY - 1, cy + 1); ++ty)
+                            for (int tx = std::max(0, cx - 1); tx <= std::min(tilesX - 1, cx + 1); ++tx) {
+                                vx.push_back(fx[i][static_cast<size_t>(ty) * tilesX + tx]);
+                                vy.push_back(fy[i][static_cast<size_t>(ty) * tilesX + tx]);
+                            }
+                        fields[i].dx[a][b] = static_cast<float>(median(vx));
+                        fields[i].dy[a][b] = static_cast<float>(median(vy));
+                    }
+            });
+        }
+        for (auto& t : pool) t.join();
+    }
+    (void)threads;
+    std::vector<Image> warped;
+    if (!warper->warp(frames, which, fields, warped) || warped.size() != frames.size()) return false;
+    for (int i : which) {
+        if (warped[i].width != W || warped[i].height != H || !warped[i].y || !warped[i].uv) return false;
+    }
+    double frac = 0;
+    for (int i : which) {
+        src[i] = warped[i];
+        frac += fraction[i];
+        for (int ty = 0; ty < tilesY; ++ty)
+            for (int tx = 0; tx < tilesX; ++tx) {
+                const size_t t = static_cast<size_t>(ty) * tilesX + tx;
+                const int x0 = tx * kTile, y0 = ty * kTile;
+                const int tw = std::min(kTile, W - x0), th = std::min(kTile, H - y0);
+                double dx, dy;
+                fieldAt(fields[i], W, H, x0 + tw / 2.0, y0 + th / 2.0, &dx, &dy);
+                Offset& o = align[i].tiles[t];
+                o.dx = std::clamp(static_cast<int>(std::lround(fx[i][t] - dx)), -x0, W - (x0 + tw));
+                o.dy = std::clamp(static_cast<int>(std::lround(fy[i][t] - dy)), -y0, H - (y0 + th));
+            }
+    }
+    st.subpixel = which.empty() ? 0 : frac / which.size();
+    return true;
+}
+
 }  // namespace
 
 int sharpest(const std::vector<Image>& frames, double* scores) {
@@ -155,7 +289,8 @@ int sharpest(const std::vector<Image>& frames, double* scores) {
     return best;
 }
 
-static bool mergeAll(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads, Accelerator* accelerator) {
+static bool mergeAll(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads, Accelerator* accelerator,
+                     Warper* warper) {
     auto start = std::chrono::steady_clock::now();
     const int n = static_cast<int>(std::min<size_t>(frames.size(), kMaxFrames));
     if (n < 1) return false;
@@ -283,12 +418,22 @@ static bool mergeAll(const std::vector<Image>& frames, const Image& out, Stats* 
         st.globalDy[i] = align[i].global.dy;
     }
 
+    // 3b. The sub-pixel warp: steps 4 and 5 then read src (the warped frames, the reference as it is).
+    std::vector<Image> src(frames.begin(), frames.begin() + n);
+    if (warper != nullptr) {
+        const auto warpStart = std::chrono::steady_clock::now();
+        const std::vector<Image> used(frames.begin(), frames.begin() + n);
+        st.warped = warpFrames(used, ref, tilesX, tilesY, align, warper, threads, src, st);
+        st.warpMilliseconds =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - warpStart).count();
+    }
+
     // 4. Noise per brightness bin: median of |2x2 mean difference| on a sample of blocks.
     // Histogram of the difference in quarter levels (0..1023).
     std::vector<std::vector<uint32_t>> hist(8, std::vector<uint32_t>(1024, 0));
     for (int i = 0; i < n; ++i) {
         if (i == ref) continue;
-        const Image& F = frames[i];
+        const Image& F = src[i];
         for (int ty = 0; ty < tilesY; ++ty)
             for (int tx = 0; tx < tilesX; ++tx) {
                 Offset o = align[i].tiles[static_cast<size_t>(ty) * tilesX + tx];
@@ -345,8 +490,7 @@ static bool mergeAll(const std::vector<Image>& frames, const Image& out, Stats* 
         std::vector<std::vector<Offset>> offsets(n);
         for (int i = 0; i < n; ++i) offsets[i] = align[i].tiles;
         std::vector<uint64_t> weights;
-        const std::vector<Image> used(frames.begin(), frames.begin() + n);
-        if (accelerator->mergeBlocks(used, ref, kTile, offsets, t0q, t1q, out, weights) &&
+        if (accelerator->mergeBlocks(src, ref, kTile, offsets, t0q, t1q, out, weights) &&
             weights.size() == static_cast<size_t>(n)) {
             const double blocks = static_cast<double>(W / 2) * (H / 2);
             for (int i = 0; i < n; ++i) st.meanWeight[i] = i == ref ? 1.0 : static_cast<double>(weights[i]) / 256.0 / blocks;
@@ -372,10 +516,10 @@ static bool mergeAll(const std::vector<Image>& frames, const Image& out, Stats* 
                     Offset o = align[i].tiles[static_cast<size_t>(ty) * tilesX + tx];
                     // Chroma moves by half the luma offset (rounded down to the 2x2 grid).
                     int cdx = o.dx >> 1, cdy = o.dy >> 1;
-                    fys[i] = frames[i].stride;
-                    fuvs[i] = frames[i].uvStride;
-                    fy[i] = frames[i].y + static_cast<ptrdiff_t>(o.dy) * fys[i] + o.dx;
-                    fuv[i] = frames[i].uv + static_cast<ptrdiff_t>(cdy) * fuvs[i] + 2 * cdx;
+                    fys[i] = src[i].stride;
+                    fuvs[i] = src[i].uvStride;
+                    fy[i] = src[i].y + static_cast<ptrdiff_t>(o.dy) * fys[i] + o.dx;
+                    fuv[i] = src[i].uv + static_cast<ptrdiff_t>(cdy) * fuvs[i] + 2 * cdx;
                 }
                 for (int y = y0; y < y1; y += 2) {
                     const uint8_t* r0 = R.y + static_cast<size_t>(y) * R.stride;
@@ -466,12 +610,13 @@ static double meanLevel(const Image& f) {
 // few frames late: the first frames keep the preview's short exposure, are the sharpest, and as
 // the reference they would push every long frame out of the merge (rawmerge.cpp has the same
 // filter for the RAW burst, 09/12/2026).
-bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads, Accelerator* accelerator) {
+bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads, Accelerator* accelerator,
+           Warper* warper) {
     const int n = static_cast<int>(std::min<size_t>(frames.size(), kMaxFrames));
-    if (n < 3) return mergeAll(frames, out, stats, threads, accelerator);
+    if (n < 3) return mergeAll(frames, out, stats, threads, accelerator, warper);
     double level[kMaxFrames] = {};
     for (int i = 0; i < n; ++i) {
-        if (!frames[i].y || frames[i].width < 8 || frames[i].height < 8) return mergeAll(frames, out, stats, threads, accelerator);
+        if (!frames[i].y || frames[i].width < 8 || frames[i].height < 8) return mergeAll(frames, out, stats, threads, accelerator, warper);
         level[i] = meanLevel(frames[i]);
     }
     std::vector<double> sorted(level, level + n);
@@ -489,12 +634,12 @@ bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int
     Stats local;
     Stats& st = stats ? *stats : local;
     if (static_cast<int>(kept.size()) == n || kept.empty()) {
-        const bool ok = mergeAll(frames, out, &st, threads, accelerator);
+        const bool ok = mergeAll(frames, out, &st, threads, accelerator, warper);
         for (int i = 0; i < n; ++i) st.level[i] = level[i];
         return ok;
     }
     Stats sub;
-    const bool ok = mergeAll(kept, out, &sub, threads, accelerator);
+    const bool ok = mergeAll(kept, out, &sub, threads, accelerator, warper);
     st = sub;
     st.frames = n;
     st.leftOut = n - static_cast<int>(kept.size());

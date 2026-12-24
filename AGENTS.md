@@ -8726,3 +8726,10 @@ before, none after); `tests/test_build.sh` passes.
   units, sign and geometry were measured on the device: a virtual 8192 × 6144 grid with 512 units per step, point (i, j)
   at (j/32, i/32), sub-pixel within ±0.02 px, zero grid exact. A 12 MP job takes 15.7 ms with the camera open (73 ms
   closed). Test kit tool `hyos_gdc_test`. Not used by the MFNR yet (plan in `docs/micam-adapter.md`).
+- MFNR sub-pixel warp on the GDC (`plugins/hwproc/mfnr.{h,cpp}` step 3b and the `Warper` interface,
+  `plugins/hwproc/plugin.cpp` `GdcWarper`, `service/dmabufheap_compat.cpp` `hyos_ion_alloc` export,
+  `configs/micam-adapter/CMakeLists.txt`, `tests/mfnr_test.cpp`): sub-pixel tile offsets, a smooth 33x33 field per frame,
+  the frames warped by the GDC into cached ION buffers, and the merge left with each tile's integer residual. On only with
+  `/data/vendor/camera/hyos_mfnr_gdc` while tested. Host test: +2.2 dB over the whole-pixel merge on frames at fractional
+  offsets, no ghost. Device: about +100 ms a photo (warp step 204 ms, 115 ms of it on the GDC), output identical in
+  practice to the CPU stand-in on a real dump. A handheld comparison is pending (`docs/micam-adapter.md`).

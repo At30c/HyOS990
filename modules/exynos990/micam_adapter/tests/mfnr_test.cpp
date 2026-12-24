@@ -4,12 +4,15 @@
 // merge must pick a sharp reference, find the offsets, lower the noise and not ghost the square.
 // With a directory of dumps from the device (hwproc/<stamp>_in<i>_<w>x<h>.nv21) as arguments, it
 // merges them and writes <dir>/merged_<w>x<h>.nv21 with the statistics.
+// subpixelWarp: frames at fractional offsets merged with the integer alignment and with a CPU stand-in of
+// the GDC warper (the warp step of mfnr.cpp, 3b).
 // By At30c, GPL-3.0-or-later.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -48,8 +51,8 @@ double psnrLuma(const Image& a, const Image& b, int margin) {
 
 // The object of one frame (kMoving) tests the ghost rejection; softMoving blurs that frame a little so it is not
 // picked as the reference.
-void synthetic(int kMoving, bool softMoving) {
-    std::printf("-- object in frame %d%s\n", kMoving, softMoving ? " (soft)" : "");
+void synthetic(int kMoving, bool softMoving, hyos::mfnr::Warper* warper = nullptr) {
+    std::printf("-- object in frame %d%s%s\n", kMoving, softMoving ? " (soft)" : "", warper ? ", warped" : "");
     const int W = 1024, H = 768, M = 48, CW = W + 2 * M, CH = H + 2 * M;
     // Canvas: smooth gradients, sinusoid texture, sharp edges.
     std::vector<uint8_t> canvas(static_cast<size_t>(CW) * CH), cu(static_cast<size_t>(CW) * CH), cv(cu.size());
@@ -105,8 +108,9 @@ void synthetic(int kMoving, bool softMoving) {
     // The merge picks its own reference; the checks below work in the coordinates of the one it reports.
     Owned out(W, H, 32);
     hyos::mfnr::Stats st;
-    bool ok = hyos::mfnr::merge(images, out.im, &st, 4);
+    bool ok = hyos::mfnr::merge(images, out.im, &st, 4, nullptr, warper);
     check(ok, "merge runs");
+    if (warper) check(st.warped, "the warper was used");
     std::printf("reference %d, %.0f ms, noise bins:", st.reference, st.milliseconds);
     for (double n : st.noise) std::printf(" %.1f", n);
     std::printf("\n");
@@ -155,6 +159,10 @@ void synthetic(int kMoving, bool softMoving) {
         check(mean / n > 240, "the reference's own object stays whole");
     }
 }
+std::unique_ptr<hyos::mfnr::Warper> makeCpuWarper();
+
+// With HYOS_MFNR_WARP set in the environment the dumps are merged through the CPU stand-in of the GDC warp
+// (merged_warp_<w>x<h>.nv21), to compare with the device's GDC output and the integer merge.
 int fromDumps(int argc, char** argv) {
     std::vector<std::vector<uint8_t>> data;
     std::vector<Image> images;
@@ -179,13 +187,15 @@ int fromDumps(int argc, char** argv) {
     std::vector<uint8_t> outData(static_cast<size_t>(w) * h * 3 / 2);
     Image out{outData.data(), outData.data() + static_cast<size_t>(w) * h, w, h, w, w};
     hyos::mfnr::Stats st;
-    if (!hyos::mfnr::merge(images, out, &st, 8)) return 1;
-    std::printf("reference %d, %.0f ms\n", st.reference, st.milliseconds);
+    const bool warp = std::getenv("HYOS_MFNR_WARP") != nullptr;
+    std::unique_ptr<hyos::mfnr::Warper> warper = warp ? makeCpuWarper() : nullptr;
+    if (!hyos::mfnr::merge(images, out, &st, 8, nullptr, warper.get())) return 1;
+    std::printf("reference %d, %.0f ms%s\n", st.reference, st.milliseconds, st.warped ? ", warped" : "");
     for (int i = 0; i < st.frames; ++i)
         std::printf("  frame %d: sharpness %.1f offset %+d,%+d weight %.2f\n", i, st.sharpness[i], st.globalDx[i],
                     st.globalDy[i], st.meanWeight[i]);
     std::string path = std::string(argv[1]);
-    path = path.substr(0, path.find_last_of('/') + 1) + "merged_" + std::to_string(w) + "x" + std::to_string(h) + ".nv21";
+    path = path.substr(0, path.find_last_of('/') + 1) + (warp ? "merged_warp_" : "merged_") + std::to_string(w) + "x" + std::to_string(h) + ".nv21";
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) return 1;
     std::fwrite(outData.data(), 1, outData.size(), f);
@@ -237,6 +247,108 @@ void exposureFilter() {
     check(std::fabs(mean - longMean) < 2.0, "the merged level is the long frames'");
 }
 
+// A CPU stand-in for the GDC warper: bilinear resampling by the field (point (i, j) at (j W / 32, i H / 32),
+// bilinear between the points), edges clamped.
+class CpuWarper final : public hyos::mfnr::Warper {
+public:
+    const char* name() const override { return "CPU test warper"; }
+    bool warp(const std::vector<Image>& frames, const std::vector<int>& which,
+              const std::vector<hyos::mfnr::Field>& fields, std::vector<Image>& warped) override {
+        warped = frames;
+        for (int i : which) {
+            const Image& f = frames[i];
+            owned_.emplace_back(new Owned(f.width, f.height, 0));
+            Image& o = owned_.back()->im;
+            const int W = f.width, H = f.height;
+            auto at = [&](const hyos::mfnr::Field& g, double x, double y, double* dx, double* dy) {
+                const double gx = std::clamp(x * 32.0 / W, 0.0, 32.0), gy = std::clamp(y * 32.0 / H, 0.0, 32.0);
+                const int b = std::min(31, static_cast<int>(gx)), a = std::min(31, static_cast<int>(gy));
+                const double fx = gx - b, fy = gy - a;
+                auto mix = [&](const float (*m)[hyos::mfnr::kFieldSize]) {
+                    return (m[a][b] * (1 - fx) + m[a][b + 1] * fx) * (1 - fy) + (m[a + 1][b] * (1 - fx) + m[a + 1][b + 1] * fx) * fy;
+                };
+                *dx = mix(g.dx);
+                *dy = mix(g.dy);
+            };
+            auto sample = [](const uint8_t* p, int stride, int w, int h, int step, int c, double x, double y) {
+                x = std::clamp(x, 0.0, w - 1.0);
+                y = std::clamp(y, 0.0, h - 1.0);
+                const int x0 = std::min(w - 2, static_cast<int>(x)), y0 = std::min(h - 2, static_cast<int>(y));
+                const double fx = x - x0, fy = y - y0;
+                auto v = [&](int xx, int yy) { return static_cast<double>(p[yy * stride + xx * step + c]); };
+                return (v(x0, y0) * (1 - fx) + v(x0 + 1, y0) * fx) * (1 - fy) + (v(x0, y0 + 1) * (1 - fx) + v(x0 + 1, y0 + 1) * fx) * fy;
+            };
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    double dx, dy;
+                    at(fields[i], x, y, &dx, &dy);
+                    o.y[y * o.stride + x] = static_cast<uint8_t>(std::lround(sample(f.y, f.stride, W, H, 1, 0, x + dx, y + dy)));
+                }
+            for (int y = 0; y < H / 2; ++y)
+                for (int x = 0; x < W / 2; ++x) {
+                    double dx, dy;
+                    at(fields[i], 2 * x + 1, 2 * y + 1, &dx, &dy);
+                    for (int c = 0; c < 2; ++c)
+                        o.uv[y * o.uvStride + 2 * x + c] = static_cast<uint8_t>(
+                            std::lround(sample(f.uv, f.uvStride, W / 2, H / 2, 2, c, x + dx / 2, y + dy / 2)));
+                }
+            warped[i] = o;
+        }
+        return true;
+    }
+
+private:
+    std::vector<std::unique_ptr<Owned>> owned_;
+};
+
+std::unique_ptr<hyos::mfnr::Warper> makeCpuWarper() { return std::make_unique<CpuWarper>(); }
+
+// Frames cut from a continuous scene at fractions of a pixel: the integer alignment leaves up to half a
+// pixel, the warp takes it out, so the warped merge must come out sharper (closer to the scene).
+void subpixelWarp() {
+    std::printf("-- frames at fractional offsets, integer alignment against the warp\n");
+    const int W = 1024, H = 768;
+    const double ox[] = {0.0, 1.5, -2.25, 0.5, -1.75, 2.75}, oy[] = {0.0, -0.5, 0.75, 2.5, -1.25, 1.5};
+    auto scene = [](double x, double y) {
+        return 110 + 45 * std::sin(x * 0.21) * std::cos(y * 0.17) + 30 * std::sin(x * 0.05 + y * 0.08) + 0.04 * x;
+    };
+    std::mt19937 rng(5);
+    std::normal_distribution<double> noise(0, 6);
+    std::vector<Owned> frames;
+    for (int k = 0; k < 6; ++k) {
+        frames.emplace_back(W, H);
+        Image& f = frames.back().im;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                f.y[y * f.stride + x] = static_cast<uint8_t>(std::clamp(scene(x + ox[k], y + oy[k]) + noise(rng), 0.0, 255.0));
+        for (int y = 0; y < H / 2; ++y)
+            for (int x = 0; x < W; ++x) f.uv[y * f.uvStride + x] = 128;
+    }
+    std::vector<Image> images;
+    for (auto& f : frames) images.push_back(f.im);
+    auto truthFor = [&](int ref) {
+        Owned t(W, H, 0);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                t.im.y[y * t.im.stride + x] = static_cast<uint8_t>(std::clamp(std::lround(scene(x + ox[ref], y + oy[ref])), 0L, 255L));
+        return t;
+    };
+    Owned plain(W, H, 0), warpedOut(W, H, 0);
+    hyos::mfnr::Stats a, b;
+    check(hyos::mfnr::merge(images, plain.im, &a, 4), "integer merge runs");
+    CpuWarper warper;
+    check(hyos::mfnr::merge(images, warpedOut.im, &b, 4, nullptr, &warper), "warped merge runs");
+    check(b.warped, "the warper was used");
+    check(a.reference == b.reference, "the same reference");
+    Owned truth = truthFor(b.reference);
+    const double pr = psnrLuma(images[b.reference], truth.im, 32), pa = psnrLuma(plain.im, truth.im, 32),
+                 pb = psnrLuma(warpedOut.im, truth.im, 32);
+    std::printf("PSNR reference %.2f dB, integer merge %.2f dB, warped merge %.2f dB; mean fraction %.3f px, warp %.0f ms\n",
+                pr, pa, pb, b.subpixel, b.warpMilliseconds);
+    check(pb > pa + 0.5, "the warp gains over the integer alignment");
+    check(pb > pr + 2.0, "the warped merge is cleaner than the reference");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -244,5 +356,11 @@ int main(int argc, char** argv) {
     synthetic(1, false);
     synthetic(3, true);
     exposureFilter();
+    subpixelWarp();
+    {
+        CpuWarper warper;
+        synthetic(1, false, &warper);
+        synthetic(3, true, &warper);
+    }
     return failures ? 1 : 0;
 }

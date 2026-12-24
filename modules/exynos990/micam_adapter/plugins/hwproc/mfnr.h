@@ -43,6 +43,9 @@ struct Stats {
     bool acceleratedMerge = false;     // the merge ran on the accelerator
     int leftOut = 0;                   // frames left out for their exposure (step 0 of mfnr.cpp)
     double level[kMaxFrames] = {};     // mean luma of each frame
+    bool warped = false;               // the frames were warped by the Warper (step 3b of mfnr.cpp)
+    double warpMilliseconds = 0;       // the sub-pixel refinement, the fields and the warps
+    double subpixel = 0;               // mean |fraction| of the tile offsets (pixels), with a Warper
 };
 
 // The two heavy steps on other hardware. Each gives the CPU result exactly or returns false, and
@@ -66,6 +69,27 @@ public:
                              const Image& out, std::vector<uint64_t>& weights) = 0;
 };
 
+// Displacement field of a frame for a Warper: 33x33 points over the frame, point (i, j) at
+// (j W / 32, i H / 32), in pixels and in the sense of Offset (the frame pixel at p + d matches the
+// reference pixel p), interpolated between the points.
+constexpr int kFieldSize = 33;
+struct Field {
+    float dx[kFieldSize][kFieldSize] = {};
+    float dy[kFieldSize][kFieldSize] = {};
+};
+
+// A geometric warp on other hardware (plugins/hwproc/plugin.cpp: the Exynos GDC): warped[i](p) =
+// frames[i](p + field(p)) for every i in `which`, into images of the frames' size that the warper keeps
+// until it is destroyed; the other entries of warped are copies of frames. False when it cannot (the
+// merge then goes on with the frames as they are, aligned to the whole pixel).
+class Warper {
+public:
+    virtual ~Warper() = default;
+    virtual const char* name() const = 0;
+    virtual bool warp(const std::vector<Image>& frames, const std::vector<int>& which,
+                      const std::vector<Field>& fields, std::vector<Image>& warped) = 0;
+};
+
 // OpenCL on the GPU (the vendor libOpenCL.so, opened at run time): nullptr when there is no usable
 // OpenCL device; *error then says why.
 std::unique_ptr<Accelerator> createOpenCl(const char** error);
@@ -77,8 +101,9 @@ int sharpest(const std::vector<Image>& frames, double* scores);
 // three frames or more, those at another exposure (mean luma off the median frame's by more than
 // 1.2x) are left out first.
 // Returns false when the sizes do not match or a frame is too small to align (out untouched).
-// With an accelerator the two heavy steps try it first.
+// With an accelerator the two heavy steps try it first. With a warper the frames are aligned to a
+// fraction of a pixel by a smooth warp before the merge (step 3b of mfnr.cpp).
 bool merge(const std::vector<Image>& frames, const Image& out, Stats* stats, int threads,
-           Accelerator* accelerator = nullptr);
+           Accelerator* accelerator = nullptr, Warper* warper = nullptr);
 
 }  // namespace hyos::mfnr

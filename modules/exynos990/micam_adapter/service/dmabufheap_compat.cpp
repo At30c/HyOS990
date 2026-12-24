@@ -145,3 +145,9 @@ extern "C" __attribute__((visibility("default"))) int DmabufHeapAlloc(BufferAllo
     const bool uncached = heapName != nullptr && strstr(heapName, "uncached") != nullptr;
     return ionAlloc(len, !uncached, heapName != nullptr ? heapName : "unnamed heap");
 }
+
+// For the hwproc plugin's GDC warp (plugins/hwproc/plugin.cpp, loaded into this process): a DMA-BUF of
+// len bytes from the ION system heap, cached for the CPU when `cached` is not 0, or a negative errno.
+extern "C" __attribute__((visibility("default"))) int hyos_ion_alloc(size_t len, int cached) {
+    return ionAlloc(len, cached != 0, "hwproc warp");
+}

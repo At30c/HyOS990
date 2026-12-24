@@ -2091,8 +2091,42 @@ session: the GDC is the one free to use from our side. Not started.
 - **Measurement note:** the shift estimate (integer SAD search plus one Lucas-Kanade step) needs a smooth texture. With
   2×2 random blocks it failed near half a pixel, which first looked like a broken right half of the grid.
 
-**For the MFNR.** The GDC only resamples: the motion search and the merge stay where they are. The plan is a smooth
-sub-pixel warp of each frame from the tile offsets (a 33×33 field, about 126 px between points at 12 MP), with the merge
-keeping only the integer residual of each tile. The frames come to the hwproc plugin as DMA-BUFs (`ImageParams` plane
-fds), and the camera service already opens `video_device` nodes (the MSCL), so no new SELinux rule is needed. Not
-integrated yet.
+
+### The MFNR's sub-pixel warp on the GDC (24/12/2026)
+
+The GDC only resamples: the motion search and the merge stay on the CPU. What it adds is alignment to a fraction of a
+pixel. The merge used to read each tile at a whole-pixel offset, so up to half a pixel of misalignment blurred it.
+
+- **Step 3b of `plugins/hwproc/mfnr.cpp` (`warpFrames`, with a `Warper`):**
+  - each tile offset gets a fraction from the parabola through the SSD at its four neighbours;
+  - every frame gets a smooth 33×33 field, the median of the 3×3 tiles around each grid point, which leaves out a
+    tile of moving content;
+  - the warper resamples the frames by it;
+  - each tile keeps only the integer residual of its offset against the field at its centre (local motion finer than
+    the grid's ~126 px), and steps 4 and 5 read the warped frames.
+
+  When the warper refuses, the merge goes on aligned to the whole pixel, as before.
+- **Plugin (`GdcWarper` in `plugins/hwproc/plugin.cpp`), only with `/data/vendor/camera/hyos_mfnr_gdc` while tested:**
+  - each warped frame goes into a cached ION buffer of the camera service (`hyos_ion_alloc`, exported by
+    `service/dmabufheap_compat.cpp`). The buffers are allocated on a thread when the merge starts, so they are ready by
+    step 3b;
+  - the frames themselves are never written: the engine may hand the same buffer to other nodes;
+  - it needs every frame's DMA-BUF (`ImageParams` plane fd) and the packed layout. Copies of a burst delivered one
+    frame per call have no fd and stay on the whole-pixel path;
+  - caches: the source is cleaned before the GDC reads it, the destination invalidated before the CPU reads it;
+  - the node `video_device` is the MSCL's label, so no new SELinux rule.
+- **Host test (`tests/mfnr_test.cpp`, with a bilinear CPU stand-in of the GDC):**
+  - frames cut at fractional offsets: the reference 32.53 dB, the whole-pixel merge 38.65 dB, the warped merge 40.81 dB;
+  - the moving-object scenes still show no ghost and gain about 0.4 dB;
+  - `HYOS_MFNR_WARP=1 mfnr_test <dumps>` merges device dumps through the stand-in.
+- **Device (bind mounts, 6 × 4032×3024 photo burst):**
+  - the merge took 628-702 ms against ~520 ms without the warp, and the warp step 204 ms: 34 ms of cache syncs, 115
+    ms on the GDC (about 23 ms a frame: each photo maps new buffers into the IOMMU), about 55 ms of CPU for the
+    sub-pixel fit, and no wait for the buffers after the threaded allocation (265 ms before);
+  - no DMA-BUF left after closing the camera;
+  - on a dump of a static scene (mean tile fraction 0.2 px), the device's GDC result differs from the CPU stand-in's by
+    0.058 levels on average and from the whole-pixel merge by 0.121. It keeps a little more detail than the bilinear
+    stand-in (Laplacian rms 1.409 against 1.391; the GDC's luma is bicubic).
+- **Pending:**
+  - a handheld comparison on a detailed scene, before the switch becomes the default;
+  - lowering the CPU work: a coarse warp first would let the full-resolution search shrink from ±3 to ±1 px.

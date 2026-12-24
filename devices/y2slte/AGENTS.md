@@ -892,3 +892,7 @@ newest last.
 - GDC on the device (`hyos_gdc_test`, root, nothing installed): `/dev/video155` (`video_device`, the same label as the
   MSCL) warps 4032×3024 NV12 exactly with the zero grid and sub-pixel with a grid. It takes 15.7 ms with the camera app open
   and 73-76 ms closed. Two short camera-open checks took the phone to 82-84 °C; it cooled between runs.
+- MFNR with the GDC warp (24/12, just after midnight, bind mounts, `/data/vendor/camera/hyos_mfnr_gdc` present): three
+  photos of a static scene went through the GDC path. The warp step took 265, 214 and 204 ms, the whole merge 628-702 ms,
+  no DMA-BUF was left after closing, and the phone was at 67-70 °C right after each photo. The switch file stays on the
+  device so the owner's next photos use it. It goes with the kit's bind mounts at a reboot; delete it to compare.

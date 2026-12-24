@@ -114,6 +114,7 @@ target_link_options(service PRIVATE -Wl,--allow-shlib-undefined
     ${MAPPER_COMPAT_EXPORTS}
     ${JPEG_COMPAT_EXPORTS}
     -Wl,--export-dynamic-symbol=hyos_micam_resize
+    -Wl,--export-dynamic-symbol=hyos_ion_alloc
     # rodin's swflip mirror on the MSCL (service/swflip_compat.cpp): MiSwFlipPlugin::process.
     -Wl,--export-dynamic-symbol=_ZN14MiSwFlipPlugin7processEPN7mialgo213MiImageBufferES2_i
     # The copies between the photo nodes on the MSCL (service/copy_compat.cpp): PluginUtils::miCopyBuffer.
@@ -209,7 +210,7 @@ add_library(hwproc_plugin SHARED "${MICAM_SOURCE_DIR}/plugins/hwproc/plugin.cpp"
     "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cpu.cpp"
     "${MICAM_SOURCE_DIR}/plugins/hwproc/raw2yuv_cl.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/rawmerge.cpp"
     "${MICAM_SOURCE_DIR}/plugins/hwproc/localtone.cpp" "${MICAM_SOURCE_DIR}/plugins/hwproc/rawsr.cpp"
-    "${MICAM_SOURCE_DIR}/plugins/hwproc/yuvtone.cpp")
+    "${MICAM_SOURCE_DIR}/plugins/hwproc/yuvtone.cpp" "${MICAM_SOURCE_DIR}/src/hwgdc.cpp")
 set_target_properties(hwproc_plugin PROPERTIES PREFIX "" OUTPUT_NAME com.xiaomi.plugin.hwproc)
 target_include_directories(hwproc_plugin PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_compile_options(hwproc_plugin PRIVATE -O3)

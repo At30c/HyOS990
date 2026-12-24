@@ -18,12 +18,17 @@
 // ProcessRequestInfo (input and output std::map<uint32_t, std::vector<ImageParams>>) and the
 // 224-byte ImageParams. By At30c, GPL-3.0-or-later.
 #include <android/log.h>
+#include <dlfcn.h>
 #include <fcntl.h>
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cinttypes>
 #include <cmath>
 #include <cstdint>
@@ -35,10 +40,12 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <system/camera_metadata.h>
 
+#include "../../src/hwgdc.h"
 #include "mfnr.h"
 #include "raw2yuv.h"
 #include "rawmerge.h"
@@ -134,6 +141,7 @@ struct Frame {
     uint32_t format = 0;
     hyos::mfnr::Image image;
     float hdrGain = 0.0f;  // xiaomi.hyos990.hdrGain of a YUV HDR burst frame (the adapter's "hdr ... yuv")
+    int fd = -1;            // the DMA-BUF of the image (-1 for a copy): the GDC warp needs it
     std::vector<uint8_t> copy;  // set when the frame was copied (one image per call)
 };
 
@@ -408,6 +416,130 @@ hyos::mfnr::Accelerator* mfnrAccelerator() {
     return gpu.get();
 }
 
+// The sub-pixel warp of the MFNR (step 3b of mfnr.cpp) on the Exynos GDC (src/hwgdc.h), only with
+// /data/vendor/camera/hyos_mfnr_gdc present while it is tested. Each warped frame goes into a cached
+// ION buffer of the camera service (hyos_ion_alloc, service/dmabufheap_compat.cpp: the plugin runs in
+// it), mapped for the merge and freed with the warper; the frames themselves are never written (the
+// engine may hand the same buffer to other nodes). It needs every frame's DMA-BUF and the packed
+// layout the GDC reads (row stride = width, chroma right after the luma); otherwise the merge goes on
+// aligned to the whole pixel. The caches: a source the CPU may have written is cleaned before the
+// hardware reads it, a destination is invalidated before the CPU reads it.
+const char kMfnrGdcSwitch[] = "/data/vendor/camera/hyos_mfnr_gdc";
+
+class GdcWarper final : public hyos::mfnr::Warper {
+public:
+    // The warp buffers are allocated on a thread from here: an 18 MB cached ION buffer takes ~35 ms, and the
+    // merge's alignment, which runs meanwhile, takes longer.
+    explicit GdcWarper(const std::vector<Frame>& frames) {
+        for (const Frame& f : frames) fds_.push_back({f.image.y, f.fd});
+        if (frames.size() < 2) return;
+        const hyos::mfnr::Image& im = frames[0].image;
+        const size_t bytes = static_cast<size_t>(im.width) * im.height * 3 / 2;
+        const size_t count = frames.size() - 1;
+        allocator_ = std::thread([this, bytes, count] {
+            using Alloc = int (*)(size_t, int);
+            static const Alloc alloc = reinterpret_cast<Alloc>(dlsym(RTLD_DEFAULT, "hyos_ion_alloc"));
+            if (alloc == nullptr) return;
+            for (size_t k = 0; k < count; ++k) {
+                Buffer b;
+                b.bytes = bytes;
+                b.fd = alloc(bytes, 1);
+                if (b.fd < 0) return;
+                b.map = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, b.fd, 0);
+                buffers_.push_back(b);
+                if (b.map == MAP_FAILED) return;
+            }
+        });
+    }
+    ~GdcWarper() override {
+        if (allocator_.joinable()) allocator_.join();
+        for (Buffer& b : buffers_) {
+            if (b.map != MAP_FAILED) {
+                sync(b.fd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+                munmap(b.map, b.bytes);
+            }
+            close(b.fd);
+        }
+    }
+    const char* name() const override { return "GDC"; }
+
+    bool warp(const std::vector<hyos::mfnr::Image>& frames, const std::vector<int>& which,
+              const std::vector<hyos::mfnr::Field>& fields, std::vector<hyos::mfnr::Image>& warped) override {
+        using Clock = std::chrono::steady_clock;
+        auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+        const auto t0 = Clock::now();
+        if (allocator_.joinable()) allocator_.join();
+        const auto t1 = Clock::now();
+        double syncMs = 0, gdcMs = 0;
+        warped = frames;
+        size_t next = 0;
+        for (int i : which) {
+            const hyos::mfnr::Image& im = frames[i];
+            const int fd = fdOf(im.y);
+            const uint32_t w = static_cast<uint32_t>(im.width), h = static_cast<uint32_t>(im.height);
+            if (fd < 0 || im.stride != im.width || im.uv != im.y + static_cast<size_t>(w) * h || (w & 3) || (h & 1)) {
+                LOGI("mfnr: frame %d not warpable on the GDC (fd %d, stride %d for width %u, chroma at %+td)", i, fd,
+                     im.stride, w, im.uv - im.y);
+                return false;
+            }
+            if (next >= buffers_.size() || buffers_[next].map == MAP_FAILED ||
+                buffers_[next].bytes < static_cast<size_t>(w) * h * 3 / 2) {
+                LOGW("mfnr: no warp buffer for frame %d (%zu allocated; hyos_ion_alloc %s)", i, buffers_.size(),
+                     dlsym(RTLD_DEFAULT, "hyos_ion_alloc") ? "present" : "missing");
+                return false;
+            }
+            const Buffer& b = buffers_[next++];
+            hyos::gdc::Grid grid;
+            for (int a = 0; a < hyos::gdc::kGridY; ++a)
+                for (int c = 0; c < hyos::gdc::kGridX; ++c) {
+                    grid.dx[a][c] = hyos::gdc::unitsX(fields[i].dx[a][c], w);
+                    grid.dy[a][c] = hyos::gdc::unitsY(fields[i].dy[a][c], h);
+                }
+            auto s0 = Clock::now();
+            sync(fd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW);
+            sync(fd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW);
+            // The same format on both sides: the GDC moves the chroma pairs as they are, whatever their order.
+            const hyos::gdc::Format f = hyos::gdc::Format::kNv12;
+            auto s1 = Clock::now();
+            if (!hyos::gdc::warp({f, w, h, fd}, {f, w, h, b.fd}, grid)) return false;
+            auto s2 = Clock::now();
+            sync(b.fd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+            auto s3 = Clock::now();
+            syncMs += ms(s0, s1) + ms(s2, s3);
+            gdcMs += ms(s1, s2);
+            uint8_t* p = static_cast<uint8_t*>(b.map);
+            warped[i] = {p, p + static_cast<size_t>(w) * h, im.width, im.height, im.width, im.width};
+        }
+        LOGI("mfnr: GDC warp of %zu frames: %.0f ms waiting for the buffers, %.0f ms cache syncs, %.0f ms on the GDC",
+             which.size(), ms(t0, t1), syncMs, gdcMs);
+        return true;
+    }
+
+private:
+    struct Buffer {
+        int fd = -1;
+        void* map = MAP_FAILED;
+        size_t bytes = 0;
+    };
+    static void sync(int fd, uint64_t flags) {
+        dma_buf_sync s{flags};
+        ioctl(fd, DMA_BUF_IOCTL_SYNC, &s);
+    }
+    int fdOf(const uint8_t* y) const {
+        for (const auto& e : fds_)
+            if (e.first == y) return e.second;
+        return -1;
+    }
+    std::vector<std::pair<const uint8_t*, int>> fds_;
+    std::vector<Buffer> buffers_;
+    std::thread allocator_;
+};
+
+std::unique_ptr<GdcWarper> mfnrWarper(const std::vector<Frame>& frames) {
+    if (access(kMfnrGdcSwitch, F_OK) != 0 || frames.empty()) return nullptr;
+    return std::make_unique<GdcWarper>(frames);
+}
+
 // One backend per process, shared by every Raw2Yuv node: the GPU, or the CPU when OpenCL is
 // missing or fails.
 std::mutex gBackendLock;
@@ -586,7 +718,8 @@ int HwprocPlugin::merge(std::vector<Frame>& frames, const ImageParams& outParams
         return 0;
     }
     hyos::mfnr::Stats st;
-    if (!hyos::mfnr::merge(images, out, &st, 8, mfnrAccelerator())) {
+    std::unique_ptr<GdcWarper> warper = mfnrWarper(frames);
+    if (!hyos::mfnr::merge(images, out, &st, 8, mfnrAccelerator(), warper.get())) {
         LOGW("%s: merge refused (%zu frames %dx%d): copying the first frame", instance_.c_str(), images.size(),
              out.width, out.height);
         copyImage(images[0], out);
@@ -605,6 +738,9 @@ int HwprocPlugin::merge(std::vector<Frame>& frames, const ImageParams& outParams
     LOGI("%s", line);
     LOGI("%s: noise per bin %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f", instance_.c_str(), st.noise[0], st.noise[1],
          st.noise[2], st.noise[3], st.noise[4], st.noise[5], st.noise[6], st.noise[7]);
+    if (warper)
+        LOGI("%s: sub-pixel warp on the GDC %s in %.0f ms (mean tile fraction %.2f px)", instance_.c_str(),
+             st.warped ? "done" : "refused, aligned to the whole pixel", st.warpMilliseconds, st.subpixel);
     // A YUV HDR photo: the burst lacks the light its reference frame carries in its metadata.
     if (st.reference >= 0 && st.reference < static_cast<int>(frames.size()))
         toneHdr(out, frames[st.reference].hdrGain, instance_.c_str());
@@ -981,6 +1117,7 @@ int HwprocPlugin::processRequest(ProcessRequestInfo* info) {
         Frame f;
         if (!toImage(*p, &f.image)) continue;
         f.format = field<uint32_t>(*p, 0);
+        f.fd = field<int>(*p, 100);
         f.hdrGain = hdrGainOf(*p);
         frames.push_back(std::move(f));
     }
