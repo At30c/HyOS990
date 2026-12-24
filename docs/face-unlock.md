@@ -188,3 +188,32 @@ Client: `modules/exynos990/face/tests/hyos_face_test.cpp`, a HIDL `android.hardw
 Next: read in `libFaceService.so` which characteristic `selectCameraID_ByOptionTag` checks, then expose the Samsung HAL's
 secure front camera through the MIVI adapter (as a system-only camera, so apps do not list it), and run `auth`.
 The phone keeps the test vendor until then; the 0.4.3 vendor goes back before any OTA.
+
+### Which camera the face service wants (24/12/2026)
+
+`libFaceService.so` picks its camera in `CameraSearchTag` with tags it resolves by name at run time
+(`ACameraManager_getTagFromName`); the names and their internal numbers come from a table built in `libsecfr_model.so`
+(its static initializer; `ExynosConfigFactory` is chosen from `ro.soc.model`/`ro.hardware`, both Exynos on HyOS990):
+1 `android.lens.facing` (0x80005), 2 `android.request.availableCapabilities` (0xC000C), 3
+`android.scaler.availableStreamConfigurations` (0xD000A), 4 `android.sensor.info.activeArraySize` (0xF0000), 101
+`samsung.android.control.availableFaceLockFpsRange`, 102 `samsung.android.control.availableFeatures`, 103
+`android.sensor.info.exposureTimeRange` and more for the request and result tags. `createSearchTag` uses tags 1 and 3, plus 2
+in the secure configuration; `createSearchOptionTag` uses tag 4; `selectCameraID_ByOptionTag` ranks the candidates with it.
+`ro.product.vendor.device` is `mivendor` on HyOS990 (`y2s` on stock); the library reads it, effect not checked.
+
+`out/face-client/camera_list` (source `modules/exynos990/face/tests/camera_list.c`) lists every camera of the Samsung HAL3
+module without opening any (run as root with `vendor.camera.provider` and `cameraserver` stopped, output through a pipe: the
+probe drops to the provider identity, which may not write an inherited file). The module reports 6 cameras and answers
+for ids 0-5, 20, 21, 23, 50 and 52. **Camera 5 is the secure face camera**: front facing, orientation 270, capabilities
+only `SECURE_IMAGE_DATA` (13), active array 3648x2736 (the front sensor of camera 1), the same YUV/private stream sizes as
+camera 1, and `samsung.android.control.availableFaceLockFpsRange` 8 30. Camera 4 is a rear 640x480 depth camera
+(capability 8). The services came back after the probe.
+
+A camera whose only capability is `SECURE_IMAGE_DATA` is a hidden secure camera for cameraserver: apps never see it,
+vendor clients (the face service through `android.frameworks.cameraservice`) do. The MIVI adapter only hands over the
+cameras listed in `hyos_micam.conf`, and its core runs every session through the MIVI pipeline, which cannot touch
+protected buffers. Two ways to expose camera 5:
+1. A second provider instance in `hyos_micam_service` (which already holds the Samsung module) that serves only camera 5
+   straight from the HAL3 module, bypassing the MIVI core: the clean path for secure streaming.
+2. List camera 5 in `hyos_micam.conf` like camera 20 and see what the MIVI core does with it: a quick test, likely to fail
+   on the protected buffers or to rewrite the capabilities.
