@@ -120,7 +120,28 @@ The work is organized in layers, so each fix is written once:
 [/LIST]
 One build can serve several models: the S20+ LTE and 5G share one ROM, and the installer picks the right device tree overlay.
 
-[B]Other devices:[/B] a new phone needs a maintainer who owns it and keeps it working. The best starting point is a phone with official LineageOS (vendor and kernel), dynamic partitions and virtual A/B. The maintainer looks after the device folder (configuration, its own modules, kernel patches, testing on the phone); changes to the shared base go through the project owner (GitHub Issues or a direct message). The porting guide explains the steps: [URL='https://github.com/At30c/HyOS990/blob/main/docs/porting.md']porting.md[/URL]
+[SIZE=4][B]Other devices[/B][/SIZE]
+A new phone needs a maintainer who owns it and keeps it working:
+[LIST]
+[*]The maintainer looks after the device folder: its configuration, its own modules, kernel patches and records.
+[*][B]Test before you release.[/B] Every change has to be tested on the phone and confirmed working before it ships, so testers do not get a stream of hotfixes.
+[*]The best starting point is a phone with official LineageOS (vendor and kernel). A stock vendor works too, with much more effort.
+[*][B]Base changes are welcome from anyone[/B] (fixes or features shared by every phone), as long as they come with proof that they work: what was tested, on which phone, with logs. Send them through GitHub (Issues or pull requests) or a direct message to the project owner, who reviews and merges them.
+[/LIST]
+Porting guide: [URL='https://github.com/At30c/HyOS990/blob/main/docs/porting.md']porting.md[/URL]
+
+[B]A phone without A/B can get it.[/B] Neither the S20+ nor the M21s shipped with A/B slots. HyOS990 updates as virtual A/B: the second slot lives in the free space of the dynamic partition ("super") and in compressed snapshots, so nothing is stored twice. This is how both phones got it:
+[LIST]
+[*][B]Partitions:[/B] the installer rebuilds "super" with A/B groups (slot _a only, so no space is lost). The fstab mounts the logical partitions by slot, and the HyperOS virtual A/B properties are set.
+[*][B]Slot choice:[/B] the Samsung bootloader knows nothing about slots. A kernel patch reads the standard slot table (bootloader_control in misc) and hands the slot to Android, with a limited number of tries per slot.
+[*][B]Boot control HAL:[/B] the AOSP one, built from the LineageOS sources, writes that table for the HyperOS update_engine.
+[*][B]First stage:[/B] the boot ramdisk carries the HyperOS first-stage init and snapuserd, which serve the compressed snapshots during an update. They need dm-user in the kernel: the S20+ LineageOS 4.19 kernel has it; for the M21s 4.14 kernel it was backported from the 4.19 tree, and io_uring is turned off.
+[*][B]/data on device-mapper[/B] (the LineageOS metadata encryption), where the snapshots are stored during the update.
+[*][B]Recovery:[/B] an OrangeFox built for each phone (OrangeFox_y2s, OrangeFox_f41). It understands the slot layout, decrypts /data and never breaks the partition names.
+[*][B]Updates:[/B] signed payloads (full and incremental) from our patched payload_packer, offered by the HyperOS Updater.
+[*][B]Kernel per slot (S20+):[/B] the boot partition is not A/B, so a small loader kernel (ShitBootloader) starts the kernel of the active slot, stored on a spare partition. It writes the boot partition back if a new kernel fails to boot. The M21s keeps a single kernel for now, with the ShitBootloader menu.
+[/LIST]
+Details: [URL='https://github.com/At30c/HyOS990/blob/main/docs/virtual-ab.md']virtual-ab.md[/URL]
 
 [SIZE=5][B]Source code[/B][/SIZE]
 [LIST]
