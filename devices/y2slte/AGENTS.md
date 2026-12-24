@@ -940,3 +940,7 @@ newest last.
 - 24/12/2026 — The 0.4.3 images above predate `hyos_ime_cleanup` (`port/product/Gboard`): an OTA from 0.4.2 or 0.3.3 keeps
   Baidu and iFlytek in `/data/app` (seen on the M21s). Only product changes. The owner chose to leave it for the next update (0.4.4):
   0.4.3 stays as built.
+- 24/12/2026 — **0.4.3 published** (owner's go-ahead while away, the S20+ was with the owner): release `0.4.3` of
+  At30c/HyOS990-OTA, latest (full, incrementals from 0.3.3 and 0.4.2; MD5 checked before the upload; live manifests
+  answer 0.4.3). Not installed on this phone before publishing. Next on the phone: install through the Updater (the
+  incremental from 0.4.2), test video, Gboard, the keyboard bar, and check whether Baidu or iFlytek took the keyboard.

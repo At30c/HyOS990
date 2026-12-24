@@ -1,7 +1,8 @@
 # HyOS990 beta: what works and what does not
 
 HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`) and, untested, the S20+ 5G (SM-G986B, `y2s`),
-on the LineageOS 24.0 vendor and kernel. Current version: **0.3.3** (20/12/2026, through the Updater and as a full ZIP).
+on the LineageOS 24.0 vendor and kernel. Current version: **0.4.3** (24/12/2026, through the Updater). The full ZIP for a fresh install is still 0.3.3: install
+it, then update through the Updater.
 Install guide: [docs/install.md](install.md). Changes per version: [docs/changelog.md](changelog.md). Report bugs in the
 [Issues](https://github.com/At30c/HyOS990/issues).
 
@@ -42,11 +43,15 @@ tester. Other models are refused by the installer.
   left it after a reboot.
 - Battery protection (charge limit at 80%) and reverse wireless charging (PowerShare).
 - HyperOS app freezer (Greeze) and performance boost.
-- Hardware video decoding (Exynos OMX).
+- Hardware video decoding and recording (Exynos codecs; since 0.4.3 4K at 60 fps records at 59.5 fps, up to 0.4.2
+  recording fell back to a slow software encoder).
 - Root through KernelSU-Next (only for apps you allow in its Manager).
 - Xiaomi camera app (since 0.2.9, tested and confirmed on the device): live preview, photos with
   the frame watermark, tap to focus, zoom (up to 16x since 0.3.0), exposure, video recording at
   720p, 1080p and 4K, at 30 and 60 fps, with sound.
+  Since 0.4.3: night photos on the main camera, automatic HDR ("HDR A"), multi-frame photos aligned on the Exynos
+  warp hardware, and zoomed photos that no longer close the camera.
+- Gboard as the system keyboard (since 0.4.3), with the HyperOS keyboard bar (keyboard switch and clipboard).
 - Cast (Miracast screen casting from HyperOS), with sound, since 0.3.0.
 - Camera in third-party apps (WhatsApp and others).
 - GPS.
@@ -56,11 +61,11 @@ tester. Other models are refused by the installer.
 ## Does not work or is incomplete
 
 - **Xiaomi camera app** (since 0.2.9): still incomplete, see "Works" for what was tested. Not
-  working yet: the 0.6x ultra-wide button, the beauty effect and Xiaomi's photo processing (night,
-  HDR, portrait blur, multi-frame); switching lenses while zooming may shift the framing. 4K at
+  working yet: the 0.6x ultra-wide button, the beauty effect and the portrait blur; switching lenses while zooming may shift the framing. 4K at
   60 fps drops some frames (the phone gets hot). Filters are not tested yet.
-  Up to 0.4.1, a photo at 1.5x zoom or more, or with HDR on auto ("HDR A"), closes the camera (the Samsung
-  driver cannot take the RAW burst those modes ask for); fixed for the next update.
+  Night and zoomed photos are merged from processed frames (the Samsung driver cannot give the RAW burst Xiaomi uses).
+- **Keyboards after an update to 0.4.3**: Baidu and iFlytek stay installed and one of them may become the keyboard;
+  pick Gboard in the keyboard settings or uninstall them. 0.4.4 removes them.
 - **NFC**: turns on and reads cards (MIFARE Classic and a bank card in NFC Tools, 04/12/2026). A
   bank card held still is re-detected about once a second in NFC Tools. NDEF tags and contactless
   payments are not confirmed yet.
@@ -82,7 +87,7 @@ tester. Other models are refused by the installer.
   - Enrolling another fingerprint may fail at once with "could not, try again" (reported on
     03/12/2026). Fixed in 0.2.8: the reader now recalibrates for the current
     temperature before an enrollment. Your existing fingerprint keeps working.
-- Incremental updates: the Updater offers them. 0.3.2 from 0.3.1 is 24 MB (0.3.1 from
+- Incremental updates: the Updater offers them. 0.4.3 from 0.3.3 is 674 MB; 0.3.2 from 0.3.1 is 24 MB (0.3.1 from
   0.3.0 was 227 MB); from older versions it is the full 6.1 GB package. Fixed in 0.3.1: random shutdowns from heat and the Dolby Atmos crash after a
   reboot.
 

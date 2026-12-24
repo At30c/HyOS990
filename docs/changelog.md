@@ -5,6 +5,30 @@ version is installed through the system Updater (Settings → About phone → ch
 a fresh install, from its full ZIP ([install guide](install.md)). What works today:
 [beta status](beta-status.md). Bugs: [Issues](https://github.com/At30c/HyOS990/issues).
 
+## 0.4.3 (24/12/2026)
+
+First release of the 0.4 line (0.4.0 to 0.4.2 were test builds and were not published). From 0.3.3 the Updater offers
+it as a 674 MB download.
+
+- HyperOS updated to OS4.0.7.0 (Xiaomi 17 Ultra China, 04/11/2026), on the 19/12/2026 LineageOS vendor nightly.
+- Video: recording and playback use the Exynos hardware codecs again; 4K at 60 fps records at 59.5 fps, and the video
+  mode no longer stays blurred.
+- Xiaomi camera app:
+  - sharper photos: the frames of a photo are aligned on the Exynos warp hardware before they are merged;
+  - night photos on the main camera, automatic HDR ("HDR A") on bright scenes, and zoomed photos no longer close the
+    camera;
+  - the photo thumbnail shows the right colors, and the camera no longer keeps memory after photos (the phone got slow
+    and warm);
+  - JPEG, preview copies and the front camera mirror run on the Exynos hardware.
+- Keyboard: Gboard is the system keyboard, in place of the Chinese Xiaomi keyboards (Sogou, Baidu, iFlytek, Xiaomi Type).
+  After an update, Baidu and iFlytek stay installed: pick Gboard in the keyboard settings or uninstall them (0.4.4
+  removes them).
+- Keyboard bar (keyboard switch and clipboard under Gboard): no black band when Gboard opens, and the clipboard shows
+  what was copied.
+- MiSound: our own effect (equalizer, SoundID and virtual surround on Bluetooth headphones).
+- Double tap wakes the phone over the always-on display again.
+- Updater: an incremental update is still offered after an update installed through the Updater.
+
 ## 0.3.3 (20/12/2026)
 
 - One ROM for the Galaxy S20+ LTE and the S20+ 5G: the installer flashes the overlay of the phone and the system takes the

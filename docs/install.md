@@ -23,7 +23,8 @@ the installer checks the model and refuses other devices.
 - A computer with Odin 3.14 or newer (Windows) or Heimdall (Linux, macOS; `odin4` is not
   recommended, it failed in our tests), Samsung USB drivers on Windows, `adb` (Android
   platform-tools) and a good USB cable.
-- The files of the [download folder](https://drive.google.com/drive/folders/1fqvnvvxna57jMBTa98ETkel2zk36r5rT) (version 0.3.3, both models):
+- The files of the [download folder](https://drive.google.com/drive/folders/1fqvnvvxna57jMBTa98ETkel2zk36r5rT) (version 0.3.3, both models; after the
+  install the Updater offers the newest version, 0.4.3):
   - `OrangeFox_<device>_recovery.tar` for Odin (OrangeFox recovery, the `vbmeta.img` with verification disabled and a
     small `cache.img` that boots the recovery after the flash), or `OrangeFox_<device>_recovery.img` alone for
     Heimdall; `<device>` is `y2slte` (LTE) or `y2s` (5G), and each phone needs its own;

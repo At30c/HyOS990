@@ -8789,3 +8789,13 @@ before, none after); `tests/test_build.sh` passes.
   boot, so an OTA to a build with Gboard left them installed (M21s 0.4.3). Script tested as shell on the M21s (both
   removed, second run does nothing); the service is in no image yet (the S20+ 0.4.3 of 24/12 was built before it).
   `docs/miui-keyboard-bar.md`.
+- 0.4.3 published (24/12, owner's go-ahead while away: "pode subir se quiser"): release `0.4.3` of At30c/HyOS990-OTA,
+  latest, with the full package (3 parts), the incrementals from 0.3.3 (674 MB) and 0.4.2 (115 MB) and the y2slte/y2s
+  manifests; MD5 of every package checked before the upload, the live `releases/latest/download/ota-<device>.json`
+  answers 0.4.3. The Gboard changelog line was adjusted in both manifests (Baidu and iFlytek stay after an update; 0.4.4
+  removes them). Not installed on the S20+ before publishing: 0.4.3 is the tested 0.4.2 plus the Codec2 property (tested
+  live), the keyboard bar APK (bind mount) and `product/Gboard` (in the M21s 0.4.3 image). `save-base` kept only
+  `out/ota/base/0.4.3`. Docs: `docs/changelog.md`, `docs/beta-status.md`, `docs/install.md` (fresh installs still use
+  the 0.3.3 ZIP, then the Updater), `docs/xda/s20plus-thread.bbcode` (version filled).
+  Open: `out/ota/base/<version>` is shared by every device, so saving an f41 base of the same version would replace
+  the S20+ one (and `save-base` deletes every other base); keep bases per device before the first f41 publication.
