@@ -118,3 +118,9 @@ is not opened in the constructor (it opens on enrolment or authentication), so t
 still untested. Next: a device manifest fragment for `ISehBiometricsFace/default` and `IBiometricsFace/default` (a
 module, or a bind mount plus a hwservicemanager restart for a live test), then a client: the framework (face sensor in
 `config_biometric_sensors`) or a small HIDL test client calling `setCallback`, `generateChallenge` and `enroll`.
+
+The camera side is there on the M21s: the Samsung camera provider (no MIVI adapter on this platform) has a fifth camera,
+`device@1.1/internal/4`, outside the four public ones, with the `SECURE_IMAGE_DATA` capability and
+`samsung.android.control.availableFaceLockFpsRange` (`0x8000005f`), and cameraserver lists it as device 4. That is the
+camera `libFaceService` looks for by its Samsung tags (the tag names are not plain strings in the library). On the S20+
+the MIVI adapter would have to pass the same secure camera through.
