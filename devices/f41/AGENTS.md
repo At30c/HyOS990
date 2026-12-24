@@ -331,3 +331,31 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   the PIN still work in that recovery. An intermediate image (`7b00ed5f…`) had a VINTF manifest that did not parse (passthrough
   HAL without `arch`), which kept the keymaster from registering in the recovery only. Logical partitions can now be flashed
   from fastbootd to the right slot (not tried yet).
+- 24/12/2026 — **Memory: apps no longer killed on every switch** (owner: improve memory use, dalvik.vm and anything else, as
+  a priority; tests on the M21s while the owner was at work, battery 35-37 °C throughout). 0.3.3 on `_a`, 1 day 21 h up.
+  - State: 3.5 GB, ~1 GB available, zram lz4 ~5.9:1, load average ~18 from ~16 kernel threads in D state (TEEGRIS
+    `tz_worker`, `simpleinteractive`), not CPU. Fixed base: system_server ~350 MB, SurfaceFlinger ~270 MB (212 MB of it
+    GPU buffers), SystemUI ~180-240 MB, launcher ~170-200 MB.
+  - Benchmark (scratchpad `m21bench.sh`: framework restart, 4 min settle, 10 apps x 2 rounds with `am start -W`): 18 of 19
+    launches cold, average 2.31 s, cached processes 11 MB. Every app died with `LOW_MEMORY` from the HyperOS lmkd, kill
+    reason 254 "cw", min_adj 702, with ~1 GB available.
+  - Read from the lmkd code (`out/analysis/f41-mem/lmkd`, SHA-256 `4b4a42ce…`; `persist.sys.mmms.log.switch` shows
+    `MI_LOG_KILLNFO`/`MI_LOG_MEMAVA`): the cw kill is armed while the kernel's free pages are below
+    `mi_mms_freemem_throttled_thread` (19200 pages, 75 MB; the M21s keeps 3-20 MB free) and, with
+    `persist.sys.mmms.mediummem.thread.enable` false (default), kills without looking at the available memory; with it
+    true it also needs memavailable below `persist.sys.mmms.cwpm.thread` (pages, default 192000). Other switches tried:
+    `improve_cw_kill`, `cwpm.enable` and a lower throttle alone did not hold (7-9 of 12 cold); `persist.sys.mmms.switch=false`
+    was worse (12 of 12 cold, 38 kills).
+  - With `mediummem.thread.enable=true` and `cwpm.thread=102400` (400 MB, the lmkd's own previous-app threshold): rounds
+    2-3 of 6 apps x 3: 0 of 12 cold, 1 kill (was 9/12 and 23-37); the 10-app benchmark 18/19 -> 7/20 cold, 2.31 s -> 1.83 s,
+    the heaviest apps (browsers, Play Store, file manager) still cold at times; ~720-770 MB stayed available.
+  - Dalvik: the AOSP 2 GB free-space policy (0.75, 512k, 8m) cut the Java heap of the fixed processes from 260 MB (147 MB
+    free) to 171 MB (59 MB free); warm launches 316 ms -> 301 ms (no cost); the resident gain is small (within the noise
+    of the PSS totals).
+  - In the modules (not built): `platforms/exynos9611/port/system/Memory tuning for 4 GB` (the two lmkd props) and
+    `devices/f41/port/vendor/Dalvik heap` (0.75/512k/8m). Live on the phone: the lmkd props (persist) and the Dalvik values
+    until the next reboot; the debug log prop removed.
+  - Seen on the way: `gpsd` (vendor GNSS) crashed once during the benchmark (tombstone_14, 05:17); churn of useless
+    services restarting and being killed (`com.qualcomm.qti.workloadclassifier`, already in the remove list of
+    `system_ext/No Qualcomm, Chinese and payment apps`, `com.xiaomi.aiservice`, `aicr:cognitionService`, `com.xiaomi.ab`).
+    Still to check: whether the S20+ (8 GB) lmkd has the same cw behaviour.

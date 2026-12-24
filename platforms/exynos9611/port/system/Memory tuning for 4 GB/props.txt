@@ -21,3 +21,12 @@ persist.imr.wm.mb.avail.low=550,550,550
 # 700 ms (complete) and 200 ms (partial, low-RAM devices).
 persist.sys.mi.psi_complete_stall=700
 persist.sys.mi.psi_partial_stall=200
+# The HyperOS lmkd "cw" kill (reason 254, min_adj 702: the previous app and every cached one). Read from its code on
+# 24/12/2026: it is armed while the kernel's free pages are below mi_mms_freemem_throttled_thread (19200 pages, 75 MB,
+# a value for 12-16 GB phones; the M21s keeps 3-20 MB free, as Linux does with zram and file cache) and then, with
+# persist.sys.mmms.mediummem.thread.enable at its default false, it kills without looking at the available memory.
+# With it true the cw kill also needs memavailable below persist.sys.mmms.cwpm.thread (in 4 KiB pages): 102400 pages,
+# 400 MB, the lmkd's own previous_memavailable_thread. M21s, 6 apps x 3 rounds: rounds 2-3 went from 9/12 cold
+# launches and 23-37 lmkd kills to 0/12 and 1 kill (average 1.4 s -> 0.6 s), with ~730 MB still available.
+persist.sys.mmms.mediummem.thread.enable=true
+persist.sys.mmms.cwpm.thread=102400

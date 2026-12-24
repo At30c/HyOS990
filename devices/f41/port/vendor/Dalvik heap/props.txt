@@ -1,10 +1,14 @@
-# AOSP phone-xhdpi-4096-dalvik-heap values. Without them the HyperOS system keeps dalvik.vm.heapsize=36m
+# AOSP phone-xhdpi-4096-dalvik-heap sizes. Without them the HyperOS system keeps dalvik.vm.heapsize=36m
 # and system_server runs out of memory during the first boot (Galaxy M21s, 20/12/2026).
 # Vendor main build.prop (no @ line): "@vendor/build.prop" wrote a vendor/vendor/build.prop nothing reads, and the
 # 21/12/2026 images booted with the 36m heap again (system_server OutOfMemoryError loop, RescueParty).
 dalvik.vm.heapstartsize=8m
 dalvik.vm.heapgrowthlimit=192m
 dalvik.vm.heapsize=512m
-dalvik.vm.heaptargetutilization=0.6
-dalvik.vm.heapminfree=8m
-dalvik.vm.heapmaxfree=16m
+# Free-space policy of the AOSP 2 GB profile (phone-xhdpi-2048) instead of the 4 GB one (0.6, 8m, 16m): the M21s has
+# 3.5 GB for a heavy HyperOS base. Measured on 24/12/2026 on system_server, SystemUI, phone, powerkeeper, Xiaomi push
+# and Bluetooth (4 min after a framework restart): Java heap 260 MB (113 MB used, 147 MB free) -> 171 MB (112 MB used,
+# 59 MB free); warm launches unchanged (316 ms -> 301 ms, 10 launches each).
+dalvik.vm.heaptargetutilization=0.75
+dalvik.vm.heapminfree=512k
+dalvik.vm.heapmaxfree=8m

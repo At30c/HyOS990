@@ -8770,3 +8770,8 @@ before, none after); `tests/test_build.sh` passes.
 - Face unlock research and draft (24/12, owner's request): `docs/face-unlock.md` (Samsung SEC_FR TA already in the
   LineageOS vendor, the Samsung face@2.0 HAL missing, camera selection through Samsung vendor tags, the MIVI adapter
   in the way on the S20+). Nothing built.
+- `platforms/exynos9611/port/system/Memory tuning for 4 GB` (24/12): `persist.sys.mmms.mediummem.thread.enable=true` and
+  `persist.sys.mmms.cwpm.thread=102400`, so the HyperOS lmkd "cw" kill (reason 254, min_adj 702) needs the available memory
+  below 400 MB instead of firing whenever the kernel's free pages are below 75 MB; read from the lmkd code, measured on the
+  M21s (cold app switches 9/12 -> 0/12). `devices/f41/port/vendor/Dalvik heap`: AOSP 2 GB free-space policy (0.75, 512k, 8m).
+  Details in `devices/f41/AGENTS.md`. Not built yet.
