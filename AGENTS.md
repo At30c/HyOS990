@@ -8733,3 +8733,7 @@ before, none after); `tests/test_build.sh` passes.
   `/data/vendor/camera/hyos_mfnr_gdc` while tested. Host test: +2.2 dB over the whole-pixel merge on frames at fractional
   offsets, no ghost. Device: about +100 ms a photo (warp step 204 ms, 115 ms of it on the GDC), output identical in
   practice to the CPU stand-in on a real dump. A handheld comparison is pending (`docs/micam-adapter.md`).
+- 0.4.2 (`configs/version.conf`, `plugins/hwproc/plugin.cpp`): the MFNR's GDC warp is on by default
+  (`/data/vendor/camera/hyos_mfnr_gdc_off` turns it off). The owner took photos with it on the kit and found them sharper and
+  quicker. The 0.4.1 images were saved as the base `out/ota/base/0.4.1` (the save-base logic without deleting the other
+  bases: 0.3.3 is the published release the testers are on). The OTA is built with incrementals from 0.3.3 and 0.4.1.

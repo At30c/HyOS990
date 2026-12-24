@@ -416,15 +416,16 @@ hyos::mfnr::Accelerator* mfnrAccelerator() {
     return gpu.get();
 }
 
-// The sub-pixel warp of the MFNR (step 3b of mfnr.cpp) on the Exynos GDC (src/hwgdc.h), only with
-// /data/vendor/camera/hyos_mfnr_gdc present while it is tested. Each warped frame goes into a cached
+// The sub-pixel warp of the MFNR (step 3b of mfnr.cpp) on the Exynos GDC (src/hwgdc.h), on by default since
+// 24/12/2026 (the owner found the photos sharper); /data/vendor/camera/hyos_mfnr_gdc_off turns it off (checked for
+// every photo). Each warped frame goes into a cached
 // ION buffer of the camera service (hyos_ion_alloc, service/dmabufheap_compat.cpp: the plugin runs in
 // it), mapped for the merge and freed with the warper; the frames themselves are never written (the
 // engine may hand the same buffer to other nodes). It needs every frame's DMA-BUF and the packed
 // layout the GDC reads (row stride = width, chroma right after the luma); otherwise the merge goes on
 // aligned to the whole pixel. The caches: a source the CPU may have written is cleaned before the
 // hardware reads it, a destination is invalidated before the CPU reads it.
-const char kMfnrGdcSwitch[] = "/data/vendor/camera/hyos_mfnr_gdc";
+const char kMfnrGdcOffSwitch[] = "/data/vendor/camera/hyos_mfnr_gdc_off";
 
 class GdcWarper final : public hyos::mfnr::Warper {
 public:
@@ -536,7 +537,7 @@ private:
 };
 
 std::unique_ptr<GdcWarper> mfnrWarper(const std::vector<Frame>& frames) {
-    if (access(kMfnrGdcSwitch, F_OK) != 0 || frames.empty()) return nullptr;
+    if (access(kMfnrGdcOffSwitch, F_OK) == 0 || frames.empty()) return nullptr;
     return std::make_unique<GdcWarper>(frames);
 }
 

@@ -2106,7 +2106,7 @@ pixel. The merge used to read each tile at a whole-pixel offset, so up to half a
     the grid's ~126 px), and steps 4 and 5 read the warped frames.
 
   When the warper refuses, the merge goes on aligned to the whole pixel, as before.
-- **Plugin (`GdcWarper` in `plugins/hwproc/plugin.cpp`), only with `/data/vendor/camera/hyos_mfnr_gdc` while tested:**
+- **Plugin (`GdcWarper` in `plugins/hwproc/plugin.cpp`), on by default since 24/12/2026 (the owner found the photos sharper and quicker; `/data/vendor/camera/hyos_mfnr_gdc_off` turns it off, checked for every photo):**
   - each warped frame goes into a cached ION buffer of the camera service (`hyos_ion_alloc`, exported by
     `service/dmabufheap_compat.cpp`). The buffers are allocated on a thread when the merge starts, so they are ready by
     step 3b;
@@ -2128,5 +2128,5 @@ pixel. The merge used to read each tile at a whole-pixel offset, so up to half a
     0.058 levels on average and from the whole-pixel merge by 0.121. It keeps a little more detail than the bilinear
     stand-in (Laplacian rms 1.409 against 1.391; the GDC's luma is bicubic).
 - **Pending:**
-  - a handheld comparison on a detailed scene, before the switch becomes the default;
+  - a handheld comparison on a detailed scene, with dumps of the same burst merged both ways;
   - lowering the CPU work: a coarse warp first would let the full-resolution search shrink from ±3 to ±1 px.
