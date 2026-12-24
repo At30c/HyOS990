@@ -928,3 +928,12 @@ newest last.
   `port/product/Gboard keyboard bar` (pre-draw padding clear; Gboard in the provider's package and certificate lists).
   Bind mount of the rebuilt, signed `MIUIFrequentPhrase.apk` (`/data/local/tmp/kbfix2`): clipboard entries read (8),
   insert accepted, copy and paste confirmed by the owner. Goes with the next build.
+- 0.4.3 built and its OTA prepared (24/12, 06:20-08:16, not published): base 0.4.2 saved first (`out/ota/base/0.4.2`,
+  timestamp 1798083347, the owner's phone), `./build.sh y2slte --from base --to images`, then the OTA. Content over 0.4.2:
+  `vendor/Exynos Codec2 on LineageOS` (`debug.stagefright.ccodec=4` checked in the vendor build.prop), the Gboard keyboard
+  bar fixes (pre-draw padding, clipboard allowlists; both found in the rebuilt `MIUIFrequentPhrase.apk`) and
+  `product/Gboard` (`LatinImeGoogle.apk` `3204578d…` present; Sogou, MiType, Baidu and iFlytek gone; the security keyboard
+  kept). Packages: full `HyOS990_S20Plus_0.4.3.zip` 5,941,723,912 bytes (3 parts, smaller than 0.4.2 without the Chinese
+  keyboards), incremental from 0.4.2 114,890,114 bytes, from 0.3.3 674,268,940 bytes; manifests for y2slte and y2s with
+  both incrementals, timestamp 1798105280. 13 GB left. Pending: install on the owner's phone (local manifest), test
+  video, Gboard and the keyboard bar, then publish (with the XDA thread, `docs/xda/s20plus-thread.bbcode`).
