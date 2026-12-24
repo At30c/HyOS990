@@ -90,7 +90,23 @@ Copies for analysis only in `out/analysis/face/r8s-G780FXXUBFWD2/` (service SHA-
    (TEEGRIS device, camera, `/data/vendor/face`), and the kernel check of `SECURE_CAMERA_FACE`.
 5. **Strength.** Samsung's own face recognition was a weak biometric (screen unlock, not payments); the same here.
 
+## Engine, TEE and camera service (24/12/2026)
+
+- `libsecfr_engine.so` (needs `libteecl.so`, the TEEGRIS client the fingerprint HAL also uses, and `libsecfr_model.so`)
+  opens the TA with `TEEC_InitializeContext`/`TEECS_OpenSession`, from the APEX (`.../etc/ta/faceta`) or the preloaded
+  `/vendor/tee/00000000-0000-0000-0000-5345435f4652` (`SEC_FR_TEEGRIS_TL_UUID`), and uses `/dev/s5p-smem`, the secure camera
+  memory (present on the M21s: `crw-rw---- system system 10,93`).
+- `libcamera2ndk_vendor.so` (Android 13) reaches the camera service through the HIDL
+  `android.frameworks.cameraservice.service@2.0/2.1`; the HyperOS cameraserver still serves @2.0, @2.1 and @2.2 (and the
+  AIDL one), so no camera service adapter is needed on that side.
+- Libraries the HAL needs that neither the LineageOS vendors nor HyperOS carry: `libcamera2ndk_vendor.so`,
+  `android.hardware.biometrics.face@1.0.so` (vendor copy), `android.frameworks.cameraservice.{common,device,service}@2.x`;
+  `libmediandk`, `libhidlmemory`, `android.hidl.allocator@1.0` exist only in system (vendor copies needed for a real install).
+
 ## M21s
 
-The owner asked to test on the M21s (Exynos 9611) during work hours. Its stock firmware and TA still have to be checked
-(the same Samsung face HAL family is expected). Pending.
+The owner asked to test on the M21s (Exynos 9611) during work hours. Its vendor has the SEC_FR TA too
+(`/vendor/tee/00000000-0000-0000-0000-5345435f4652`, 8,315,237 bytes, another build than the S20+'s) and
+`CONFIG_SECURE_CAMERA_USE=y`. There is no Exynos 9611 dump on the GitLab mirror, so its own HAL would come from the
+SM-F415F firmware. First step planned: run the S20 FE service by hand from `/data/local/tmp` (files pushed, nothing
+installed) and read in the log how far it gets with the M21s TA (TEE session, camera choice, HIDL registration); not run yet.
