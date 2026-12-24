@@ -21,8 +21,8 @@ it as a 674 MB download.
     and warm);
   - JPEG, preview copies and the front camera mirror run on the Exynos hardware.
 - Keyboard: Gboard is the system keyboard, in place of the Chinese Xiaomi keyboards (Sogou, Baidu, iFlytek, Xiaomi Type).
-  After an update, Baidu and iFlytek stay installed: pick Gboard in the keyboard settings or uninstall them (0.4.4
-  removes them).
+  After an update, Baidu and iFlytek (and Xiaomi Type, if the Xiaomi store had updated it) stay installed: pick Gboard
+  in the keyboard settings or uninstall them (0.4.4 removes them).
 - Keyboard bar (keyboard switch and clipboard under Gboard): no black band when Gboard opens, and the clipboard shows
   what was copied.
 - MiSound: our own effect (equalizer, SoundID and virtual surround on Bluetooth headphones).

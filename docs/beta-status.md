@@ -65,8 +65,9 @@ tester. Other models are refused by the installer.
   working yet: the 0.6x ultra-wide button, the beauty effect and the portrait blur; switching lenses while zooming may shift the framing. 4K at
   60 fps drops some frames (the phone gets hot). Filters are not tested yet.
   Night and zoomed photos are merged from processed frames (the Samsung driver cannot give the RAW burst Xiaomi uses).
-- **Keyboards after an update to 0.4.3**: Baidu and iFlytek stay installed and one of them may become the keyboard;
-  pick Gboard in the keyboard settings or uninstall them. 0.4.4 removes them.
+- **Keyboards after an update to 0.4.3**: Baidu and iFlytek (and Xiaomi Type, if the Xiaomi store had updated it)
+  stay installed and one of them may become the keyboard; pick Gboard in the keyboard settings or uninstall them.
+  0.4.4 removes them.
 - **NFC**: turns on and reads cards (MIFARE Classic and a bank card in NFC Tools, 04/12/2026). A
   bank card held still is re-detected about once a second in NFC Tools. NDEF tags and contactless
   payments are not confirmed yet.

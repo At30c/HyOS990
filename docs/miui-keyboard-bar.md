@@ -85,11 +85,19 @@ the eSIM LPA, `blobs/nezha_global`, found with `scripts/blobs.sh scan`), unchang
 only warns, so the M21s (only `MiType`) takes the same module. In the M21s 0.4.3 image (installed by OTA on 24/12):
 Gboard is the default keyboard, Sogou and MiType are gone.
 
-Baidu and iFlytek came from `product/data-app`, which Android copies to `/data/app` on the first boot, so an OTA from a
-build that had them leaves them installed (seen on the M21s after the 0.4.3 update). The module also ships
-`hyos_ime_cleanup` (`/product/etc/init/hyos-ime-cleanup.rc`, `/product/bin/hyos_ime_cleanup.sh`): at every
-`sys.boot_completed`, as shell (like `hyos_no2g`; `pm uninstall` needs DELETE_PACKAGES), it uninstalls
-`com.baidu.input_mi` and `com.iflytek.inputmethod.miui` only when they are at their preinstall path
-(`/data/app/BaiduIME/`, `/data/app/iFlytekIME/`); a keyboard installed again from a store (`/data/app/~~...`) is left
-alone. Tested on the M21s 0.4.3 by running the script as shell over adb: both removed, Gboard stays the default, a
-second run does nothing (0.17 s). The init service itself waits for the next image.
+Android keeps the `/data/app` copies of these keyboards when an OTA removes them from product, in two ways:
+- Baidu and iFlytek came from `product/data-app`, which Android copies to `/data/app` on the first boot (seen on the
+  M21s after the 0.4.3 update: `/data/app/BaiduIME/`, `/data/app/iFlytekIME/`);
+- the Xiaomi store (`com.xiaomi.market`) updates the keyboards over the system or data-app copies: on the owner's S20+
+  (0.4.3 by OTA, 24/12) it had updated Baidu, iFlytek and Xiaomi Type on 10/12, so all three stayed as ordinary apps
+  in `/data/app/~~...`.
+
+The module also ships `hyos_ime_cleanup` (`/product/etc/init/hyos-ime-cleanup.rc`, `/product/bin/hyos_ime_cleanup.sh`):
+at `sys.boot_completed`, as shell (like `hyos_no2g`; `pm uninstall` needs DELETE_PACKAGES), it uninstalls
+`com.baidu.input_mi`, `com.iflytek.inputmethod.miui`, `com.xiaomi.type` and `com.sohu.inputmethod.sogou.xiaomi` when
+their `/data/app` copy is the preinstall one or was installed by the Xiaomi store; a keyboard installed some other way
+stays. It runs once per device: the marker `/data/local/tmp/.hyos_ime_cleanup`, written when nothing failed, stops
+later runs, so a keyboard the user installs again later is left alone. Tested: the first version (preinstall paths
+only) as shell on the M21s 0.4.3 (both removed, Gboard stays the default); the current version as a dry run on the
+S20+ 0.4.3 (as shell, uninstall replaced with echo: the three store copies found, marker written, nothing removed).
+The init service itself waits for the next image (0.4.4).

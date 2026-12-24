@@ -944,3 +944,19 @@ newest last.
   At30c/HyOS990-OTA, latest (full, incrementals from 0.3.3 and 0.4.2; MD5 checked before the upload; live manifests
   answer 0.4.3). Not installed on this phone before publishing. Next on the phone: install through the Updater (the
   incremental from 0.4.2), test video, Gboard, the keyboard bar, and check whether Baidu or iFlytek took the keyboard.
+- 24/12/2026 — **0.4.3 installed on this phone** by the owner through the Updater (published manifest, incremental from
+  0.4.2), first boot 18:28. Checked over adb: `ro.hyos.version` 0.4.3, slot `_a` ("booting from target slot"), merge
+  finished within ~5 min, no RescueParty (only the usual `RescuePartyPlus` BootMonitor line). The ShitBootloader
+  kexec'd `_a` (`boot_pending` holds the current boot id; the slot images of `_a` and `_b` are the same kernel,
+  `dd187875…`). `debug.stagefright.ccodec=4` and the `c2.exynos` codecs listed (video). Gboard is the default keyboard;
+  Sogou and the system MiType are gone. First boot ran hot (CPU 69-77 °C, load 35 during dexopt and the merge, back to
+  52 °C once merged); battery at 17 % on USB.
+  - Baidu, iFlytek and Xiaomi Type (`com.xiaomi.type`) are still installed and enabled as keyboards: the Xiaomi store
+    (`com.xiaomi.market`) had updated them on 10/12, so they live in `/data/app/~~...`, not at the preinstall paths the
+    first `hyos_ime_cleanup` checked. The script now also removes Xiaomi store copies and `com.xiaomi.type`, once per
+    device (root `AGENTS.md`); dry run here as shell found the three, nothing removed.
+  - `com.android.se` (SecureElement) crashed twice after boot (`BackgroundServiceStartNotAllowedException` in
+    `SEApplication.onCreate`, when the phone or `com.miui.tsmclient` binds to it): not new, the same crash is in logs
+    since 02/12 (`out/logs/fphal-test-20261202`, `nfc-test-20261204`, `wifi-other-20261204`). Open, low priority.
+  - `sbl.log` writes "kernel started by kexec" twice per boot (same timestamp) since 0.3.6: one boot, not a reboot.
+  - Pending: the owner's tests of video, Gboard and the keyboard bar.

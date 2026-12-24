@@ -8799,3 +8799,10 @@ before, none after); `tests/test_build.sh` passes.
   the 0.3.3 ZIP, then the Updater), `docs/xda/s20plus-thread.bbcode` (version filled).
   Open: `out/ota/base/<version>` is shared by every device, so saving an f41 base of the same version would replace
   the S20+ one (and `save-base` deletes every other base); keep bases per device before the first f41 publication.
+- `port/product/Gboard` (24/12, evening): `hyos_ime_cleanup` also removes the keyboards the Xiaomi store had updated.
+  On the owner's S20+ after the 0.4.3 OTA, Baidu, iFlytek and Xiaomi Type were store updates (installer
+  `com.xiaomi.market`, 10/12) in `/data/app/~~...`, which the first version (preinstall paths only) would have kept.
+  It now checks `com.xiaomi.type` and `com.sohu.inputmethod.sogou.xiaomi` too, removes a `/data/app` copy that is the
+  preinstall one or came from the Xiaomi store, and runs once per device (marker `/data/local/tmp/.hyos_ime_cleanup`,
+  written when nothing failed), so a keyboard installed again later stays. Dry run on the S20+ as shell (uninstall
+  replaced with echo): the three found, marker written, nothing removed. Goes into 0.4.4. `docs/miui-keyboard-bar.md`.
