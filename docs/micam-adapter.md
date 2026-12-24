@@ -1953,3 +1953,84 @@ The next two CPU steps of a photo, done in the owner's free night window. Neithe
   `adb shell su -c '/data/local/tmp/hyos_mfnr 4032 3024 6 3'` (width, height, frames, runs): a synthetic burst merged on
   the CPU and on the GPU, with both times; PASS when 0 bytes differ, both steps ran on the GPU and the reference is the
   same. Then a photo in the app with `logcat -s HyosHwproc`.
+
+## The Samsung HAL's multi-frame still (research, 23/12/2026)
+
+The owner asked whether the MFNR could run in the ISP, as on the Samsung camera. The Samsung HAL has that path: the
+"capture TNR" or MF still. A capture takes up to 7 bayer frames, aligns them with the `BayerGDCLib` plugin
+(`PIPE_BAYER_GDC_*_REPROCESSING`) and merges them progressively in the ISP's TNR reprocessing nodes
+(`TNR_SRC/DST_IMG_REPROCESSING` and a weight map). Result: it does **not** work for our client yet, and the CPU MFNR
+stays (0.5-0.8 s for 6 frames). What we found, with offsets in `libexynoscamera3.so` (sha256 `a1eca6e0…f99e`, the same on the
+device and in the port):
+
+- **Gate 1, configure time.** `ExynosCameraParameters::m_checkCaptureTNR` (0x287d84) gives captureTNR 0 to third-party
+  clients.
+  - `set_parameters "samsungcamera=true"` before `configure_streams` (switch `/data/vendor/camera/hyos_params_first`)
+    gives `isCaptureTNR(1)`, but then the YUV stream never takes the capture path.
+  - `samsungsdk=true` keeps TNR off (shooting mode check under mode 6) and crashed the HAL's flush.
+  - A test copy of the library with two branches patched passes third-party clients through the shooting mode mask and
+    ignores the mode-6 restriction: at 0x287de4 `tbz` becomes `nop`, at 0x287e10 `tbz` becomes `b 0x287e40`. It gives
+    `isCaptureTNR(1)` and `CONFIG_MODE::NORMAL_TNR` with our normal parameters. This copy is an analysis artifact in
+    `out/analysis/mfstill/` and is not committed.
+- **Gate 2, the capture path of a YUV stream.** `ExynosCameraRequestManager::registerToServiceList` (log at 0x1afad8)
+  moves a request's CALLBACK buffer to CALLBACK_STALL, the reprocessing path, in one of two cases: the request has a
+  reprocessing input, or `ExynosCameraRequest::needHQYuvCallback()` (0x177a9c) returns true. That needs three things:
+  - the stream carries `HQ_YUV_CB`, which `ExynosCamera::m_enumExtraStreamInfo` gives every YCbCr_420_888 stream of a
+    non-Samsung client without a physical camera id;
+  - the capture intent is STILL_CAPTURE;
+  - the noise reduction or the edge mode is HIGH_QUALITY.
+
+  The probe's still requests with STILL_CAPTURE alone stayed `PREVIEW_CB`. With NR and edge at HIGH_QUALITY, which the
+  MIVI core already sends, they moved to CALLBACK_STALL.
+- **Gate 3, the MF still request.** `checkAndSetupTnrMfStillCapture` (0x287eb0) is called from `m_captureFrameHandler`
+  (0x20c7e0), skipped only for shooting mode 20 (`getMode(4)`). `getDynamicShotInfo` (0x286c24) builds its input from the
+  last request values:
+  - `samsung.android.control.dynamicShotHint` (0x8000003b, int32): the mode is `hint >> 16`, and with mode 0 the
+    subtype is `hint & 0xffff`;
+  - `samsung.android.control.dynamicShotDeviceInfo` (0x8000003d, int64): the low byte is the frame count (1-7), bits
+    8-15 go to field 12.
+
+  With hint 205 and count 6 the HAL logs `isTnrCapture(1) ShotMode[0, 205, 6]` and `MFStillMaxFrameIdx = 5`, and adds 5
+  internal frames (FRAME_TYPE 7) to the request's frame.
+- **The protocol does not fit.**
+  - The internal frames take the bayer of the next frames marked for capture. `m_previewFrameHandler` marks a preview
+    frame only for a request with a capture stream (per stream class; the starting value is `getMode(27)`, the GMV mode,
+    whose getter always returns 0).
+  - So the other frames have to come from more still requests. But every still request handled while the MF flag is on
+    opens its own MF capture, and the captures pile up.
+  - The flag (Params+56432) is set by `checkAndSetupTnrMfStillCapture` and cleared only in `m_captureStreamThreadFunc`
+    when the merged photo goes out.
+  - The HAL also keeps the last value of its vendor controls: a later request without the tag repeats it, and hint 0
+    with count 0 leaves the flag on.
+  - The Samsung camera app configures as `samsungcamera` with another stream set, and its request pattern is unknown.
+- **Camera 20 (dual).** In a burst of 6 stills (only the first hinted) the internal frames got the bayer of the
+  following stills' frames for `PIPE_BAYER_GDC_SRC_IMAGE_REPROCESSING` (239), but no reprocessing pipe ran a frame. The
+  main frame, the last one of the merge, was dropped ("There are too many frames"), and the stills' YUV came back
+  through the preview path, unmerged. Every frame logs `Handling bayer buffer failed ... CAM4 ... PIPE_3AC ret -38` (CAM4
+  is the ultra wide sensor, which the probe's camera 2 opens alone). This is the same dual-mode blocker as the RAW
+  capture abort on camera 20 (`reprocessing fail!!! pipeId 209`) and the reprocessing stall of 05/12.
+- **Ultra wide alone (probe camera 2).**
+  - The HAL used `PURE_DYNAMIC_REPROCESSING`. The internal frames took bayer for 203, and the TNR buffers grew
+    (`TNR_RE_BAYER_BUF` three times, `TNR_WEIGHT_RE_BUF` once), so the merge started.
+  - Then the frame selector ran out of marked frames (`bayerFrame is NULL`, -38) and the stills ended with ERROR_RESULT.
+- **Patch 2, dropped.** Marking every preview frame while the flag is on: at 0x206cf0, `getMode(27)` became
+  `getTnrMfStillCapture()` (0x287d78), with Params at `[sp,#864]`. The HAL crashed in
+  `ExynosCameraFrameFactoryBase::pushFrameToPipe` (SIGSEGV, null pipe), because the preview frame lacks the 3AC bayer
+  output that a capture request sets up.
+- **What it would take.**
+  - Either the Samsung app's request pattern, or a HAL patch that also sets up the 3AC bayer of the preview frames while
+    an MF still runs.
+  - For camera 20, the dual-mode reprocessing first (the -38 on the slave bayer). That would also unlock the RAW night
+    and the SR on the main camera.
+- **Test switches kept in the adapter.** They do nothing without their files:
+  - `/data/vendor/camera/hyos_params_first`: its first line, or the `params` statement when the file is empty, goes
+    through `set_parameters` before `configure_streams`;
+  - `hyos_still_reprocess`: keeps STILL_CAPTURE instead of PREVIEW;
+  - `hyos_mfstill`: `<hint> <count> [all]`. It sets the two tags on the first still of a burst (every still with `all`)
+    and writes 0 on the others.
+
+  The provider resolves both tags by name for every camera. In the probe, `--stillcount K` sends K still requests and
+  dumps each one's YUV as `<dump>.still<i>`; the still requests carry NR and edge HIGH_QUALITY.
+- **Probe exit.** After the capture path ran, the probe aborts in `exit()`: a static destructor
+  (`ExynosCameraFusionZoomCaptureWrapper`) frees memory twice. This happens after PASS and only at process exit, which the
+  provider never reaches.

@@ -872,3 +872,13 @@ newest last.
   (a leak of one 18.3 MB buffer per still request, plus buffers held at the close). Fixed and checked with bind mounts
   (0 left after two photos); the mirror copy of every preview frame moved from the CPU (10-13 ms) to the MSCL. The
   logcat of those photos was lost (the MIVI core fills the buffer in seconds): record with a continuous logcat.
+- ISP multi-frame still (owner: try the MF still in the ISP), probe runs with a patched copy of the Samsung HAL in a
+  private /vendor overlay, nothing written to the device:
+  - camera 20: the MF still started (`isTnrCapture(1) ShotMode[0, 205, 6]`, 5 internal frames), but no reprocessing ran
+    (`CAM4 PIPE_3AC ret -38` on every frame) and the stills came back unmerged;
+  - ultra wide alone: the TNR merge started (TNR buffers allocated), then ran out of marked frames (ERROR_RESULT);
+  - a second patch (mark every preview frame) crashed the HAL.
+
+  Not usable without the Samsung app's request pattern and the dual-mode reprocessing; the CPU MFNR stays
+  (`docs/micam-adapter.md`). The stock HAL bind mount was removed after the tests (back to `a1eca6e0`). The phone stayed
+  at 53-61 °C during the runs and was at 37 °C, dozing, at the end.

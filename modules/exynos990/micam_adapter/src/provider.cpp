@@ -610,6 +610,17 @@ private:
         addPhysicalResults(config, camera.id, info.static_camera_characteristics, state->session);
         addNight(config, camera.id, state->session);
         addHdr(config, camera.id, info.static_camera_characteristics, state->session);
+        // The Samsung dynamic shot tags (ISP multi-frame still test, session.cpp hyos_mfstill).
+        if (resolveTag("samsung.android.control.dynamicShotHint", &state->session.dynamicShotHintTag,
+                       &state->session.dynamicShotHintType) &&
+            resolveTag("samsung.android.control.dynamicShotDeviceInfo", &state->session.dynamicShotInfoTag,
+                       &state->session.dynamicShotInfoType)) {
+            ALOGI("camera %d: dynamicShotHint %#x (type %d), dynamicShotDeviceInfo %#x (type %d)", camera.id,
+                  state->session.dynamicShotHintTag, state->session.dynamicShotHintType,
+                  state->session.dynamicShotInfoTag, state->session.dynamicShotInfoType);
+        } else {
+            state->session.dynamicShotHintTag = state->session.dynamicShotInfoTag = 0;
+        }
         for (const Config::RawScale& s : config.rawScales) {
             if (s.camera != -1 && s.camera != camera.id) continue;
             state->session.rawScale = {s.mul, s.add, s.max};

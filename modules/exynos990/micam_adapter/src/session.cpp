@@ -851,8 +851,20 @@ public:
         hal.operation_mode = toHalOperationMode(config.operationMode);
         const std::shared_ptr<MiMetadata> sessionParams = withRecordingFps(config, id_);
         hal.session_parameters = sessionParams ? settingsOf(sessionParams) : settingsOf(config.sessionParams);
+        // Test switch (23/12/2026, the ISP multi-frame still): /data/vendor/camera/hyos_params_first also sends a
+        // set_parameters string before the configuration, where the HAL decides its capture TNR
+        // (m_checkCaptureTNR reads samsungcamera and the shooting mode): the file's first line, or the
+        // configured string when it is empty.
+        if (FILE* f = fopen("/data/vendor/camera/hyos_params_first", "re")) {
+            char line[256] = {};
+            const bool own = fgets(line, sizeof(line), f) != nullptr;
+            fclose(f);
+            std::string first = own ? std::string(line) : std::string();
+            while (!first.empty() && (first.back() == '\n' || first.back() == '\r' || first.back() == ' ')) first.pop_back();
+            setHalParameters(first.empty() ? halParams_ : first);
+        }
         int err = device_->ops->configure_streams(device_, &hal);
-        if (err == 0) setHalParameters();
+        if (err == 0) setHalParameters(halParams_);
         std::lock_guard lock(lock_);
         if (err != 0) {
             ALOGE("camera %d: configure_streams (%u streams, mode 0x%x): %d", id_, hal.num_streams,
@@ -1662,6 +1674,45 @@ private:
                 e.count == 1 && e.data.u8[0] == ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE) {
                 still = true;
                 ALOGI("camera %d: frame %u: still capture kept (reprocessing test)", id_, request.frameNumber);
+                // ISP multi-frame still test (23/12/2026): /data/vendor/camera/hyos_mfstill holds "<hint> <count>"; the
+                // request gets samsung.android.control.dynamicShotHint = hint and dynamicShotDeviceInfo = count
+                // (the HAL's checkAndSetupTnrMfStillCapture: hint mode 0 with subtype 205-208 or 256, 1-7 frames).
+                // One hinted request makes the HAL add count - 1 internal frames, which take the bayer of the
+                // next frames marked for capture (those of the following still requests), so only the first
+                // still of a burst gets the hint; "all" as a third word hints every one.
+                const bool burstStart = request.frameNumber != mfLastStill_ + 1;
+                mfLastStill_ = request.frameNumber;
+                if (FILE* f = fopen("/data/vendor/camera/hyos_mfstill", "re")) {
+                    long long hint = 0, count = 0;
+                    char scope[8] = {};
+                    const int got = fscanf(f, "%lli %lli %7s", &hint, &count, scope);
+                    fclose(f);
+                    const bool hintThis = burstStart || strcmp(scope, "all") == 0;
+                    // The HAL keeps the last value of its vendor controls, so the other stills of the burst clear
+                    // the hint explicitly.
+                    if (!hintThis) hint = count = 0;
+                    if (got >= 2 && options_.dynamicShotHintTag != 0 && options_.dynamicShotInfoTag != 0) {
+                        Metadata own(clone_camera_metadata(hal.settings));
+                        auto put = [&own](uint32_t tag, int type, long long v) {
+                            if (type == TYPE_INT64) {
+                                int64_t x = v;
+                                own.update(tag, &x, TYPE_INT64, 1);
+                            } else if (type == TYPE_BYTE) {
+                                uint8_t x = static_cast<uint8_t>(v);
+                                own.update(tag, &x, TYPE_BYTE, 1);
+                            } else {
+                                int32_t x = static_cast<int32_t>(v);
+                                own.update(tag, &x, TYPE_INT32, 1);
+                            }
+                        };
+                        put(options_.dynamicShotHintTag, options_.dynamicShotHintType, hint);
+                        put(options_.dynamicShotInfoTag, options_.dynamicShotInfoType, count);
+                        streaming = std::make_shared<MiMetadata>(Metadata::create(own.toAndroidMetaReleaseImpl()));
+                        hal.settings = settingsOf(streaming);
+                        ALOGI("camera %d: frame %u: dynamicShotHint %#llx, dynamicShotDeviceInfo %#llx (MF still test)", id_,
+                              request.frameNumber, hint, count);
+                    }
+                }
             } else if (find_camera_metadata_ro_entry(hal.settings, ANDROID_CONTROL_CAPTURE_INTENT, &e) == 0 &&
                 e.count == 1 && e.data.u8[0] == ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE) {
                 Metadata own(clone_camera_metadata(hal.settings));
@@ -2215,16 +2266,16 @@ private:
     // after open runs setParameters_vendor, which starts the HAL plugin loader thread: on the
     // seamless zoom camera 20 that loads the triple fusion UniPlugins and hands them to the
     // fusion wrapper, without which the first request fails.
-    void setHalParameters() {
-        if (halParams_.empty()) return;
+    void setHalParameters(const std::string& params) {
+        if (params.empty()) return;
         using SetParameters = int (*)(const camera3_device_t*, const char*);
         void* entry = device_->ops->reserved[0];
         if (entry == nullptr) {
             ALOGW("camera %d: the HAL has no set_parameters extension", id_);
             return;
         }
-        int err = reinterpret_cast<SetParameters>(entry)(device_, halParams_.c_str());
-        ALOGI("camera %d: set_parameters \"%s\": %d", id_, halParams_.c_str(), err);
+        int err = reinterpret_cast<SetParameters>(entry)(device_, params.c_str());
+        ALOGI("camera %d: set_parameters \"%s\": %d", id_, params.c_str(), err);
     }
 
     struct Entry {
@@ -2253,6 +2304,7 @@ private:
     std::map<uint32_t, float> hdrGains_;
     // "hdr ... yuv": the last still request and whether its burst is an HDR one (request thread).
     uint32_t lastStillFrame_ = UINT32_MAX - 1;
+    uint32_t mfLastStill_ = UINT32_MAX - 1;  // the MF still test's last kept still request
     bool burstHdr_ = false;
     std::shared_ptr<IMicamDeviceCallback> callback_;
     Callbacks ops_ = {};

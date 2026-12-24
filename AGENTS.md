@@ -8703,3 +8703,12 @@ before, none after); `tests/test_build.sh` passes.
   (~9 ms, CPU free, preview 29-30 fps). Details in `docs/micam-adapter.md`.
 - MFNR default on the CPU (`plugins/hwproc/plugin.cpp`, owner's decision): 0.5-0.8 s a photo against 2.7-2.9 s on the
   GPU; `/data/vendor/camera/hyos_mfnr_gpu` puts it back on the GPU (the old `hyos_mfnr_cpu` switch is gone). Checked: 520 ms.
+- Samsung HAL multi-frame still, research (`src/session.{h,cpp}`, `src/provider.cpp`, `tests/session_probe.cpp`; switch-only
+  test code): the HAL's ISP multi-frame capture (capture TNR, BayerGDC alignment plus TNR reprocessing) can be entered by
+  our client. That takes a patched `m_checkCaptureTNR` (test copy, not committed), STILL_CAPTURE with noise reduction or edge
+  at HIGH_QUALITY (that is what moves a YCbCr_420_888 stream to CALLBACK_STALL, `needHQYuvCallback`), and
+  `dynamicShotHint` 205 with `dynamicShotDeviceInfo` count. The HAL then adds count - 1 internal frames. No merged photo
+  came out: the internal frames need later frames marked for capture, every still request opens its own MF capture while
+  the sticky flag is on, and on camera 20 no reprocessing pipe ran (slave bayer `PIPE_3AC ret -38`, the same blocker as RAW).
+  A patch marking preview frames crashed the HAL. The CPU MFNR stays. Switches `hyos_params_first`, `hyos_mfstill`
+  (`<hint> <count> [all]`); probe `--stillcount` and HQ NR/edge on still requests. Details in `docs/micam-adapter.md`.

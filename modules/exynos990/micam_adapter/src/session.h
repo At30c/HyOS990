@@ -28,6 +28,10 @@ struct SessionOptions {
     int halId = 0;        // Samsung camera id
     int frameworkId = 0;  // the id the framework knows the camera by (activePhysicalId, logs)
     std::string halParams;  // Samsung set_parameters string after each configuration (may be empty)
+    // The Samsung "dynamic shot" request tags (samsung.android.control.dynamicShotHint and
+    // dynamicShotDeviceInfo), for the ISP multi-frame still test (23/12/2026); 0 when not found.
+    uint32_t dynamicShotHintTag = 0, dynamicShotInfoTag = 0;
+    int dynamicShotHintType = -1, dynamicShotInfoType = -1;
     // Seamless zoom camera (config "fusion"): 0 = none. The app zoom up to fusionAppMax goes to
     // the HAL as the Samsung zoom ratio with the crop region capped at fusionHalMax.
     float fusionHalMax = 0.0f;

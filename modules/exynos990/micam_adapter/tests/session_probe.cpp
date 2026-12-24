@@ -19,6 +19,8 @@
 // instead of 1 (the HAL reads the tag's first byte: 1 horizontal, 2 vertical, 3 both, in sensor axes).
 // --stillat N sends request N with the STILL_CAPTURE intent (the adapter keeps it only with
 // /data/vendor/camera/hyos_still_reprocess), times its buffer and writes it to <dump>.still.
+// --stillcount K sends K consecutive STILL_CAPTURE requests from --stillat (a burst, for the ISP
+// multi-frame still test of 23/12/2026) and writes the --yuv stream frame of each to <dump>.still<i>.
 // --video 1 configures a recording-like stream (IMPLEMENTATION_DEFINED, video encoder usage) instead;
 // --video 2 the same usage on a YCbCr_420_888 stream.
 // --yuv N adds N CPU YUV streams (--yuvsize, default 4032x3024) with a buffer in every request
@@ -84,6 +86,7 @@ struct Options {
     int flipAt = 0;           // --flipat N: flipMode 0 before request N and 1 from it (one session, one scene)
     int flipMode = 1;         // --flipmode M: the mode --flipat switches to (the HAL takes 1 H, 2 V, 3 both)
     int stillAt = -1;         // --stillat N: request N goes with the STILL_CAPTURE intent (reprocessing test)
+    int stillCount = 1;       // --stillcount K: requests stillAt .. stillAt+K-1 go as STILL_CAPTURE (a burst)
     bool video = false;       // --video 1: a recording-like stream (IMPLEMENTATION_DEFINED, video encoder usage)
     int videoKind = 0;        // --video value: 1 IMPLEMENTATION_DEFINED, 2 YCbCr_420_888
     uint32_t yuvWidth = 4032, yuvHeight = 3024;
@@ -601,6 +604,12 @@ int run(const Options& options) {
         stillMeta = clone_camera_metadata(settings->toAndroidMeta());
         const uint8_t intent = ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
         setRaw(stillMeta, ANDROID_CONTROL_CAPTURE_INTENT, &intent, 1);
+        // High quality noise reduction and edge, as the MIVI core's photo requests: the Samsung HAL
+        // routes a YCbCr_420_888 output of a third-party client through its capture (CALLBACK_STALL)
+        // path only with STILL_CAPTURE and one of them (ExynosCameraRequest::needHQYuvCallback).
+        const uint8_t hq = 2;
+        setRaw(stillMeta, ANDROID_NOISE_REDUCTION_MODE, &hq, 1);
+        setRaw(stillMeta, ANDROID_EDGE_MODE, &hq, 1);
         stillSettings = std::make_shared<MiMetadata>(stillMeta, OWNERSHIP_KEEP);
         printf("STILL_CAPTURE at request %d\n", o.stillAt);
     }
@@ -687,6 +696,7 @@ int run(const Options& options) {
     uint32_t frame = 0;
     int submitted = 0, completed = 0;
     uint64_t stillBuffer = 0;  // --stillat: the buffer of the STILL_CAPTURE request, until it comes back
+    std::vector<std::pair<uint64_t, int>> stillExtra;  // --stillcount: extra YUV buffer of each still request, its index
     std::chrono::steady_clock::time_point stillSent;
     auto submit = [&](uint64_t bufferId) -> bool {
         CaptureRequest r = {};
@@ -720,11 +730,16 @@ int run(const Options& options) {
         } else {
             r.settings = r.frameNumber == 0 ? settings : nullptr;  // later requests repeat the settings
             if (flippedSettings && r.frameNumber == static_cast<uint32_t>(o.flipAt)) r.settings = flippedSettings;
-            if (stillSettings && r.frameNumber == static_cast<uint32_t>(o.stillAt)) {
+            const int still = stillSettings ? static_cast<int>(r.frameNumber) - o.stillAt : -1;
+            if (stillSettings && still >= 0 && still < o.stillCount) {
                 r.settings = stillSettings;
-                stillBuffer = bufferId;
-                stillSent = std::chrono::steady_clock::now();
-            } else if (stillSettings && r.frameNumber == static_cast<uint32_t>(o.stillAt) + 1) {
+                if (still == 0) {
+                    stillBuffer = bufferId;
+                    stillSent = std::chrono::steady_clock::now();
+                }
+                for (const auto& e : r.outputBuffers)
+                    if (e.streamId == 1) stillExtra.emplace_back(e.bufferId, still);
+            } else if (stillSettings && still == o.stillCount) {
                 r.settings = settings;
             }
         }
@@ -749,6 +764,15 @@ int run(const Options& options) {
         }
         if (id > 1000) {  // an extra YUV stream buffer
             const int k = static_cast<int>(id / 1000);
+            for (auto it = stillExtra.begin(); it != stillExtra.end(); ++it) {
+                if (it->first != id) continue;
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - stillSent).count();
+                printf("still %d (YUV stream): back %.0f ms after the first still\n", it->second, ms);
+                if (o.dump != nullptr)
+                    dumpFrame(extra[k][id % 1000 - 1], (std::string(o.dump) + ".still" + std::to_string(it->second)).c_str());
+                stillExtra.erase(it);
+                break;
+            }
             ++extraBack[k];
             if (o.raw && k == 1 && completed + 2 + o.rawCount >= o.frames && rawDone < o.rawCount) {
                 std::string name;
@@ -841,6 +865,8 @@ int main(int argc, char** argv) {
             o.flipMode = atoi(argv[i + 1]);
         } else if (option == "--stillat") {
             o.stillAt = atoi(argv[i + 1]);
+        } else if (option == "--stillcount") {
+            o.stillCount = std::max(1, atoi(argv[i + 1]));
         } else if (option == "--video") {
             o.videoKind = atoi(argv[i + 1]);
             o.video = o.videoKind != 0;
