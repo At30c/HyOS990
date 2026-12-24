@@ -65,6 +65,19 @@ Full list, updated per version: [URL='https://github.com/At30c/HyOS990/blob/main
 [*]A full backup, and the Samsung firmware of your model in case you want to go back
 [/LIST]
 
+[SIZE=5][B]Why our OrangeFox (and not another TWRP)[/B][/SIZE]
+HyOS990 is Android 17 with virtual A/B, LineageOS encryption and EROFS partitions. The older recoveries for the S20+ break it in several ways. The project's OrangeFox handles all of them:
+[LIST]
+[*][B]Format Data for Android 17[/B]: /data needs the F2FS project quota and casefold. Without them, Android cannot set up app folders (Android/data), and some apps fail with permission errors.
+[*][B]Encrypted /data[/B]: it runs the TEEGRIS keymaster and a gatekeeper built by the project, so it can open the LineageOS metadata + file-based encryption, including storage protected by your PIN. Backups and file access from the recovery work.
+[*][B]A/B partition names[/B]: "super" holds system_a, vendor_a and so on. An old recovery only knows system, vendor...
+[*][B]Slot suffix[/B]: a recovery that keeps the slot property set makes the installer create "system_a_a" partitions, and the phone bootloops. Ours clears it, and the ROM ZIP refuses to run with it set (error E1002).
+[*][B]Same kernel as the ROM[/B] (LineageOS plus the HyOS990 patches): EROFS, F2FS compression, casefold and quota all work.
+[*][B]USB[/B]: reliable adb sideload and MTP. An earlier build could even stop charging because of a broken adb gadget.
+[/LIST]
+The Odin package boots it straight after flashing, and the ROM ZIP relies on its shell for the A/B setup and the kernel slot.
+Details: [URL='https://github.com/At30c/HyOS990/blob/main/docs/orangefox.md']orangefox.md[/URL]
+
 [SIZE=5][B]Installation (summary)[/B][/SIZE]
 Please follow the full guide, which has every step and the troubleshooting: [URL='https://github.com/At30c/HyOS990/blob/main/docs/install.md']install.md[/URL]
 [LIST=1]
