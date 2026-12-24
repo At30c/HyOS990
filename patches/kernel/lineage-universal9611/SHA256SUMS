@@ -25,3 +25,4 @@ ac592893defbf367eadce926bc1e89a549009a72deb962203c6013b8a531015a  0037-exynos961
 f608da91f49bebe52ae66b7e8f581a2d569de5e2df29cde81d52c0b967c220ac  0039-zram-writeback-without-a-loop-device.patch
 ca81fd23433ef52584abf77a0a8b4bfa9bc8e9648d51ec570f11821c3f38a623  0040-configs-AF_VSOCK-for-Perfetto-traced.patch
 838d26d7d68f5a1e2f882113fa893405eef95ed5b732987b3d066abd950b9f93  0041-dm-user-for-snapuserd.patch
+550af1580ba61008e94d95804f18ee44f0ae02a20e6c4dc331ec5778e89cab5a  0042-boot-timer-longer-deadline-for-an-unconfirmed-slot.patch

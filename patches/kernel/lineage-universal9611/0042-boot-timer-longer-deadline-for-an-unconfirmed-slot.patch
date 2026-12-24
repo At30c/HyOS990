@@ -1,0 +1,80 @@
+From: At30c
+Subject: [PATCH] HyOS990: longer boot deadline for a slot not confirmed yet
+
+The first boots of a slot right after an A/B update compile the ART boot image and optimize the
+apps on the device; on the Galaxy M21s that took longer than the 300 s boot timer, which rebooted a
+healthy first boot (22/12/2026). The slot choice now raises the deadline to 900 s when it boots a
+slot not marked successful; a deadline given with hyos.boot_timeout= is kept. Confirmed boots keep
+300 s.
+
+diff --git a/drivers/samsung/debug/sec_debug_last_kmsg.c b/drivers/samsung/debug/sec_debug_last_kmsg.c
+--- a/drivers/samsung/debug/sec_debug_last_kmsg.c
++++ b/drivers/samsung/debug/sec_debug_last_kmsg.c
+@@ -743,6 +743,8 @@
+ #include <linux/seq_file.h>
+ 
+ static unsigned int hyos_boot_timeout = 300;
++/* hyos.boot_timeout= given on the command line. */
++static bool hyos_boot_timeout_from_cmdline;
+ /* 0: aguardando confirmação; 1: boot concluído; 2: prazo vencido. */
+ static atomic_t hyos_boot_state = ATOMIC_INIT(0);
+ static DECLARE_WAIT_QUEUE_HEAD(hyos_boot_events);
+@@ -757,6 +759,7 @@
+ 		return 1;
+ 	}
+ 	hyos_boot_timeout = seconds;
++	hyos_boot_timeout_from_cmdline = true;
+ 	return 1;
+ }
+ __setup("hyos.boot_timeout=", hyos_boot_timeout_setup);
+@@ -786,10 +789,26 @@
+ 
+ static bool hyos_boot_expired(time64_t elapsed)
+ {
+-	return hyos_boot_timeout && elapsed >= hyos_boot_timeout &&
++	return READ_ONCE(hyos_boot_timeout) && elapsed >= READ_ONCE(hyos_boot_timeout) &&
+ 		atomic_read(&hyos_boot_state) == 0;
+ }
+ 
++/*
++ * HyOS990: the first boots of a slot not yet confirmed (right after an A/B update) also compile the
++ * ART boot image and optimize the apps on the device, which took longer than the 300 s deadline on the
++ * Galaxy M21s: the timer rebooted a healthy first boot. Called by the slot choice (init/hyos_ab.c) for
++ * such a slot; a deadline set on the command line (hyos.boot_timeout=, 0 disables) is kept.
++ */
++#define HYOS_BOOT_TRIAL_TIMEOUT 900
++
++void __init hyos_boot_watchdog_trial(void)
++{
++	if (hyos_boot_timeout_from_cmdline || READ_ONCE(hyos_boot_timeout) >= HYOS_BOOT_TRIAL_TIMEOUT)
++		return;
++	WRITE_ONCE(hyos_boot_timeout, HYOS_BOOT_TRIAL_TIMEOUT);
++	pr_info("HyOS990 boot timer: slot not confirmed yet, deadline %u seconds\n", HYOS_BOOT_TRIAL_TIMEOUT);
++}
++
+ static int hyos_boot_status(struct seq_file *seq, void *unused)
+ {
+ 	seq_printf(seq, "prazo=%u\nsegundos=%lld\nestado=%d\n",
+diff --git a/init/hyos_ab.c b/init/hyos_ab.c
+--- a/init/hyos_ab.c
++++ b/init/hyos_ab.c
+@@ -192,6 +192,11 @@
+ 	return true;
+ }
+ 
++/* The boot timer of the log collector (sec_debug_last_kmsg.c); nothing when it is not built. */
++void __init __weak hyos_boot_watchdog_trial(void)
++{
++}
++
+ void __init hyos_ab_select(void)
+ {
+ 	struct hyos_ab_slot slot[HYOS_AB_SLOTS] = { };
+@@ -241,6 +246,7 @@
+ 	if (!slot[best].successful) {
+ 		slot[best].tries--;
+ 		pr_info("slot %s not confirmed: %u tries left\n", hyos_ab_suffix[best], slot[best].tries);
++		hyos_boot_watchdog_trial();
+ 	}
+ 	if (fresh || !slot[best].successful || memcmp(raw, hyos_ab_suffix[best], 2)) {
+ 		hyos_ab_encode(raw, slot, best, fresh);

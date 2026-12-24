@@ -12,6 +12,9 @@ backing device that is not a loop) comes from a panic of those boots.
 `0041` (21/12/2026) backports `dm-user` for the Android 17 snapuserd (compressed virtual A/B updates): `dm-user.c` and its
 UAPI header from the 4.19 LineageOS universal9830 tree (Android Common Kernel module by Palmer Dabbelt / Google, GPL-2.0+),
 with the embedded mempool of 4.18+ turned into a `mempool_create_kmalloc_pool` pointer; `CONFIG_DM_USER=y`.
+`0042` (24/12/2026) gives a slot not confirmed yet (the first boots after an A/B update) a 900 s boot deadline
+instead of 300 s: on the M21s the first boot after an update compiled the ART boot image and optimized the apps for
+longer than 300 s and the timer rebooted it. A deadline set with `hyos.boot_timeout=` is kept.
 
 `0004` imports KernelSU-Next **v3.4.0-legacy** (`8af3d4fec33b`) instead of the `e5f5ec998de8` of the Exynos 990 LineageOS
 series (20/12/2026): the pair of the Manager v3.4.0 (33294), which gave root on the S20+ ExtremeKRNL kernel. Its Kbuild pins
