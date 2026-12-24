@@ -300,6 +300,12 @@ Built on the incremental payload prototype (`docs/virtual-ab.md`).
   minor version 4) was installed through the Updater from a local manifest: applied in ~45 s, verified,
   slot kernel written. The donor update_engine accepts minor versions 2 to 10 and sends operation 10 to
   bspatch (read in its code before the test).
+- **Several bases (24/12/2026):** `ota_payload.sh --base DIR --delta-only` makes only the incremental, next to a
+  full package of the same images already in the output directory (its `origin.txt` hashes are checked), and
+  deletes or rewrites nothing else there. So one full package gets incrementals from the published release and
+  from a build that was never published (0.4.2: from 0.3.3, which the testers have, and from 0.4.1 on the
+  developer's phone). A base of a build that was never published is saved by hand with the `save-base` steps
+  (`out/ota/base/0.4.1`), because `save-base` deletes the other bases.
 - **Manifest:** `ota_publish.sh prepare` adds every incremental found next to the full ZIP:
   `builds[0].incrementals = [{base_version, base_timestamp, filename, size, md5, parts, payload}]`,
   split like the full package (`HyOS990_<device>_<version>_from_<base>.zip.NNN`).

@@ -24,14 +24,17 @@
 # source hash never matches), which go full inside the same payload (payload_packer patch 0002).
 # Output next to the full package: HyOS990_<device>_<version>_from_<base>_ota.zip and
 # ota_info_from_<base>.txt.
+# --delta-only (24/12/2026): only the incremental, next to a full package of the same images already in the
+# output directory (its origin.txt hashes are checked); nothing else there is deleted or rewritten, so one
+# full package gets incrementals from several bases (the published release and the developer's build).
 #
 # Usage: bash scripts/ota_payload.sh [DEVICE] [--images DIR] [--output DIR] [--no-vabc]
-#            [--method xz|zstd|bz2] [--base DIR]
+#            [--method xz|zstd|bz2] [--base DIR [--delta-only]]
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
 source "$root/scripts/device.sh"
-device=y2s images='' out_dir='' vabc=1 method=xz base_dir=''
+device=y2s images='' out_dir='' vabc=1 method=xz base_dir='' delta_only=0
 while (( $# )); do
     case $1 in
         [a-z0-9]*) device=$1; shift ;;
@@ -45,7 +48,8 @@ while (( $# )); do
             shift 2 ;;
         --vabc) vabc=1; shift ;;
         --no-vabc) vabc=0; shift ;;
-        --help|-h) sed -n '28,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --delta-only) delta_only=1; shift ;;
+        --help|-h) sed -n '31,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Error: unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -218,6 +222,19 @@ pack() {
     echo "OTA package: $out_dir/$zip_name (payload at offset $offset)"
     cat -- "$out_dir/$info_name"
 }
+
+# --delta-only: the incremental alone, for the full package already in out_dir (same images).
+if (( delta_only )); then
+    [[ -n $base_dir ]] || { echo 'Error: --delta-only needs --base.' >&2; exit 2; }
+    [[ -f $out_dir/HyOS990_${device}_${version}_ota.zip && -f $out_dir/origin.txt ]] || \
+        { echo "Error: no full $version package in $out_dir (run once without --delta-only)." >&2; exit 1; }
+    (cd -- "$images" && grep -E '^[0-9a-f]{64}  [a-z_]+\.img$' "$out_dir/origin.txt" | sha256sum --quiet -c -) || \
+        { echo "Error: the images changed since the full package in $out_dir was made." >&2; exit 1; }
+    rm -f -- "$out_dir/HyOS990_${device}_${version}_from_${base_version}_ota.zip" "$out_dir/ota_info_from_${base_version}.txt"
+    make_payload delta --delta --source-dir "$work/source"
+    pack delta "HyOS990_${device}_${version}_from_${base_version}_ota.zip" "ota_info_from_${base_version}.txt" "$base_version"
+    exit 0
+fi
 
 # Old outputs of this device; the full package and its info keep their historical names.
 rm -f -- "$out_dir/payload.bin" "$out_dir"/HyOS990_*_ota.zip "$out_dir"/ota_info_from_*.txt

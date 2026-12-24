@@ -8737,3 +8737,9 @@ before, none after); `tests/test_build.sh` passes.
   (`/data/vendor/camera/hyos_mfnr_gdc_off` turns it off). The owner took photos with it on the kit and found them sharper and
   quicker. The 0.4.1 images were saved as the base `out/ota/base/0.4.1` (the save-base logic without deleting the other
   bases: 0.3.3 is the published release the testers are on). The OTA is built with incrementals from 0.3.3 and 0.4.1.
+- `scripts/ota_payload.sh --delta-only` (with `--base`, 24/12): makes only the incremental from that base next to the full
+  package already in the output directory, after checking the image hashes in its `origin.txt`; nothing else there is
+  deleted or rewritten. Used for 0.4.2, which has incrementals from 0.3.3 (published) and 0.4.1 (never published, the
+  developer's phone). `ota_publish.sh prepare` already lists every incremental it finds. `bash -n`, `--help` and the real
+  run checked (both incrementals in the manifest, MD5s match the parts). `docs/ota-updater.md`.
+- 0.4.2 built and its OTA prepared on 24/12, not published (sizes and the camera checks in `devices/y2slte/AGENTS.md`).

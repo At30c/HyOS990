@@ -896,3 +896,18 @@ newest last.
   photos of a static scene went through the GDC path. The warp step took 265, 214 and 204 ms, the whole merge 628-702 ms,
   no DMA-BUF was left after closing, and the phone was at 67-70 °C right after each photo. The switch file stays on the
   device so the owner's next photos use it. It goes with the kit's bind mounts at a reboot; delete it to compare.
+- 0.4.2 (24/12, owner: the photos look sharper and much quicker, make the OTA, but check the camera first so the 0.4.0
+  failure does not repeat): `./build.sh y2slte --from base --to images` exit 0. Checks of the images against 0.4.1 and the
+  kit (`verify_042.sh`, mounted read-only on the PC): vendor changed only in `hyos_micam_service`,
+  `libmicamera_adapter.so`, `hyos_micam.conf` and the camera MANIFEST, odm only in the hwproc plugin, system_ext not at
+  all; every camera file equals the build output (adapter `684e095d…`, the one bound by the kit); the service exports
+  `hyos_ion_alloc`, `hyos_micam_resize`, the DMA-BUF heap and `SetTaskProfiles` symbols and the copy interposer; the
+  adapter exports `hyos_micam_yuv_copy`; the conf has the YUV night and HDR; the AIDL allocator V2, the HIDL 4.0
+  allocator and the compat mapper are present, with no graphics file changed since 0.4.1; vendor and odm SELinux
+  identical to 0.4.1. In product only `Updater.apk` changed in content (the other 7 APKs differ only by signature).
+  OTA (01:00-02:17, not published): full `HyOS990_S20Plus_0.4.2.zip` 6,139,982,696 bytes (MD5 c0bebb89…, 3 parts),
+  incremental from 0.3.3 634,610,057 bytes (MD5 3ee0e982…, the published release the testers have), incremental from
+  0.4.1 8,086,786 bytes (MD5 e4926a68…, this phone), manifests for y2slte and y2s in `out/ota/y2slte/0.4.2/`. Base
+  `out/ota/base/0.4.1` saved by hand first (timestamp 1798022243, lz4hc 9). 12 GB left on the out/ disk. Pending:
+  install through the Updater from a local manifest, test the camera without the kit (preview, rear and front photo,
+  video), then publish.
