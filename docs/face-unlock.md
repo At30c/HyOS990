@@ -124,3 +124,29 @@ The camera side is there on the M21s: the Samsung camera provider (no MIVI adapt
 `samsung.android.control.availableFaceLockFpsRange` (`0x8000005f`), and cameraserver lists it as device 4. That is the
 camera `libFaceService` looks for by its Samsung tags (the tag names are not plain strings in the library). On the S20+
 the MIVI adapter would have to pass the same secure camera through.
+
+## S20+ (24/12/2026, evening)
+
+The owner chose the S20+ for the next step. The stock S20+ 5G vendor of G986BXXSNHYB1 (`out/downloads/samsung-study`, the
+last Samsung firmware) has the whole face HAL (service, `.rc`, `libFaceService.so`, `libsecfr_engine.so`,
+`libsecfr_model.so`, `vendor.samsung.hardware.biometrics.face@2.0.so`, `libcamera2ndk_vendor.so`), and its SEC_FR TA is
+the one on the phone (SHA-1 `9713a451…`, 8,945,133 bytes: the LineageOS vendor carries the same file). Its face APEX
+(`com.samsung.android.biometrics.face.signed.apex`) holds only `apex_manifest.pb`: a placeholder for downloadable TA
+updates, so the service uses the preloaded `/vendor/tee` TA. That set, with the HIDL interface and cameraservice
+libraries of the S20 FE dump, needs nothing else from the phone (every other library is in `/vendor/lib64` or
+`/system/lib64`).
+
+Test: the device manifest directory copied to `/data/local/tmp/face/vintf` with a fragment for
+`vendor.samsung.hardware.biometrics.face@2.0::ISehBiometricsFace/default` and
+`android.hardware.biometrics.face@1.0::IBiometricsFace/default` (`vendor_configs_file`), bind-mounted over
+`/vendor/etc/vintf/manifest` in init's mount namespace, `hwservicemanager` restarted (its `onrestart` restarts the HALs
+and the main class), then the service started as root from `/data/local/tmp/face`. It registered: `lshal` lists both
+interfaces, `Registered vendor.samsung.hardware.biometrics.face@2.0::ISehBiometricsFace/default`. Nothing called it yet
+(no face sensor in `config_biometric_sensors`, no client), so the TA session and the camera are still untested.
+
+**Do not restart `hwservicemanager` on a running phone again**: after that restart the owner could not unlock the S20+
+with the PIN until a full reboot (which also undid the test; the boot after it unlocked normally). The saved log
+(`face-unlock-fail-logcat.txt`, 75k lines) has no init messages, so which service did not come back is not proven; the
+likely cause is that the TEEGRIS-backed gatekeeper or keystore does not recover from a HAL restart. The manifest has to
+be in place at boot instead: a test vendor image (the 0.4.3 vendor of `out/ota/base/0.4.3` plus the fragment, flashed
+from fastbootd and reverted the same way) or the real module.
