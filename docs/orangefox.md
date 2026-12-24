@@ -16,7 +16,8 @@ recovery (the 2022 TWRP for the S20+ was the starting point) breaks it in severa
 | **Encrypted `/data`** | FBE v2 + metadata encryption (the LineageOS vendor default, needed by virtual A/B) cannot be opened, so backups and file access from the recovery are impossible | Runs the TEEGRIS keymaster (with the ICCC TA, so the key patch level matches) and a HIDL gatekeeper built by HyOS990 (`scripts/gatekeeper_build.sh`): metadata, DE and the PIN-protected CE storage open |
 | **Virtual A/B partitions** | The fstab of an old recovery knows `system`, `vendor`... but `super` holds `system_a`, `vendor_a`... | fstab with the slot `_a` logical names, EROFS or ext4 |
 | **Slot suffix and the ROM ZIP** | A recovery that keeps `ro.boot.slot_suffix` set makes the AOSP updater create `system_a_a` (bootloop seen on 29/11/2026) | Sets the property only for the decryption and deletes it once start-up is done; the ROM ZIP also refuses to run when it is set (`E1002`) |
-| **Kernel** | An old kernel lacks EROFS, F2FS compression, casefold or quota | Same LineageOS kernel and HyOS990 series as the ROM (`scripts/import_kernel.sh`) |
+| **Kernel** | An old kernel lacks EROFS, F2FS compression, casefold or quota | Same LineageOS kernel and HyOS990 series as the ROM (`scripts/import_kernel.sh`; since 24/12/2026 the 0.4.3 kernel, one Image for both S20+ models) |
+| **fastbootd** | Without a boot control HAL, fastbootd reports no `current-slot` and only the slot 0 metadata | The AOSP HIDL boot control HAL over the HyOS990 slot table (`current-slot`, `slot-successful`, `slot-unbootable`); `hyos_slot` in the recovery shell shows and changes the slots |
 | **USB** | adb and MTP unreliable; a duplicated adb gadget rebind (998 times in 24 s) even stopped charging | One adb gadget binding; MTP fixed for libmtp/gvfs (dates sent as strings, no duplicated properties) |
 
 The project packages assume this recovery: the Odin package flashes it with a CACHE image whose

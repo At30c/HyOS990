@@ -967,7 +967,18 @@ newest last.
   the 0.3.3 ZIP was removed from the folder at the owner's request (still in `out/package`). `docs/install.md`,
   `docs/beta-status.md`, `docs/changelog.md` and the XDA draft now name the 0.4.3 ZIP for fresh installs. Not installed
   from the recovery on a phone (same images as the OTA this phone runs).
-- 24/12/2026 — OrangeFox_y2s rebuilt with the fastbootd A/B change of 22/12 and the 0.4.3 kernel (build #36, Image
-  `7d965196…`) in both variants (OrangeFox_y2s `0073e18`, run 51673341619). The owner agreed to flash it here for a
-  test (backup of the current recovery first); the phone was unplugged when the build started. Drive files stay the
-  20/12 build until it passes.
+- 24/12/2026 — **New OrangeFox tested on this phone** (owner's request): OrangeFox_y2s `0073e18`, run 51673341619, with the
+  fastbootd A/B change of 22/12 and the 0.4.3 kernel (build #36, Image `7d965196…`) in both variants.
+  - Backup of the old recovery (`14e1ebd3…`, the 01/12 build with the 26/11 kernel) in
+    `out/backup/y2slte-recovery-20261224/`; artifact and Odin packages in `out/orangefox/run-51673341619/` (the Odin tar
+    is the old one with only `recovery.img` replaced: same ustar format, `vbmeta.img` `4a86be78…`, `cache.img` `99e14996…`).
+  - Written with root `dd` from the running system, read back (`374ff3fd…`), `adb reboot recovery`: kernel #36,
+    `hyos_slot status` reads the table (`_a` confirmed, `_b` not bootable after the merge), `ro.boot.slot_suffix` deleted
+    ~24 s after start-up (`hyos_slot_suffix.sh clear`), one adb to mtp,adb switch at 32 s and then a stable connection.
+  - fastbootd (`adb reboot fastboot`): `is-userspace yes`, `current-slot a`, `slot-count 2`, `slot-successful:a yes`,
+    `slot-unbootable:b yes` (empty before the change); `fastboot reboot recovery` back.
+  - The owner's PIN on the OrangeFox screen: "Data successfully decrypted", `/data/media/0` and `system_ce` readable.
+  - Rebooted to the system: boot completed in 46 s, unlocked with the PIN (`sys.user.0.ce_available=true`); only the old
+    `com.android.se` crash in the crash buffer.
+  - The four OrangeFox files of the Drive folder (img and Odin tar of both models) were replaced in place; the Drive
+    item ids stayed the same, so the XDA links still work. The y2s (5G) build is still untested on a phone.
