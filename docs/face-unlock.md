@@ -1,0 +1,96 @@
+# Face unlock on the Exynos 990 (research and draft, 24/12/2026)
+
+Owner's request (24/12/2026): face unlock through the hardware, researched and drafted, tested on the M21s during the
+owner's work hours. Nothing is built yet.
+
+## What HyperOS expects
+
+- The donor (nezha, Qualcomm) declares one AIDL HAL in its ODM, `android.hardware.biometrics.face` version 4,
+  `IFace/default` (`odm/etc/vintf/manifest/android.hardware.biometrics.face-v4.xml`), served by Xiaomi's
+  `odm/bin/hw/mifaced` (`odm/etc/init/miface.rc`, data in `/data/vendor/face`) with `libmiface.so`.
+- The matching runs in MiTEE (Xiaomi's TEE over the Qualcomm one; `miface_start_wait_mitee_boot_completed.rc`) and partly
+  on the Hexagon DSP (`libfacesr_unit_test_hexagon_skel.so`). None of it can run on an Exynos.
+- Settings (`system_ext/priv-app/Settings`) and SystemUI use the standard face API, so any `IFace/default` V4 HAL is
+  enough on the framework side, plus:
+  - the face sensor in `config_biometric_sensors` (today only the fingerprint, `0:2:15`): `<id>:8:<strength>`, modality 8
+    (face), strength 255 (weak) or 15 (strong);
+  - the `android.hardware.biometrics.face` feature (`vendor/etc/permissions/android.hardware.biometrics.face.xml` on
+    the donor).
+- On the S20+ today: no face service at all (`dumpsys face` empty, no face HAL, no face feature), `dumpsys biometric` lists
+  only sensor 0 (fingerprint).
+
+## The Samsung hardware path
+
+The stock S20+ firmware has Samsung's own secure face recognition. From the stock dumps of
+`gitlab.com/Android-Dumps/samsung` (read only: y2s G986BXXSDEVB1, Android 12; r8s G780FXXUBFWD2, Android 13):
+
+| Piece | Stock path | On the S20+ (LineageOS 19/12 vendor) |
+|---|---|---|
+| TEEGRIS trusted app "SEC_FR" (secure face recognition, ~8.9 MB) | `vendor/tee/00000000-0000-0000-0000-5345435f4652` | present (SHA-1 `9713a451…`, 8,945,133 bytes) |
+| Secure camera in the kernel (front sensor frames into protected memory, `SMC_SECCAM_*`) | `CONFIG_SECURE_CAMERA_USE`, `SECURE_CAMERA_FACE` in `is-v8_1_0/is-config.h` | `CONFIG_SECURE_CAMERA_USE=y`; `SECURE_CAMERA_FACE` to check in the LineageOS kernel source |
+| Samsung face HAL (HIDL) | `vendor/bin/hw/vendor.samsung.hardware.biometrics.face@2.0-service`, its `.rc`, `vendor/lib64/libFaceService.so`, `vendor.samsung.hardware.biometrics.face@2.0.so` | missing |
+| Android 13 stock: a face APEX | `vendor/apex/com.samsung.android.biometrics.face.signed.apex` (r8s) | missing |
+| Samsung framework side | `system/priv-app/FaceService/FaceService.apk` (Samsung's own enrolment and service) | not usable on HyperOS |
+
+The TA on the phone does not match either dump: r8s FWD2 has SHA-1 `63c066ec…`, y2s DEVB1 another size (8,949,229
+bytes). The LineageOS vendor takes its blobs from the S20 FE `G780FXXSNFYH1`, so the Samsung HAL should come from that
+same firmware (or ship with its own TA from one firmware), so the HAL and the TA speak the same protocol version.
+
+## The Samsung face HAL (read from the S20 FE G780FXXUBFWD2 dump, 24/12/2026)
+
+Copies for analysis only in `out/analysis/face/r8s-G780FXXUBFWD2/` (service SHA-1 `4a859115…`, `libFaceService.so`
+`b461277f…`, as listed in the dump's `all_files.sha1`).
+
+- `vendor.samsung.hardware.biometrics.face@2.0-service` (`.rc`: `class late_start`, `user system`, `group system input
+  uhid`) links `android.hardware.biometrics.face@1.0` and `vendor.samsung.hardware.biometrics.face@2.0`.
+  `ISehBiometricsFace` extends the standard HIDL `IBiometricsFace@1.0` (`setCallback`, `generateChallenge`, `enroll`,
+  `revokeChallenge`, `getFeature`, `getAuthenticatorId`, `cancel`, `enumerate`, `remove`, `authenticate`,
+  `resetLockout`) and adds `sehSetCallback`, `sehAuthenticate`, `sehConfigurePreview`, `sehSetRotation`,
+  `sehPauseEnrollment`/`sehResumeEnrollment`, `sehOpenTaSession`/`sehCloseTaSession`/`sehIsTaSessionClosed`,
+  `sehGetTaInfo`, `sehGetEngineVersion`, `sehGet/SetSecurityLevel`, `sehGet/SetFaceTag(List)`, `sehGetServicePid` and a
+  TA download path (`sehPrepareTaInstallation`, `sehInstallTaDataChunk`, `sehFinishTaInstallation`; strings
+  `DownloadableTAUtil`, `//FACE_TA_VERSION:`). Its client callback adds `sehOnAuthenticated`, `sehOnPreviewFrame`,
+  `sehOnPreviewUpdated`.
+- `libFaceService.so` opens the front camera itself through the vendor camera NDK (`libcamera2ndk_vendor`:
+  `ACameraManager_openCamera`, capture session with session parameters, repeating request) and handles secure and normal
+  buffers ("Because buffer is secure buffer…"), with the recognition in `libsecfr_engine.so` and `libsecfr_model.so`
+  (more vendor libraries to bring) and `libstagefright_foundation`/`libmediandk`.
+- Consequences:
+  - The framework still drives HIDL `IBiometricsFace@1.0` HALs when `config_biometric_sensors` lists them (as it did
+    for the Samsung HIDL fingerprint before our AIDL HAL), so a first test can run the Samsung service as it is, with
+    only the sensor entry (`1:8:255`), the feature XML and SELinux. A HyOS990 AIDL V4 bridge (preview surface,
+    `sehConfigurePreview`) comes after, if the HIDL path is not enough for HyperOS Settings.
+  - The TA comes with the APEX: `libFaceService` reads `/apex/com.samsung.android.biometrics.face/etc/ta/faceta` and
+    `.../ta/bta` (Android 13 stock: `vendor/apex/com.samsung.android.biometrics.face.signed.apex`), next to the preloaded
+    `/vendor/tee` one. Taking the APEX, the service and the libraries from one firmware keeps the TA and the HAL at the
+    same version, whatever TA the LineageOS vendor has.
+  - Camera choice: `selectCameraId` walks the camera list and keeps the camera whose characteristics carry Samsung vendor
+    tags (`sec_fr_CameraSearchTag`, `selectCameraID_ByOptionTag`, `FaceVendorTag`), then sets Samsung request tags
+    (`setCaptureRequestTag`, FPS, brightness) on its session. The tag names are in the binary's data; to be read next.
+  - The camera: on the S20+ the camera service is fed by the MIVI adapter (`vendor/Xiaomi MIVI camera`), which exposes
+    the Xiaomi-style cameras, not the Samsung provider's. The face service asks the camera service for a front camera
+    and a secure stream; the adapter has to pass that through to the Samsung HAL (or the face service has to reach the
+    Samsung provider). To check how it picks the camera id and the secure stream (vendor tags, session parameters).
+
+## Draft of the HyOS990 side
+
+1. **Blobs.** A Samsung blob source for the HAL files (service, `libFaceService.so`, the HIDL interface library, the
+   `.rc`, the APEX if the HAL needs it) from the firmware of the vendor's TA. The Samsung firmware left the build on
+   29/11, so this is a small recipe like `blobs/` (files and SHA-256 only, never committed).
+2. **Bridge HAL.** `android.hardware.biometrics.face-service.hyos` (AIDL V4, `IFace/default`), like the fingerprint HAL
+   (`modules/exynos990/fingerprint`): `getSensorProps` (one sensor, `FaceSensorType::RGB`, strength weak), `createSession`
+   → `ISession` (`generateChallenge`, `enroll`, `authenticate`, `detectInteraction`, `enumerateEnrollments`,
+   `removeEnrollments`, `getAuthenticatorId`, `resetLockout`), translated to the Samsung `ISehBiometricsFace` calls, with
+   the Samsung callbacks mapped to `ISessionCallback` (acquired info, enrollment progress, authenticated, errors).
+3. **Reverse engineering** (the long part): the `ISehBiometricsFace` methods and how `libFaceService` gets the camera
+   frames: whether it opens the front camera itself in secure mode through the Samsung camera HAL, or expects the
+   framework to send a preview surface (`sehRequest`). Read from the stock service, `libFaceService.so` and
+   `FaceService.apk` (what Samsung's framework calls).
+4. **Platform pieces.** The face feature XML, `config_biometric_sensors` with the face sensor, SELinux for the HAL domain
+   (TEEGRIS device, camera, `/data/vendor/face`), and the kernel check of `SECURE_CAMERA_FACE`.
+5. **Strength.** Samsung's own face recognition was a weak biometric (screen unlock, not payments); the same here.
+
+## M21s
+
+The owner asked to test on the M21s (Exynos 9611) during work hours. Its stock firmware and TA still have to be checked
+(the same Samsung face HAL family is expected). Pending.

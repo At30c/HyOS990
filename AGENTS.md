@@ -8757,3 +8757,16 @@ before, none after); `tests/test_build.sh` passes.
   SHA-1 list; `compile.sh` adds Gboard to both (original certificate `38918a45…5788`, which `GET_SIGNATURES` returns for its
   rotated key, and the current `bd324242…a998`). Tested on the S20+ with a bind mount of the rebuilt APK: 8 entries read,
   chunked insert accepted, owner confirmed copy and paste. `docs/miui-keyboard-bar.md`. Not built into an image yet.
+- `scripts/blobs.sh scan` and the `scan` mode of `.github/workflows/blobs.yml` (24/12): `<sha256>  <path>` of every file
+  of a recipe's partitions, made on the runner, to write a new recipe without downloading the ROM here
+  (`docs/blobs.md`). New recipe `blobs/nezha_global` (the global package of the eSIM LPA, `PARTITIONS=mi_ext product`):
+  scan run 51539557710 (2,127 files), fetch run 51541028444. `tests/test_blobs.sh` passes.
+- New module `port/product/Gboard` (24/12, owner's request, `BLOBS=nezha_global`, `SIGN=false`): Gboard
+  (`product/app/LatinImeGoogle`, Google-signed, from the global ROM) as the system keyboard, removing Sogou, MiType,
+  Baidu and iFlytek (the security keyboard stays). compile.sh run alone against the fetched blob: APK installed, its
+  certificates match the Play Store Gboard. In the y2slte and f41 plans. Not in an image yet.
+- `configs/version.conf` 0.4.3 (24/12): the S20+ build with the Exynos Codec2 property, the keyboard bar fixes and Gboard;
+  0.4.2 stays unpublished (installed only on the owner's S20+, the base of its incremental).
+- Face unlock research and draft (24/12, owner's request): `docs/face-unlock.md` (Samsung SEC_FR TA already in the
+  LineageOS vendor, the Samsung face@2.0 HAL missing, camera selection through Samsung vendor tags, the MIVI adapter
+  in the way on the S20+). Nothing built.

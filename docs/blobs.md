@@ -63,6 +63,7 @@ bash scripts/blobs.sh update rodin [--extract DIR]
 bash scripts/blobs.sh archive rodin              # the whole vendor-side images (GitHub Actions)
 bash scripts/blobs.sh archive rodin --local      # the same, downloading the package here
 bash scripts/blobs.sh conf-id rodin              # archive identity (device-blob.conf only)
+bash scripts/blobs.sh scan nezha_global          # "<sha256>  <path>" of every file of the recipe partitions
 ```
 
 `fetch` gets the files in one of three ways:
@@ -114,6 +115,20 @@ list yet, their libraries) and for `update` without downloading the ROM again (0
 - `--local` does the same with the package downloaded on this machine.
 - Nothing goes into the repository or a release. Keeping the images online for longer than the
   artifact would need a private place (a private repository), which is the owner's choice.
+
+### Scan for a new recipe
+
+`scan` (24/12/2026) lists every regular file of the recipe partitions (`PARTITIONS`) as
+`<sha256>  <partition path>`, the `proprietary-files.txt` format, so a new recipe can be written
+without downloading the ROM on this PC: copy the lines needed into the list, push and `fetch`.
+
+- The runner (workflow input `mode=scan`) downloads the package, extracts the partitions, hashes every
+  file and uploads only the listing as the artifact `blobs-<device>-scan-<conf id>` (3 days).
+- Locally the listing goes to `out/blobs-scan/<device>/<version>.sha256`; `--local` makes it on this
+  machine.
+- First use: `blobs/nezha_global` (the global package of the eSIM LPA, `PARTITIONS=mi_ext product`),
+  2,127 files, run 51539557710; Gboard is `product/app/LatinImeGoogle/LatinImeGoogle.apk`, fetched by run
+  51541028444 for `product/Gboard`.
 
 **Note:** the repository is public, so while the artifact is kept (3 days), any logged-in GitHub
 user can download it. These are the same files that already ship inside the ROM images and the OTA.

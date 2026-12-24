@@ -1,0 +1,5 @@
+# The Xiaomi CN keyboards Gboard replaces (the security keyboard, MIUISecurityInputMethod, stays).
+app/SogouIME
+app/MiType
+data-app/BaiduIME
+data-app/iFlytekIME

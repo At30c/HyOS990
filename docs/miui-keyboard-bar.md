@@ -74,3 +74,12 @@ confirmed copying and pasting from the bar. The pre-draw padding fix is in the s
   content: each new version was pushed as a new file in its own directory before mounting it.
 - `am force-stop` on the current keyboard made the system pick `com.xiaomi.type` as the default keyboard; killing the
   process keeps the choice.
+
+## Gboard as the system keyboard (24/12/2026)
+
+At the owner's request Gboard replaces the Xiaomi CN keyboards: `port/product/Gboard` removes `app/SogouIME`, `app/MiType`,
+`data-app/BaiduIME` and `data-app/iFlytekIME` (the security keyboard `MIUISecurityInputMethod`, used in password
+fields, stays) and installs `product/app/LatinImeGoogle/LatinImeGoogle.apk` from the nezha global ROM (the package of
+the eSIM LPA, `blobs/nezha_global`, found with `scripts/blobs.sh scan`), unchanged (Google's certificates, original
+`38918a45…` and current `bd324242…`, the same lineage as the Play Store Gboard, which keeps updating it). A missing path
+only warns, so the M21s (only `MiType`) takes the same module. Not tested in an image yet.
