@@ -1,0 +1,2 @@
+# "<sha256>  <partition path>" of the files product/Gboard takes from the nezha global ROM
+# (found with bash scripts/blobs.sh scan nezha_global).

@@ -16,6 +16,10 @@
 #        bash scripts/blobs.sh archive DEVICE [--local|--remote]  the whole vendor, odm and dlkm
 #                                                      EROFS images of the recipe's ROM, kept in
 #                                                      out/blobs-archive and extracted for update
+#        bash scripts/blobs.sh scan DEVICE [--local|--remote]  maintainer: "<sha256>  <path>" of every
+#                                                      file of the recipe partitions, in
+#                                                      out/blobs-scan/DEVICE/VERSION.sha256 (to find
+#                                                      the paths and hashes of a new recipe)
 # fetch: by default GitHub Actions (.github/workflows/blobs.yml) downloads and extracts the package
 # and only the listed files come back (gh CLI, the recipe pushed first); --local downloads and
 # extracts on this machine (super.img -> lpunpack -> fsck.erofs, no FUSE). A full local extraction
@@ -25,7 +29,7 @@ set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
 fail() { echo "Error: $*" >&2; exit 1; }
-usage() { sed -n '09,25s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '09,29s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 
 action=${1:-}; shift || true
 device='' prune=false extract='' mode=remote archive_out=''
@@ -232,6 +236,48 @@ download_package() {
 archive_parts="vendor odm vendor_dlkm odm_dlkm"   # vendor and odm are required, the dlkm ones optional
 conf_id() { sha256sum < "$blobs_dir/$1/device-blob.conf" | cut -c1-64; }
 archive_dir() { printf '%s/blobs-archive/%s/%s' "$HYOS_OUT_DIR" "${CONF[DEVICE]}" "${CONF[HYPEROS]}"; }
+scan_file() { printf '%s/blobs-scan/%s/%s.sha256' "$HYOS_OUT_DIR" "${CONF[DEVICE]}" "${CONF[HYPEROS]}"; }
+
+# local_scan FILE: every regular file of the recipe partitions as "<sha256>  <partition path>" (the
+# proprietary-files.txt format), sorted, into FILE. Its identity is device-blob.conf alone.
+local_scan() {
+    hyos_check_dependencies blobs fetch
+    local dest=$1 p img
+    download_package
+    work=$(mktemp -d "$out_base/.$device.work.XXXXXX")
+    trap 'rm -rf -- "${work:?}"' EXIT
+    unpack_super
+    mkdir -p "$work/part" "$work/fs" "${dest%/*}"
+    for p in ${CONF[PARTITIONS]:-vendor odm}; do
+        img=$(partition_image "$p") || fail "$p missing from the super."
+        echo "- Extracting $p..." >&2
+        fsck.erofs --extract="$work/fs/$p" --no-preserve "$img" > /dev/null || fail "$p is not a readable EROFS."
+        rm -f -- "$img"
+    done
+    rm -f -- "$raw"
+    (cd -- "$work/fs" && find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum --) > "$dest.tmp"
+    mv -- "$dest.tmp" "$dest"
+    printf 'Scan of %s %s: %d files of %s in %s\n' "$device" "${CONF[HYPEROS]}" "$(wc -l < "$dest")" \
+        "${CONF[PARTITIONS]:-vendor odm}" "$dest" >&2
+    rm -rf -- "${work:?}"; trap - EXIT
+}
+
+# remote_scan: the same on the runner; only the listing comes back, into scan_file.
+remote_scan() {
+    local id remote_id dest
+    remote_setup
+    id=$(conf_id "$device")
+    remote_id=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/blobs/$device/device-blob.conf?ref=$ref" 2>/dev/null |
+        sha256sum | cut -c1-64)
+    [[ $remote_id == "$id" ]] || fail "blobs/$device/device-blob.conf on $repo@$ref differs from the local one: push it first (or use --local)."
+    remote_run scan "$id" "blobs-$device-scan-${id:0:16}"
+    dest=$(scan_file)
+    mkdir -p "${dest%/*}"
+    [[ -f $tmpd/scan.sha256 ]] || fail "the scan artifact has no scan.sha256."
+    mv -- "$tmpd/scan.sha256" "$dest"
+    rm -rf -- "${tmpd:?}"; trap - EXIT
+    printf 'Scan of %s %s: %d files in %s\n' "$device" "${CONF[HYPEROS]}" "$(wc -l < "$dest")" "$dest" >&2
+}
 
 # local_archive DIR: the partition images into DIR with SHA256SUMS (the runner, or --local).
 local_archive() {
@@ -415,6 +461,21 @@ archive)
         local_archive "$(archive_dir)"
         extract_archive "$(archive_dir)"
     fi ;;
+scan)
+    # --out DIR (the workflow): the listing as DIR/scan.sha256; otherwise into scan_file (runner by
+    # default, --local here).
+    [[ -n $device ]] || fail 'scan needs a DEVICE'
+    load "$device"
+    mkdir -p "$out_base"
+    exec 9> "$out_base/.$device.lock"
+    flock 9
+    if [[ -n $archive_out ]]; then
+        local_scan "$archive_out/scan.sha256"
+    elif [[ $mode == remote ]]; then
+        remote_scan
+    else
+        local_scan "$(scan_file)"
+    fi ;;
 update)
     [[ -n $device ]] || fail 'update needs a DEVICE'
     load "$device"; check_paths "$device"
@@ -432,5 +493,5 @@ update)
     if cmp -s -- "$new" "$list"; then echo "blobs/$device/proprietary-files.txt unchanged." >&2
     else cp -- "$new" "$list"; echo "blobs/$device/proprietary-files.txt updated; run fetch again." >&2; fi ;;
 ''|--help|-h) usage ;;
-*) fail "unknown action: $action (list, fetch, path, id, update)" ;;
+*) fail "unknown action: $action (list, fetch, path, id, conf-id, update, archive, scan)" ;;
 esac
