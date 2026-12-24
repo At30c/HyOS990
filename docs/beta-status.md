@@ -1,8 +1,8 @@
 # HyOS990 beta: what works and what does not
 
 HyperOS 4 (Android 17) for the Samsung Galaxy S20+ LTE (SM-G985F, `y2slte`) and, untested, the S20+ 5G (SM-G986B, `y2s`),
-on the LineageOS 24.0 vendor and kernel. Current version: **0.4.3** (24/12/2026, through the Updater). The full ZIP for a fresh install is still 0.3.3: install
-it, then update through the Updater.
+on the LineageOS 24.0 vendor and kernel. Current version: **0.4.3** (24/12/2026). The full ZIP for a fresh install is 0.4.3 too
+(`HyOS990_S20Plus_20261224.zip`); later versions come through the Updater.
 Install guide: [docs/install.md](install.md). Changes per version: [docs/changelog.md](changelog.md). Report bugs in the
 [Issues](https://github.com/At30c/HyOS990/issues).
 
@@ -10,7 +10,7 @@ Downloads for a fresh install: [folder](https://drive.google.com/drive/folders/1
 these SHA-256 values, not only the copy next to the files:
 
 ```
-ebd8a166b048e550068dba8ce65ded43e5ac155df4623e98b7ad663707cef63f  HyOS990_S20Plus_20261219.zip
+1951729c914851c871fad5400a8b5dac3a8f3421b1ca3a83323b331009365316  HyOS990_S20Plus_20261224.zip
 1d9ad125acb894b3b4727477c509290b70e297f187f80839fcb3d84bf8c5e553  OrangeFox_y2slte_recovery.tar
 14e1ebd33cbf1135068b79e9f491747d45f1d8ad6c2bfda031e6e4feb5306837  OrangeFox_y2slte_recovery.img
 3e4d879256879113c3f626ec98c82d40819dcecee05ec041ffe8732acdddb2c0  OrangeFox_y2s_recovery.tar

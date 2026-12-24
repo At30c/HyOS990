@@ -23,12 +23,12 @@ the installer checks the model and refuses other devices.
 - A computer with Odin 3.14 or newer (Windows) or Heimdall (Linux, macOS; `odin4` is not
   recommended, it failed in our tests), Samsung USB drivers on Windows, `adb` (Android
   platform-tools) and a good USB cable.
-- The files of the [download folder](https://drive.google.com/drive/folders/1fqvnvvxna57jMBTa98ETkel2zk36r5rT) (version 0.3.3, both models; after the
-  install the Updater offers the newest version, 0.4.3):
+- The files of the [download folder](https://drive.google.com/drive/folders/1fqvnvvxna57jMBTa98ETkel2zk36r5rT) (version 0.4.3, both models; after the
+  install the Updater offers each new version):
   - `OrangeFox_<device>_recovery.tar` for Odin (OrangeFox recovery, the `vbmeta.img` with verification disabled and a
     small `cache.img` that boots the recovery after the flash), or `OrangeFox_<device>_recovery.img` alone for
     Heimdall; `<device>` is `y2slte` (LTE) or `y2s` (5G), and each phone needs its own;
-  - `HyOS990_S20Plus_20261219.zip` (full ROM, one for both models, installed from the recovery);
+  - `HyOS990_S20Plus_20261224.zip` (full ROM 0.4.3, one for both models, installed from the recovery);
   - check them against the SHA-256 values in [beta-status.md](beta-status.md) before flashing
     (`sha256sum FILE` on Linux/macOS, `certutil -hashfile FILE SHA256` on Windows);
   - optionally `KernelSU_Next_v3.4.2-199-gaa235b99_33554-release.apk`, the KernelSU-Next Manager build that matches the ROM's kernel (root; source:
@@ -91,11 +91,11 @@ The order matters; it is the one validated on the device.
    Samsung encryption, which the recovery cannot read.
 2. Reboot to the recovery (**Menu → Reboot → Recovery**), so `/data` is mounted again.
 3. Send the ZIP from the computer. Either:
-   - **Menu → ADB sideload** in OrangeFox, swipe, then `adb sideload HyOS990_S20Plus_20261219.zip`
+   - **Menu → ADB sideload** in OrangeFox, swipe, then `adb sideload HyOS990_S20Plus_20261224.zip`
      on the computer (recommended; it installs directly, skip step 4). The computer shows the
      progress stopping around 47% when the installer is done: that is normal for this kind of
      package, check the result on the phone; or
-   - `adb push HyOS990_S20Plus_20261219.zip /sdcard/`, then step 4; or
+   - `adb push HyOS990_S20Plus_20261224.zip /sdcard/`, then step 4; or
    - copy it to the internal storage with the file manager of the computer (MTP), then step 4.
      MTP needs the OrangeFox package with SHA-256 `1d9ad125…e553` or newer; the earlier one hung at
      0%.

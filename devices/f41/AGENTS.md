@@ -398,3 +398,9 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     Codec2 store, so the exynos990 Codec2 module does not apply.
   - The f41 manifest's changelog is the S20+ one (passed with `--changelog`): an f41 changelog is needed before
     publishing. Open from 22/12: the SBL still counts a reboot by the boot timer or init as confirmed.
+- 24/12/2026 — **Recovery ZIP 0.4.3** (owner's request): `./build.sh f41 package --format zip` from the 0.4.3 images
+  (no rebuild; 12 min): `HyOS990_f41_20261224.zip`, 4,135,547,026 bytes, SHA-256 `d3df0fd0…6407ada`,
+  `hyos_build_info.txt` version 0.4.3, timestamp 1798111978 (the build installed here by OTA), ShitBootloader menu in its
+  boot.img, assert on `F415F`. Copied to the owner's public Drive folder with the S20+ ZIP (copy hash checked). Not
+  installed from the recovery (the phone runs the same images by OTA); the last recovery ZIP install on this phone was
+  20/12. `HyOS990_kernel_f41_20261224.zip` was rewritten under the same name (same kernel, same size).

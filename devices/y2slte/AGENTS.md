@@ -960,3 +960,14 @@ newest last.
     since 02/12 (`out/logs/fphal-test-20261202`, `nfc-test-20261204`, `wifi-other-20261204`). Open, low priority.
   - `sbl.log` writes "kernel started by kexec" twice per boot (same timestamp) since 0.3.6: one boot, not a reboot.
   - Pending: the owner's tests of video, Gboard and the keyboard bar.
+- 24/12/2026 — **Recovery ZIP 0.4.3** (owner's request): `./build.sh y2slte package --format zip` from the 0.4.3 images
+  (no rebuild; 11 min): `HyOS990_S20Plus_20261224.zip`, 6,301,070,448 bytes, SHA-256 `1951729c…9365316`,
+  `hyos_build_info.txt` version 0.4.3, timestamp 1798105280 (the published OTA), both models. Copied to the owner's Drive
+  folder (Google Drive for desktop, `G:\Meu Drive\HyOS`; copy hash checked, line added to the folder's `SHA256SUMS`);
+  the 0.3.3 ZIP was removed from the folder at the owner's request (still in `out/package`). `docs/install.md`,
+  `docs/beta-status.md`, `docs/changelog.md` and the XDA draft now name the 0.4.3 ZIP for fresh installs. Not installed
+  from the recovery on a phone (same images as the OTA this phone runs).
+- 24/12/2026 — OrangeFox_y2s rebuilt with the fastbootd A/B change of 22/12 and the 0.4.3 kernel (build #36, Image
+  `7d965196…`) in both variants (OrangeFox_y2s `0073e18`, run 51673341619). The owner agreed to flash it here for a
+  test (backup of the current recovery first); the phone was unplugged when the build started. Drive files stay the
+  20/12 build until it passes.

@@ -8,7 +8,8 @@ a fresh install, from its full ZIP ([install guide](install.md)). What works tod
 ## 0.4.3 (24/12/2026)
 
 First release of the 0.4 line (0.4.0 to 0.4.2 were test builds and were not published). From 0.3.3 the Updater offers
-it as a 674 MB download.
+it as a 674 MB download; for a fresh install, the full ZIP is `HyOS990_S20Plus_20261224.zip` (6.3 GB, from the
+recovery).
 
 - HyperOS updated to OS4.0.7.0 (Xiaomi 17 Ultra China, 04/11/2026), on the 19/12/2026 LineageOS vendor nightly.
 - Video: recording and playback use the Exynos hardware codecs again; 4K at 60 fps records at 59.5 fps, and the video
