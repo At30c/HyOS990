@@ -1,0 +1,131 @@
+[CENTER][SIZE=6][B]HyOS990[/B][/SIZE]
+[SIZE=4]HyperOS 4 (Android 17) for the Galaxy S20+ (Exynos)[/SIZE]
+[SIZE=3]Unofficial port · Beta · Galaxy S20+ LTE (SM-G985F, y2slte) · Galaxy S20+ 5G (SM-G986B, y2s, untested)[/SIZE][/CENTER]
+
+[CODE]
+Your warranty is now void. Knox is tripped for good when the bootloader is unlocked.
+I am not responsible for bricked devices, dead SD cards or lost data.
+Read the whole post and the install guide before flashing anything.
+This is a beta: expect bugs, keep backups.
+[/CODE]
+
+[SIZE=5][B]What is HyOS990?[/B][/SIZE]
+HyOS990 is an unofficial port of Xiaomi HyperOS 4 (Android 17) to the Exynos Galaxy S20+. The system comes from the Xiaomi 17 Ultra China ROM (HyperOS OS4.0.7.0). The vendor and kernel come from LineageOS 24.0 for the S20+ (19/12/2026 nightly). Everything in between is adapted by an open-source builder: Samsung hardware drivers, the Xiaomi camera stack running on the Exynos ISP, fingerprint, display, audio, updates and so on.
+
+Updates come through the HyperOS Updater, as background virtual A/B updates with one reboot. Most of them are incremental.
+
+[SIZE=5][B]What works[/B][/SIZE]
+[LIST]
+[*]Boot, setup, the Xiaomi launcher, HyperOS animations and blur
+[*]Display: 1440p and 1080p, 120 Hz, brightness, reading mode, black and white, color temperature, the punch-hole dynamic island
+[*]Ultrasonic in-display fingerprint (enroll and unlock)
+[*]Calls and mobile data on the physical SIM, hotspot, Wi-Fi (WPA3 included), Bluetooth (audio included), GPS
+[*]eSIM profiles managed from Settings (Xiaomi LPA); disabling the physical SIM
+[*]Audio: speaker, microphone, wired and Bluetooth headphones, Dolby Atmos (kept after a reboot), MiSound with our own effect (equalizer, SoundID, virtual surround on Bluetooth headphones)
+[*]Xiaomi camera app on the Samsung cameras:
+[LIST]
+[*]live preview and photos
+[*]multi-frame noise reduction, with the frames aligned on the Exynos warp hardware
+[*]night photos and automatic HDR on the main camera
+[*]zoom up to 16x
+[*]video at 720p, 1080p and 4K, 30 and 60 fps, recorded on the Exynos hardware encoder
+[/LIST]
+[*]Hardware video decoding and encoding (Exynos Codec2)
+[*]Gboard as the system keyboard (it keeps updating from the Play Store), with the HyperOS keyboard bar (keyboard switch and clipboard)
+[*]Battery protection (80% charge limit) and reverse wireless charging (PowerShare)
+[*]Double tap to wake, also over the always-on display
+[*]Cast (Miracast) with sound
+[*]Encryption of /data (file-based plus metadata), with PIN or password; the project's OrangeFox can decrypt it
+[*]OTA updates through the HyperOS Updater (virtual A/B, incremental when available)
+[*]Root with KernelSU-Next, only for the apps you allow in its Manager
+[*]SELinux enforcing
+[/LIST]
+
+[SIZE=5][B]Known issues[/B][/SIZE]
+[LIST]
+[*][B]Play Integrity fails[/B], so DRM drops to Widevine L3 (streaming apps play in low resolution)
+[*][B]No VoLTE, VoWiFi or video calls[/B]: the HyperOS IMS is Qualcomm-only
+[*][B]eSIM[/B]: it loses the network now and then, and mobile data on it fails (voice works while it is registered)
+[*][B]Android Auto[/B] is not available (the base is the China ROM)
+[*][B]Camera[/B]: the 0.6x ultra-wide button, portrait blur, the beauty effect and filters do not work yet. Switching lenses while zooming may shift the framing. 4K at 60 fps drops a few frames and the phone gets hot.
+[*][B]NFC[/B] reads cards; NDEF tags and contactless payments are not confirmed
+[*]Formats lost with the LineageOS vendor: APE, QCELP, WMA, WMV, Dolby AC-4/E-AC-3; AV1 decodes in software
+[*]The always-on display may light up by itself in some cases
+[*][B]S20+ 5G (SM-G986B)[/B]: the same ROM installs on it, but nobody has run it yet. [B]Testers wanted[/B]: please talk to us before installing.
+[/LIST]
+Full list, updated per version: [URL='https://github.com/At30c/HyOS990/blob/main/docs/beta-status.md']beta-status.md[/URL]
+
+[SIZE=5][B]Requirements[/B][/SIZE]
+[LIST]
+[*]Galaxy S20+ Exynos: SM-G985F (LTE) or SM-G986B (5G). Snapdragon models are refused by the installer.
+[*]Unlocked bootloader (this erases the phone and trips Knox for good)
+[*]A computer with Odin 3.14+ (Windows) or Heimdall (Linux/macOS), Samsung USB drivers and adb
+[*]A full backup, and the Samsung firmware of your model in case you want to go back
+[/LIST]
+
+[SIZE=5][B]Installation (summary)[/B][/SIZE]
+Please follow the full guide, which has every step and the troubleshooting: [URL='https://github.com/At30c/HyOS990/blob/main/docs/install.md']install.md[/URL]
+[LIST=1]
+[*]Unlock the bootloader (OEM unlocking, then the unlock screen in Download mode).
+[*]Flash the OrangeFox package of your model with Odin (AP slot, Auto Reboot on). It reboots straight into OrangeFox.
+[*]In OrangeFox: Format Data (type yes), reboot to recovery.
+[*]Install the ROM ZIP (ADB sideload recommended).
+[*]Format Data again, then reboot to system. The first boot takes 3 to 10 minutes.
+[/LIST]
+[B]Do not Format Data or flash anything while an update is pending or merging.[/B]
+
+[SIZE=5][B]Updates[/B][/SIZE]
+Settings → About phone → version → check for updates. The update installs in the background on the other slot, and the phone keeps working meanwhile. Kernel updates come with the system. The boot loader is built to go back to the previous slot if a new version fails to boot twice.
+
+[SIZE=5][B]Downloads[/B][/SIZE]
+[LIST]
+[*]Fresh install (OrangeFox for each model, full ROM ZIP): [URL='https://drive.google.com/drive/folders/1fqvnvvxna57jMBTa98ETkel2zk36r5rT']download folder[/URL]
+[*]OTA packages (used by the Updater): [URL='https://github.com/At30c/HyOS990-OTA/releases']HyOS990-OTA releases[/URL]
+[*]SHA-256 of the current files: [TBD: 0.4.3 full ZIP and OrangeFox packages, also in beta-status.md]
+[*]KernelSU-Next Manager (optional, for root): [TBD: link from the release notes]
+[/LIST]
+
+[SIZE=5][B]Reporting bugs[/B][/SIZE]
+Please use the [URL='https://github.com/At30c/HyOS990/issues']GitHub Issues[/URL] and include:
+[LIST]
+[*]the HyOS990 version
+[*]what you did and what happened
+[*]a logcat ([ICODE]adb logcat -d > logcat.txt[/ICODE]) right after the problem
+[*]for reboots and boot problems: [ICODE]/cache/hyos990-logs[/ICODE] and [ICODE]/cache/shitbootloader/logs[/ICODE]
+[/LIST]
+Reports without a version and logs are hard to act on.
+Telegram: [TBD: channel link]
+
+[SIZE=5][B]Source code[/B][/SIZE]
+[LIST]
+[*]Builder (scripts, port modules, patches), GPL-3.0-or-later: [URL='https://github.com/At30c/HyOS990']At30c/HyOS990[/URL]
+[*]Kernel (LineageOS kernel plus the HyOS990 patches, KernelSU-Next), GPL-2.0: [URL='https://github.com/At30c/HyOS990-kernel']At30c/HyOS990-kernel[/URL]
+[*]OrangeFox for the S20+: [URL='https://github.com/At30c/OrangeFox_y2s']At30c/OrangeFox_y2s[/URL]
+[*]ShitBootloader (boot loader with kernel slots and rollback): [URL='https://github.com/At30c/ShitBootloader']At30c/ShitBootloader[/URL]
+[/LIST]
+
+[SIZE=5][B]Credits[/B][/SIZE]
+[LIST]
+[*]The LineageOS team: the S20+ vendor and kernel, and the Samsung HALs our fingerprint, vibrator and lights HALs build on
+[*]Salvo Giangreco (UN1CA): the porting scripts several builder parts derive from
+[*]ExtremeXT (ExtremeKRNL) and StockMod: kernel patches
+[*]The KernelSU-Next team
+[*]The OrangeFox Recovery team
+[*]rhythmcache (payload_packer), chenxiaolong (avbroot), the erofs-utils developers
+[*]MIUI Updates Tracker, for the firmware catalog
+[*]Xiaomi (HyperOS), Samsung (vendor firmware) and Google (Gboard, GMS): their software stays theirs. This project is not affiliated with any of them.
+[*]Everyone who tested and reported bugs
+[/LIST]
+
+[SIZE=5][B]Screenshots[/B][/SIZE]
+[TBD]
+
+[SIZE=4][B]ROM information[/B][/SIZE]
+[LIST]
+[*][B]ROM OS version:[/B] Android 17
+[*][B]ROM kernel:[/B] Linux 4.19 (LineageOS 24.0 universal9830 with HyOS990 patches)
+[*][B]Based on:[/B] HyperOS 4 (OS4.0.7.0, Xiaomi 17 Ultra China) on the LineageOS 24.0 vendor
+[*][B]Version:[/B] [TBD: 0.4.3]
+[*][B]Status:[/B] Beta
+[*][B]Maintainer:[/B] At30c
+[/LIST]
