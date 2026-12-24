@@ -1,2 +1,3 @@
 # "<sha256>  <partition path>" of the files product/Gboard takes from the nezha global ROM
 # (found with bash scripts/blobs.sh scan nezha_global).
+3204578db5c95997f5c2987a8479d8409521fae822b3a4d36671ea476499da42  product/app/LatinImeGoogle/LatinImeGoogle.apk
