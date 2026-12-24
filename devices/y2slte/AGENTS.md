@@ -889,3 +889,6 @@ newest last.
   camera kit's bind mounts were redone (newest adapter, service, hwproc and conf), and a quick app check showed the
   preview running. It reached 84 °C right after (boot work plus the camera) and was at 48 °C a few minutes later. Root
   cause and the Exynos ME/ORB/GDC blocks in `docs/micam-raw-plugins.md` and `docs/micam-adapter.md`.
+- GDC on the device (`hyos_gdc_test`, root, nothing installed): `/dev/video155` (`video_device`, the same label as the
+  MSCL) warps 4032×3024 NV12 exactly with the zero grid and sub-pixel with a grid. It takes 15.7 ms with the camera app open
+  and 73-76 ms closed. Two short camera-open checks took the phone to 82-84 °C; it cooled between runs.

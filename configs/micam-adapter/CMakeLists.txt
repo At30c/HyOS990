@@ -148,6 +148,13 @@ foreach(lib libnativewindow liblog libc++)
     target_link_libraries(mscl_test PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
 endforeach()
 
+# Device test of the GDC warp client (tests/gdc_test.cpp, src/hwgdc.cpp): test kit only.
+add_executable(gdc_test "${MICAM_SOURCE_DIR}/tests/gdc_test.cpp" "${MICAM_SOURCE_DIR}/src/hwgdc.cpp")
+set_target_properties(gdc_test PROPERTIES OUTPUT_NAME hyos_gdc_test)
+foreach(lib libnativewindow liblog libc++)
+    target_link_libraries(gdc_test PRIVATE "${MICAM_LINK_DIR}/${lib}.so")
+endforeach()
+
 # Device test of the SMFC hardware JPEG client against libjpeg (tests/smfc_test.cpp, src/hwjpeg.cpp):
 # test kit only. Links the vendor libjpeg.so (encode and decode for the comparison).
 add_executable(smfc_test "${MICAM_SOURCE_DIR}/tests/smfc_test.cpp" "${MICAM_SOURCE_DIR}/src/hwjpeg.cpp")

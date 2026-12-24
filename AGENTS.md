@@ -8721,3 +8721,8 @@ before, none after); `tests/test_build.sh` passes.
   engine with DME and WARP for multi-frame alignment, Xiaomi's thread scheduling module) and the Exynos 990 counterparts
   seen on the device: the ME and ORB outputs of the 3AA and a free memory-to-memory GDC warp (`camerapp-gdc:m2m`), a
   candidate for our MFNR alignment.
+- GDC client (`src/hwgdc.{h,cpp}` new, `tests/gdc_test.cpp` new, `configs/micam-adapter/CMakeLists.txt`,
+  `scripts/micam_adapter_build.sh`): our own V4L2 client of the Exynos 990 GDC warp (`camerapp-gdc:m2m`). The grid
+  units, sign and geometry were measured on the device: a virtual 8192 × 6144 grid with 512 units per step, point (i, j)
+  at (j/32, i/32), sub-pixel within ±0.02 px, zero grid exact. A 12 MP job takes 15.7 ms with the camera open (73 ms
+  closed). Test kit tool `hyos_gdc_test`. Not used by the MFNR yet (plan in `docs/micam-adapter.md`).

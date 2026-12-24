@@ -2065,3 +2065,34 @@ The Exynos 990 has matching blocks, listed by the device's V4L2 nodes (`/sys/cla
 For our MFNR, the global alignment warp could move to the GDC through its own V4L2 client (as for the MSCL), and the
 ME or ORB outputs could replace the CPU's motion search. That needs the 3AA nodes, which belong to the Samsung HAL's
 session: the GDC is the one free to use from our side. Not started.
+
+### Our GDC client (23/12/2026, late)
+
+`src/hwgdc.{h,cpp}` drives the GDC (`camerapp-gdc:m2m`, found by name, `/dev/video155` on the S20+) the way
+`src/hwscaler.cpp` drives the MSCL:
+- one m2m context, formats and DMA-BUF queues kept while the shapes stay the same;
+- the warp given before every job as `struct gdc_crop_param`, with `VIDIOC_S_EXT_CTRLS` (`V4L2_CID_CAMERAPP_BASE + 5`) and
+  `use_calculated_grid` set;
+- one-buffer NV12 or NV21, the chroma right after width × height.
+
+`tests/gdc_test.cpp` (`hyos_gdc_test [w h [iterations]]`, test kit only) measured it on the device:
+- **Zero grid:** gives the input back byte for byte (luma and chroma, 1024×768 and 4032×3024).
+- **Units:** the grid is a virtual 8192 × 6144 over the input crop, 512 units per virtual step, whatever the crop's
+  aspect. A displacement is `dx × width / 2^22` pixels across and `dy × height / (3 × 2^20)` down (`unitsX`/`unitsY`). A
+  positive value makes the output read the input further right or down:
+  - at 1024×768, dx 4096 moved the picture by 1.000 px and 65536 by 16.000;
+  - at 4032×3024, 256 moved it by 0.250 px and 4096 by 3.935, against 0.246 and 3.9375 predicted.
+- **Geometry:** grid point (i, j) sits at (j/32, i/32) of the crop. A ramp of 64 units per column gave the linear
+  prediction within ±0.02 px at every sixteenth of the width; the hardware interpolates between the points (luma bicubic,
+  chroma bilinear).
+- **Time of a 4032×3024 job:** 73-76 ms with the camera closed, 15.7 ms with the camera app open. The GDC shares the
+  MCSC clock domain the HAL holds up while streaming; the driver only takes its own INTCAM QoS when the device tree has
+  `camerapp_gdc,intcam_qos_minlock`, which ours lacks.
+- **Measurement note:** the shift estimate (integer SAD search plus one Lucas-Kanade step) needs a smooth texture. With
+  2×2 random blocks it failed near half a pixel, which first looked like a broken right half of the grid.
+
+**For the MFNR.** The GDC only resamples: the motion search and the merge stay where they are. The plan is a smooth
+sub-pixel warp of each frame from the tile offsets (a 33×33 field, about 126 px between points at 12 MP), with the merge
+keeping only the integer residual of each tile. The frames come to the hwproc plugin as DMA-BUFs (`ImageParams` plane
+fds), and the camera service already opens `video_device` nodes (the MSCL), so no new SELinux rule is needed. Not
+integrated yet.

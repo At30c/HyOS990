@@ -187,6 +187,7 @@ library="$objects/libmicamera_adapter.so"
 service="$objects/hyos_micam_service"
 probe="$objects/hyos_micam_probe"
 mscl_test="$objects/hyos_mscl_test"
+gdc_test="$objects/hyos_gdc_test"
 smfc_test="$objects/hyos_smfc_test"
 custom="$objects/libmialgoengine_custom.so"
 misys="$objects/hyos_misys_service"
@@ -209,7 +210,7 @@ done
 
 # 5. Static audit: architecture, no NDK runtime or search path, the exact exports the framework
 # looks up, and every platform symbol exported by the port (or the rodin provider library).
-for binary in "$library" "$service" "$probe" "$mscl_test" "$smfc_test" "$misys" "$custom" "$hwproc" "$raw2yuv" "$mfnr_tool" "$neuron" \
+for binary in "$library" "$service" "$probe" "$mscl_test" "$gdc_test" "$smfc_test" "$misys" "$custom" "$hwproc" "$raw2yuv" "$mfnr_tool" "$neuron" \
               "$nezha_adapter" "$capbokeh" "$capdepth" "${fusions[@]}"; do
     header=$("$tc/bin/llvm-readelf" -h "$binary")
     [[ $header == *ELF64* && $header == *AArch64* ]] || { echo "Error: $binary is not ARM64." >&2; exit 1; }
@@ -310,7 +311,7 @@ bionic="$tc/sysroot/usr/lib/aarch64-linux-android/$HYOS_CAMERA_API"
 "$tc/bin/llvm-readelf" --dyn-syms --wide "$link"/*.so "$library" "$bionic"/lib{c,m,dl}.so | \
     awk '$7 != "UND" && ($5 == "GLOBAL" || $5 == "WEAK") { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-available.txt"
-"$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$mscl_test" "$smfc_test" "$custom" "$misys" "$hwproc" "$raw2yuv" "$mfnr_tool" "$neuron" \
+"$tc/bin/llvm-readelf" --dyn-syms --wide "$library" "$service" "$probe" "$mscl_test" "$gdc_test" "$smfc_test" "$custom" "$misys" "$hwproc" "$raw2yuv" "$mfnr_tool" "$neuron" \
     "$nezha_adapter" "$capbokeh" "$capdepth" "${fusions[@]}" | \
     awk '$7 == "UND" && ($5 == "GLOBAL" || $5 == "WEAK") && $8 != "" { sub(/@.*/, "", $8); print $8 }' | \
     LC_ALL=C sort -u > "$out_dir/logs/symbols-required.txt"
@@ -341,7 +342,7 @@ cp -- "$service" "$misys" "$published/vendor/bin/hw/"
 # kit's /odm/lib64 for the ArcSoft super night test) are test tools: outside vendor/, never
 # installed by the port.
 mkdir -p "$published/test"
-cp -- "$probe" "$mscl_test" "$smfc_test" "$raw2yuv" "$mfnr_tool" "$neuron" "$published/test/"
+cp -- "$probe" "$mscl_test" "$gdc_test" "$smfc_test" "$raw2yuv" "$mfnr_tool" "$neuron" "$published/test/"
 cp -- "$module/hyos_micam.conf" "$published/vendor/etc/"
 {
     printf 'libmicamera_adapter.so, libmialgoengine_custom.so, com.xiaomi.plugin.hwproc.so,\n'
