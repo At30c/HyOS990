@@ -8712,3 +8712,12 @@ before, none after); `tests/test_build.sh` passes.
   the sticky flag is on, and on camera 20 no reprocessing pipe ran (slave bayer `PIPE_3AC ret -38`, the same blocker as RAW).
   A patch marking preview frames crashed the HAL. The CPU MFNR stays. Switches `hyos_params_first`, `hyos_mfstill`
   (`<hint> <count> [all]`); probe `--stillcount` and HQ NR/edge on still requests. Details in `docs/micam-adapter.md`.
+- Camera 20 RAW, root cause (docs only, `docs/micam-raw-plugins.md`): on the seamless zoom camera the Samsung HAL picks
+  processed bayer reprocessing (`getUsePureBayerReprocessing`: configuration mode 3, the dual mode). A processed capture
+  frame has no `PIPE_3AA_REPROCESSING` (203), and the RAW stream is written only there, hence `Could not find entity,
+  pipeID(203)` and the `pipeId 209` ASSERT. Forcing pure bayer in a test copy panicked the kernel (camera firmware `DDK/RTA
+  ASSERT`). The likely reason is three 3AA instances, all taken by the streaming sensors. Camera 20 keeps its YUV night and
+  HDR. Also documented (`docs/micam-adapter.md`): nezha's camera kernel modules (Spectra ISP with IPE/BPS/OFE, the EVA
+  engine with DME and WARP for multi-frame alignment, Xiaomi's thread scheduling module) and the Exynos 990 counterparts
+  seen on the device: the ME and ORB outputs of the 3AA and a free memory-to-memory GDC warp (`camerapp-gdc:m2m`), a
+  candidate for our MFNR alignment.

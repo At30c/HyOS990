@@ -882,3 +882,10 @@ newest last.
   Not usable without the Samsung app's request pattern and the dual-mode reprocessing; the CPU MFNR stays
   (`docs/micam-adapter.md`). The stock HAL bind mount was removed after the tests (back to `a1eca6e0`). The phone stayed
   at 53-61 °C during the runs and was at 37 °C, dozing, at the end.
+- Camera 20 RAW investigation (same night, probe in a private /vendor overlay): RAW16 on camera 20 reproduces the
+  entity-203 failure with the stock HAL. A test copy of the HAL forcing pure bayer reprocessing made the phone reboot with
+  a kernel panic (`reset_reason` KPON, bootloader summary `PANIC = DDK/RTA ASSERT`, the camera ISP firmware). The
+  kernel log collector only copies the early boot, so the panic's kmsg was not kept. The phone came back on its own; the
+  camera kit's bind mounts were redone (newest adapter, service, hwproc and conf), and a quick app check showed the
+  preview running. It reached 84 °C right after (boot work plus the camera) and was at 48 °C a few minutes later. Root
+  cause and the Exynos ME/ORB/GDC blocks in `docs/micam-raw-plugins.md` and `docs/micam-adapter.md`.

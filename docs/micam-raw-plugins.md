@@ -698,6 +698,33 @@ camera 20, which the adapter opens as the Samsung camera 0 in its dual seamless 
 - RAW stays usable on single cameras (the kit's camera 0 tests). For camera 20 the processing goes
   on in YUV (the HDR below).
 
+### Why camera 20 cannot capture RAW (23/12/2026, evening)
+
+Reproduced without the app: `hyos_micam_probe --camera 0 --preview 1 --size 1440x1080 --yuv 1 --raw 1 --yuvsize
+4032x3024` (camera 20, a RAW16 buffer in every request) gives the same `Could not find entity, pipeID(203)` and
+failed requests. The probe's `Aborted` comes after FAIL, at process exit (see the MF still section of
+`docs/micam-adapter.md`). The chain, read in `libexynoscamera3.so`:
+
+- Reprocessing pipe ids are 200 plus the pipe index: 203 `PIPE_3AA_REPROCESSING`, 209 `PIPE_ISP_REPROCESSING`, 214
+  `MCSC_REPROCESSING`, 232 `SYNC_REPROCESSING`, 233 `FUSION_REPROCESSING`, 239
+  `BAYER_GDC_SRC_IMAGE_REPROCESSING`.
+- `m_setupCaptureFactoryBuffers` gives the RAW buffer to pipe 203: the 3AA reprocessing writes the pure bayer.
+- `ExynosCameraParameters::getReprocessingBayerMode()` (0x1e6a84) returns 1 pure always, 2 processed always, 3 pure
+  dynamic or 4 processed dynamic. The pure or processed choice comes from `getUsePureBayerReprocessing()` (0x1dfa94).
+  For a third-party client it is pure unless configuration mode 23 or 3 is on. On camera 20 the HAL logs `bayer usage
+  is changed (1 -> 0)` for its three sensors, so processed. A processed capture frame starts at the ISP and has no
+  3AA reprocessing entity, so the RAW buffer has nowhere to go and the request fails (in the app, the
+  `reprocessing fail!!! pipeId 209` ASSERT).
+- **Forcing pure crashes the phone.** A test copy with both mode checks skipped (0x1dfb9c and 0x1dfbb8 made
+  unconditional branches, sha256 `16ac7e5e…`) ran the same probe. The phone rebooted with a kernel panic:
+  `reset_reason` KPON, and the bootloader's summary reads `PANIC = DDK/RTA ASSERT` (the camera ISP firmware asserted).
+- **Likely reason.** The ISP has three 3AA instances (`exynos-is-30*`, `31*`, `32*`) and one ISP (`i0*`). The seamless
+  zoom camera streams its sensors through the 3AAs, so a pure bayer reprocessing has no free 3AA for its M2M pass,
+  and the HAL reprocesses the 3AA's processed bayer from the ISP on.
+- **Conclusion.** RAW on camera 20 would need the HAL to hand the RAW stream from the sensor's own dump (the CSIS VC
+  nodes) instead of the reprocessing. That is not a switch. Camera 20 keeps the YUV night and HDR; RAW stays on the
+  single cameras.
+
 ## The YUV HDR on camera 20 (23/12/2026)
 
 The RAW HDR burst aborts the HAL on camera 20 (section above), so its HDR follows the HDR+ idea

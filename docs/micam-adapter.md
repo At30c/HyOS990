@@ -2034,3 +2034,34 @@ device and in the port):
 - **Probe exit.** After the capture path ran, the probe aborts in `exit()`: a static destructor
   (`ExynosCameraFusionZoomCaptureWrapper`) frees memory twice. This happens after PASS and only at process exit, which the
   provider never reaches.
+
+## Nezha's camera kernel modules and the Exynos 990 blocks (research, 23/12/2026)
+
+The owner asked whether nezha's kernel shows how its post-processing works. The kernel only drives the hardware. The
+algorithms run in user space (CamX/CHI and Xiaomi's MIVI plugins) and in firmware, but the modules show which blocks
+Xiaomi offloads to. In nezha's `vendor_dlkm` (OS4.0.7.0.XPACNXM, 404 modules):
+
+- `camera.ko` (7.5 MB, Qualcomm Spectra): IFE, SFE, VFE and CSID (the front end), IPE, BPS and OFE behind the ICP
+  firmware (offline processing; the multi-frame noise reduction and super resolution run in the IPE), JPEG
+  encoder and DMA, plus sensor, OIS, flash, actuator and EEPROM.
+- `msm-eva.ko` (1.3 MB, the former CVP): a separate engine with its own Tensilica firmware. Its HFI commands are
+  `EVA_DME` (dense motion estimation), `EVA_WARP`, `CVP_WARP_NCC` and `EVA_DFS` (depth from stereo): the alignment and
+  warp of a multi-frame merge, off the CPU and the GPU.
+- Xiaomi's own: `mi_cam.ko` ("mi cam sched driver", on top of WALT: scheduling of the camera threads),
+  `cameramsger.ko` (camera messager device) and `cameralog.ko`. No algorithm in them.
+- GPU through `msm_kgsl.ko`; the NPU (HTP) through FastRPC (`msm-eva` depends on `frpc-adsprpc`).
+
+The Exynos 990 has matching blocks, listed by the device's V4L2 nodes (`/sys/class/video4linux/*/name`):
+
+- three 3AA instances (`exynos-is-30*`, `31*`, `32*`) and one ISP (`i0s`, `i0v`, `i0w`, `i0t`, `i0g`), with the TNR the
+  Samsung HAL's multi-frame still uses (section above);
+- **ME** (`exynos-is-me0c`, `me1c`): motion vectors from the 3AA, the counterpart of EVA's DME;
+- **ORB** (`exynos-is-orb0c`, `orb1c`): feature points, which the HAL's `BayerGDCLib` alignment takes;
+- **GDC** (`camerapp-gdc:m2m`, video155): a standalone memory-to-memory warp, the counterpart of EVA's WARP. Its driver
+  is in the kernel tree (`drivers/media/platform/exynos/camera-pp/gdc`);
+- two MCSC (`m0s`, `m1s`, outputs `m0p`-`m5p`), CLAHE (`cl0s`, `cl0c`), the MSCL (`exynos5-scaler:m2m`, video50, already
+  used) and the SMFC JPEG (`exynos-jpeg`, video12, already used).
+
+For our MFNR, the global alignment warp could move to the GDC through its own V4L2 client (as for the MSCL), and the
+ME or ORB outputs could replace the CPU's motion search. That needs the 3AA nodes, which belong to the Samsung HAL's
+session: the GDC is the one free to use from our side. Not started.
