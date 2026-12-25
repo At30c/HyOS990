@@ -1036,3 +1036,10 @@ newest last.
   keeps `debug.hwui.renderer=skiagl` (SystemUI restarted on OpenGL for a test) until its next reboot.
   Long SystemUI frames = the Mali driver reclaiming memory inside `vkQueueSubmit`; `watermark_scale_factor` 200 (live
   now, in `Memory reclaim for zram`) cut the frames over 50 ms from 43 to 13 under pressure.
+- 25/12/2026 — **Face unlock works** (owner's tests, test vendor images flashed with the owner's go-ahead): enrollment
+  (test vendor 5 with the fixes live, permissive) and unlock (vendor 5, then test vendor 7 with the final module,
+  enforcing: `Authenticated! Modality: face`, 0.94 s). The phone runs test vendor 7 (`vendor_face7.img`, `4f4847ea…`)
+  and, until its next reboot, the test `services.jar` (`59171e09…`, bind mount from `/data/local/tmp/services3.jar`;
+  after a reboot without it the face entry breaks fingerprint and the unlock result is lost). The face template files
+  in `/data/vendor_de/0/facedata` were handed from root (manual test HAL) to system. Enrollment screen without preview.
+  `docs/face-unlock.md`.

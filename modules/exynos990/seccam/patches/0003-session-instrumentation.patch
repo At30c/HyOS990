@@ -1,0 +1,105 @@
+--- a/aidl/camera/device/CameraDeviceSession.cpp
++++ b/aidl/camera/device/CameraDeviceSession.cpp
+@@ -16,6 +16,86 @@
+ #include <cutils/properties.h>
+ #include <cutils/trace.h>
+ 
++// HyOS990 (patches/0003): secure face camera sessions. The Samsung HAL maps (needMmap) every stream whose usage has
++// CPU bits (0x33), and for the secure face shot modes (22, 23) it adds its secure camera usage, which the gralloc
++// allocates as ION_FLAG_PROTECTED in secure_camera_heap: such a buffer cannot be mapped (ION refuses the mmap), so the
++// HAL's lock failed on every request (REQUEST ERROR, enrollment cancelled). The face HAL's image reader asks for
++// CPU_READ_OFTEN but hands the frames to the TEEGRIS face TA by handle, so the CPU bits are removed from the usage the HAL
++// sees in those modes. The Samsung fields of every stream are zeroed (the LineageOS session never wrote them); the stream
++// fields, the session parameters and the settings of the first requests are logged (tag HyosSeccam).
++#include <cstdio>
++#include <string>
++#include <system/camera_metadata.h>
++
++namespace {
++
++std::string hyosSeccamValues(const camera_metadata_ro_entry_t& e) {
++    std::string v;
++    for (size_t k = 0; k < e.count && k < 12; k++) {
++        char b[40];
++        switch (e.type) {
++            case TYPE_BYTE: snprintf(b, sizeof(b), "%u ", e.data.u8[k]); break;
++            case TYPE_INT32: snprintf(b, sizeof(b), "%d ", e.data.i32[k]); break;
++            case TYPE_FLOAT: snprintf(b, sizeof(b), "%g ", e.data.f[k]); break;
++            case TYPE_INT64: snprintf(b, sizeof(b), "%lld ", static_cast<long long>(e.data.i64[k])); break;
++            case TYPE_DOUBLE: snprintf(b, sizeof(b), "%g ", e.data.d[k]); break;
++            default: snprintf(b, sizeof(b), "? "); break;
++        }
++        v += b;
++    }
++    if (e.count > 12) v += "...";
++    return v;
++}
++
++void hyosSeccamDump(const char* what, const camera_metadata_t* m) {
++    size_t n = m != nullptr ? get_camera_metadata_entry_count(m) : 0;
++    ALOGI("HyosSeccam: %s: %zu entries", what, n);
++    for (size_t i = 0; i < n; i++) {
++        camera_metadata_ro_entry_t e;
++        if (get_camera_metadata_ro_entry(m, i, &e) != 0) continue;
++        const char* section = get_camera_metadata_section_name(e.tag);
++        const char* name = get_camera_metadata_tag_name(e.tag);
++        ALOGI("HyosSeccam: %s 0x%08x %s.%s = %s(count %zu)", what, e.tag, section ? section : "?", name ? name : "?",
++              hyosSeccamValues(e).c_str(), e.count);
++    }
++}
++
++bool hyosSeccamSecureShot(const camera_metadata_t* params) {
++    camera_metadata_ro_entry_t e;
++    if (params == nullptr || find_camera_metadata_ro_entry(params, 0x8000000e, &e) != 0 || e.count < 1) return false;
++    const int32_t mode = e.type == TYPE_INT32 ? e.data.i32[0] : e.type == TYPE_BYTE ? e.data.u8[0] : -1;
++    return mode == 22 || mode == 23;
++}
++
++void hyosSeccamConfigure(camera3_stream_configuration_t* list) {
++    const bool secureShot = hyosSeccamSecureShot(list->session_parameters);
++    ALOGI("HyosSeccam: configure_streams operation_mode 0x%x, %u streams, secure face shot %d", list->operation_mode,
++          list->num_streams, secureShot);
++    for (uint32_t i = 0; i < list->num_streams; i++) {
++        camera3_stream_t* s = list->streams[i];
++        memset(s->reserved, 0, sizeof(s->reserved));
++        const uint64_t requested = s->usage;
++        if (secureShot && s->stream_type == CAMERA3_STREAM_OUTPUT) s->usage &= ~static_cast<uint64_t>(0x33);
++        ALOGI("HyosSeccam: stream %u type %d %ux%u format 0x%x usage 0x%llx (requested 0x%llx) max_buffers %u dataspace 0x%x "
++              "rotation %d physical '%s'",
++              i, s->stream_type, s->width, s->height, s->format, static_cast<unsigned long long>(s->usage),
++              static_cast<unsigned long long>(requested), s->max_buffers, s->data_space, s->rotation,
++              s->physical_camera_id ? s->physical_camera_id : "(null)");
++    }
++    hyosSeccamDump("session", list->session_parameters);
++}
++
++void hyosSeccamRequest(const camera3_capture_request_t& r) {
++    static int logged = 0;
++    if (logged >= 4) return;
++    logged++;
++    ALOGI("HyosSeccam: request %u, %u output buffers, settings %s", r.frame_number, r.num_output_buffers,
++          r.settings != nullptr ? "present" : "none (repeat)");
++    if (r.settings != nullptr) hyosSeccamDump("request", r.settings);
++}
++
++}  // namespace
++
+ namespace android {
+ namespace hardware {
+ namespace camera {
+@@ -903,6 +983,7 @@
+         return fromStatus(Status::INTERNAL_ERROR);
+     }
+ 
++    hyosSeccamConfigure(&stream_list);
+     ATRACE_BEGIN("camera3->configure_streams");
+     status_t ret = mDevice->ops->configure_streams(mDevice, &stream_list);
+     ATRACE_END();
+@@ -1313,6 +1394,7 @@
+     halRequest.physcam_settings = physicalCameraSettings.data();
+ 
+     ATRACE_ASYNC_BEGIN("frame capture", request.frameNumber);
++    hyosSeccamRequest(halRequest);
+     ATRACE_BEGIN("camera3->process_capture_request");
+     status_t ret = mDevice->ops->process_capture_request(mDevice, &halRequest);
+     ATRACE_END();

@@ -1,0 +1,4 @@
+# The device name libsecfr_model.so compares (compile.sh): y2s, the S20+ 5G. Both S20+ models share this
+# vendor base and the front camera; y2slte is not in the library's list, and with its RGB-only
+# configuration the SEC_FR trusted app refused every frame (tested on the SM-G985F, 25/12/2026).
+ro.vendor.hyos.face_dev=y2s

@@ -117,6 +117,7 @@ for package in android.hidl.base@1.0 android.hardware.graphics.common@1.0 androi
         -r "android.hardware:$hw" -r "android.hidl:$base/system/libhidl/transport" "$package"
 done
 cp -- "$hw/camera/common/default/CameraModule.cpp" "$hw/camera/common/default/HandleImporter.cpp" "$out_dir/patched/"
+cp -- "$samsung/aidl/camera/device/CameraDeviceSession.cpp" "$out_dir/patched/"
 # hardware/camera.h (AOSP, only in libhardware) includes "camera_common.h" relative to itself: next to the
 # Samsung camera_common.h and camera3.h it takes the Samsung one (set_torch_mode_strength).
 mkdir -p "$out_dir/patched/include/hardware"
@@ -137,7 +138,7 @@ rodin=$(bash "$root/scripts/blobs.sh" path rodin 2>/dev/null) || {
 link="$out_dir/link-input"
 rm -rf -- "$link"; mkdir -p "$link"
 inputs=()
-for lib in android.hardware.camera.provider-V1-ndk android.hardware.camera.device-V1-ndk \
+for lib in android.hardware.camera.provider-V2-ndk android.hardware.camera.device-V2-ndk \
            android.hardware.camera.common-V1-ndk android.hardware.common-V2-ndk android.hardware.common.fmq-V1-ndk \
            android.hardware.graphics.common-V7-ndk libfmq libbase libcutils libutils libhardware libc++; do
     inputs+=("$vendorlib/$lib.so")

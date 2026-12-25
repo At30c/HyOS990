@@ -1,0 +1,46 @@
+--- a/camera/common/default/CameraModule.cpp
++++ b/camera/common/default/CameraModule.cpp
+@@ -18,6 +18,8 @@
+ #define ATRACE_TAG ATRACE_TAG_CAMERA
+ // #define LOG_NDEBUG 0
+ 
++#include <algorithm>
++#include <vector>
+ #include <utils/Trace.h>
+ #include <aidl/android/hardware/graphics/common/PixelFormat.h>
+ 
+@@ -36,6 +38,26 @@
+ extern "C" int hyos_camera_module_preinitialized;
+ int hyos_camera_module_preinitialized = 0;
+ 
++// HyOS990 (patches/0004): the Samsung HAL lists the session keys of its vendor tags only in its own
++// samsung.android.request.availableSessionKeys (0x80090000), which Samsung's cameraserver reads. The AOSP
++// cameraserver passes to the HAL only the keys of android.request.availableSessionKeys, so every session parameter of
++// the Samsung face HAL (cameraClient, shootingMode, cameraClientHint...) was dropped (an empty list on camera 5).
++static void hyosMergeSamsungSessionKeys(int cameraId, CameraMetadata& chars) {
++    constexpr uint32_t kSamsungSessionKeys = 0x80090000;
++    camera_metadata_entry samsung = chars.find(kSamsungSessionKeys);
++    if (samsung.count == 0 || samsung.type != TYPE_INT32) return;
++    camera_metadata_entry own = chars.find(ANDROID_REQUEST_AVAILABLE_SESSION_KEYS);
++    std::vector<int32_t> keys(own.data.i32, own.data.i32 + own.count);
++    size_t before = keys.size();
++    for (size_t i = 0; i < samsung.count; i++) {
++        if (std::find(keys.begin(), keys.end(), samsung.data.i32[i]) == keys.end()) keys.push_back(samsung.data.i32[i]);
++    }
++    if (keys.size() == before) return;
++    chars.update(ANDROID_REQUEST_AVAILABLE_SESSION_KEYS, keys.data(), keys.size());
++    ALOGI("%s: camera %d: %zu Samsung session keys added to android.request.availableSessionKeys (%zu now)",
++          __FUNCTION__, cameraId, keys.size() - before, keys.size());
++}
++
+ void CameraModule::deriveCameraCharacteristicsKeys(uint32_t deviceVersion, CameraMetadata& chars) {
+     ATRACE_CALL();
+ 
+@@ -306,6 +328,7 @@
+         CameraMetadata m;
+         m.append(rawInfo.static_camera_characteristics);
+         deriveCameraCharacteristicsKeys(rawInfo.device_version, m);
++        hyosMergeSamsungSessionKeys(cameraId, m);
+         cameraInfo = rawInfo;
+         cameraInfo.static_camera_characteristics = m.release();
+         index = mCameraInfoMap.add(cameraId, cameraInfo);

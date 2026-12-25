@@ -8861,3 +8861,21 @@ before, none after); `tests/test_build.sh` passes.
   The long SystemUI frames (50-190 ms) sleep in `vkQueueSubmit` while the Mali driver thread reclaims memory (its pool
   was empty); `watermark_scale_factor` 100 vs 200 alternated under pressure: SystemUI frames over 50 ms 43 vs 13, launcher
   23 vs 5; `Memory reclaim for zram` now writes 200.
+- Face unlock enrollment and unlock working on the S20+ (25/12, SM-G985F, owner's tests): five more layers after the
+  framework fixes, each tested live (bind mounts, a manual HAL, then test vendor images): (4) the Samsung session keys
+  are only in `samsung.android.request.availableSessionKeys`, so the HyperOS cameraserver dropped `cameraClient` and
+  `shootingMode` (seccam patch `0004` merges them into the AOSP list); (5) the secure provider was built against camera
+  AIDL V1 while rodin's MIVI libraries in the same process link V2 (same exported symbols, 120-byte V2 `Stream`s):
+  `HYOS_SECCAM_AIDL` now pins device/provider/metadata V2; (6) in shot mode 22 the buffers come from
+  `secure_camera_heap` with `ION_FLAG_PROTECTED` and the HAL's CPU lock failed: patch `0003` removes the CPU usage bits
+  from the stream usage in shot modes 22/23; (7) `libsecfr_model.so` gives the secure RGB + 2PD (dual pixel depth)
+  configuration only to the exact vendor device names x1s/y2s/c1s/c2s/o1s/t2s (HyperOS: mivendor) and the SEC_FR TA
+  refused RGB-only frames ("invalid 3Dimage data"): the module patches the property name to `ro.vendor.hyos.face_dev`
+  (y2s); (8) the keyguard's empty auth token threw in `HidlToAidlCallbackConverter.onAuthenticated`: `services.jar`
+  now passes a zero 69-byte token (weak sensor). The module now installs the Android 13 `libstagefright_foundation` as
+  `libsecfr_foundation.so` with the dependency renamed in `libFaceService` and `libcamera2ndk_vendor` (`LD_LIBRARY_PATH`
+  is dropped by the linker after the domain transition, AT_SECURE; init may not grant `noatsecure`), and `hal_face_default`
+  is enforcing with the stock S20+ policy recipe (`secilc`: the same 17 neverallow failures as the 0.4.3 vendor). Test
+  vendor 7 (`4f4847ea…`) with the module run for real: unlock in 0.94 s, no face AVC. Open: enrollment under enforcing,
+  the enrollment preview (Samsung `sehConfigurePreview`/`sehOnPreviewFrame` to bridge in `services.jar`), the Samsung
+  hint codes 1012/1014, a build. Not built. `docs/face-unlock.md`, "Enrollment and unlock working".

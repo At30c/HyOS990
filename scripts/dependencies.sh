@@ -239,16 +239,18 @@ HYOS_SECCAM_SOURCE_PROJECTS=(
     'frameworks/native|https://github.com/LineageOS/android_frameworks_native.git|2366c0f273df2d37a667e96c1c267d3459bf4568|libs/ui/include libs/ui/include_types libs/gralloc/types/include libs/nativebase/include libs/nativewindow/include libs/arect/include libs/math/include'
     'system/media|https://android.googlesource.com/platform/system/media|0287f16fc74c607c04a9570ee3ae914e1285cd2c|camera/include private/camera/include'
 )
-# package|frozen api dir (under hardware/interfaces)|version|last line of its .hash; the versions the
-# vendor's android.hardware.camera.*-V1-ndk.so libraries import.
+# package|frozen api dir (under hardware/interfaces)|version|last line of its .hash. Camera device and provider
+# are V2, the versions rodin's libmicamera_aidl_* (loaded first by hyos_micam_service) link: the V1 and V2 NDK
+# libraries export the same symbols, so the V2 parcelable code wins in the process, and V2 Stream (colorSpace)
+# and StreamConfiguration (logId) are larger than V1. A session built against V1 walked off the stream vector.
 HYOS_SECCAM_AIDL=(
     'android.hardware.common|common/aidl/aidl_api/android.hardware.common/2|2|c32ddfdeb69c6e4a8a45519e6f9a39c4b66fd99f'
     'android.hardware.common.fmq|common/fmq/aidl/aidl_api/android.hardware.common.fmq/1|1|6a780550f6e6965d6969fd7964c3ca81b6b0ccdf'
     'android.hardware.graphics.common|graphics/common/aidl/aidl_api/android.hardware.graphics.common/7|7|83e58c8276ecf8c32a567b3830cd4d1c0b43bfdb'
     'android.hardware.camera.common|camera/common/aidl/aidl_api/android.hardware.camera.common/1|1|d1a423213d80e15de2b10e54d908ac5c29644fef'
-    'android.hardware.camera.metadata|camera/metadata/aidl/aidl_api/android.hardware.camera.metadata/1|1|070719d32c4dd88360ee5ccc25f70280374a0a89'
-    'android.hardware.camera.device|camera/device/aidl/aidl_api/android.hardware.camera.device/1|1|ef5889d8da1473ff5dfc481b9ce32a3f173ea048'
-    'android.hardware.camera.provider|camera/provider/aidl/aidl_api/android.hardware.camera.provider/1|1|5904a53ea55472ca9b45b731cb148c65d1090ba5'
+    'android.hardware.camera.metadata|camera/metadata/aidl/aidl_api/android.hardware.camera.metadata/2|2|634042390edccd6163f1ec2fb2ff56ff1befaad4'
+    'android.hardware.camera.device|camera/device/aidl/aidl_api/android.hardware.camera.device/2|2|c03791dc9ced356c793cc487d0de3266dcb06ac9'
+    'android.hardware.camera.provider|camera/provider/aidl/aidl_api/android.hardware.camera.provider/2|2|5c3de5da344a2cf7f68e1078a9ed9d6770e59136'
 )
 # Group 19 — HyOS990 Wi-Fi Display source session (scripts/wfd_build.sh, modules/exynos990/wfd):
 # the vendor.qti.hardware.wifidisplaysession_aidl V1 service that the HyperOS wfdservice64 (Miracast

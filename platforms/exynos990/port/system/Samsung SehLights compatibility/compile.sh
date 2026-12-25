@@ -146,6 +146,21 @@ perl -0777 -pe '
   $n == 1 or die "Expected one face HIDL enroll ($n)\n";
 ' "$face_hidl" > "$face_hidl.new" || fail 'Face HIDL feature filter edit failed.'
 mv -- "$face_hidl.new" "$face_hidl"
+# The Samsung face HAL sends no auth token when the operation id is 0 (the keyguard unlock): the HIDL callback
+# converter threw in toHardwareAuthToken on the empty array and every face unlock was lost after the match. An
+# empty token becomes a zero token of the HAT size (69 bytes); the face sensor is weak (1:8:255), so
+# AuthenticationClient never adds it to keystore.
+face_cb=$(find "$work" -path '*/com/android/server/biometrics/sensors/face/hidl/HidlToAidlCallbackConverter.smali')
+[[ -f $face_cb ]] || fail 'face HidlToAidlCallbackConverter missing or repeated.'
+perl -0777 -pe '
+  my $n = s{(^\.method public onAuthenticated\(JIILjava/util/ArrayList;\)V.*?^\.end method)}{
+    my $m = $1;
+    my $a = ($m =~ s{(\n(\s*)invoke-virtual \{p5\}, Ljava/util/ArrayList;->size\(\)I\n\n\s*move-result v1\n)(\n\s*new-array v1, v1, \[B\n)}{$1\n$2if-nez v1, :hyos_token_size\n\n$2const/16 v1, 0x45\n\n$2:hyos_token_size$3});
+    $a == 1 or die "face onAuthenticated not in the expected shape\n";
+    $m }gmse;
+  $n == 1 or die "Expected one face HIDL onAuthenticated ($n)\n";
+' "$face_cb" > "$face_cb.new" || fail 'Face HIDL empty token edit failed.'
+mv -- "$face_cb.new" "$face_cb"
 
 grep -q 'const/16 v1, 0x1e6' "$light" || fail 'Input scale 486 missing.'
 grep -q 'const/16 v2, 0x1e6' "$light" || fail 'Upper limit 486 missing.'

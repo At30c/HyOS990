@@ -25,12 +25,14 @@ add_library(seccam SHARED
     "${H}/camera/common/default/SimpleThread.cpp"
     "${S}/aidl/camera/common/SamsungCameraModule.cpp"
     "${S}/aidl/camera/device/CameraDevice.cpp"
-    "${S}/aidl/camera/device/CameraDeviceSession.cpp"
+    "${SECCAM_PATCHED_DIR}/CameraDeviceSession.cpp"
     "${S}/aidl/camera/device/convert.cpp"
     "${H}/common/support/NativeHandle.cpp")
+# The patched session (patches/0003) includes "CameraDeviceSession.h" from its own directory.
+target_include_directories(seccam PRIVATE "${S}/aidl/camera/device")
 set_target_properties(seccam PROPERTIES OUTPUT_NAME hyos_secure_camera)
 target_link_options(seccam PRIVATE -Wl,-soname,libhyos_secure_camera.so)
-foreach(lib android.hardware.camera.provider-V1-ndk android.hardware.camera.device-V1-ndk
+foreach(lib android.hardware.camera.provider-V2-ndk android.hardware.camera.device-V2-ndk
         android.hardware.camera.common-V1-ndk android.hardware.common-V2-ndk android.hardware.common.fmq-V1-ndk
         android.hardware.graphics.common-V7-ndk libfmq libbase libcutils libutils libhardware libui
         libcamera_metadata libbinder_ndk liblog libc++)

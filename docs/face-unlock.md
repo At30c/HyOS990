@@ -296,9 +296,9 @@ S20 FE dump.
 - `apply.sh`: the service in `hal_face_default` (already a hal_face server in the LineageOS policy),
   `ISehBiometricsFace` as `hal_face_hwservice`, TEEGRIS (`tz_user_device`) and `/dev/s5p-smem`
   (`secmem_device`), cameraserver through the HIDL cameraservice (find, binder both ways, fds),
-  `internal/1` as `hal_camera_service` and its interface line in `hyos990-micam.rc`. **Test build:**
-  `hal_face_default` is permissive (`typepermissive`), so the first enrollment and unlock log every
-  AVC; those become rules before a release.
+  `internal/1` as `hal_camera_service` and its interface line in `hyos990-micam.rc`. The first test
+  build had `hal_face_default` permissive; since 25/12 it has the stock recipe instead (see "Enrollment
+  and unlock working").
 
 `product/Stock display calibration` adds `config_biometric_sensors` = `1:8:255` (sensor 1, face, weak)
 to `AospFrameworkResOverlay` when `FACE_UNLOCK=samsung`; the AIDL fingerprint HAL stays out of the list.
@@ -363,3 +363,72 @@ Also needed later: `/sys/class/camera/secure/secure_sensorid` (read by the HAL),
 preview `Surface` the HyperOS screen passes (HIDL 1.0 has none), SELinux rules in place of the permissive domain.
 Next step: an instrumented secure provider that logs the session parameters and stream fields the face HAL sends and
 zeroes `reserved[]`, then the matching client/option values.
+
+## Enrollment and unlock working (25/12/2026)
+
+The instrumented secure provider (patch `0003`, live by bind mount) and the rest of the layers, in the order they
+showed up on the SM-G985F:
+
+4. **Session parameters dropped (cameraserver).** The Samsung secure camera lists its vendor session keys only in
+   `samsung.android.request.availableSessionKeys` (0x80090000); the HyperOS cameraserver filters the session
+   parameters by `android.request.availableSessionKeys`, empty for camera 5, so `cameraClient`/`shootingMode` never
+   reached the HAL. Patch `0004` (CameraModule) merges the Samsung keys into the AOSP list: the HAL then logs
+   `Samsung Camera Enabled`, `SHOT_MODE(22)` and "Use secure buffer for shot mode[22] m_scenario[2]", and takes the
+   YCbCr stream through `m_enumExtraStreamInfo` (PREVIEW_CB, stream id 4) with option 0, the stock value. The stream
+   option is not needed.
+5. **Stream vector overrun (AIDL versions).** `hyos_micam_service` then crashed in
+   `CameraDeviceSession::postProcessConfigurationLocked`, walking past the end of `requestedConfiguration.streams`:
+   rodin's `libmicamera_aidl_*` (loaded first) link camera device/provider V2, the V1 and V2 NDK libraries export the
+   same symbols, so `StreamConfiguration::readFromParcel` resolved to V2's and built 120-byte V2 `Stream`s (with
+   `colorSpace`, -1 in the element tail) while the session, built against V1, stepped 112 bytes. The secure provider
+   now builds against the frozen V2 (`HYOS_SECCAM_AIDL`, device `c03791dc…`, provider `5c3de5da…`, metadata 2; V2 only
+   adds `Stream.colorSpace` and `StreamConfiguration.logId`, no methods).
+6. **Lock of a protected buffer (gralloc).** In shot mode 22 the HAL adds usage bit 31, which this gralloc allocates
+   from `secure_camera_heap` with `ION_FLAG_PROTECTED` (`mali_gralloc_ion_allocate`: bit 31 without bit 30 sets flags
+   0x10010, heap 2048); ION refuses to mmap it, so `libGrallocMapperCamera`'s embedded `mali_gralloc_lock` failed on
+   every buffer (`grallocHal->lock failed`, -38, `REQUEST ERROR`, `onDeviceError`, enrollment cancelled). The HAL maps
+   a stream only when its usage has CPU bits (`needMmap = usage & 0x33`), and the face HAL's image reader asks
+   `CPU_READ_OFTEN` although it hands the frames to the TA by handle. Patch `0003` removes the CPU bits from the
+   usage the HAL sees for output streams in shot modes 22/23: frames then flow at ~14 fps to `sec_fr_engine` and
+   `on_enroll_frame_SecureCamera`.
+7. **Depth frame missing (face configuration).** The SEC_FR TA (its log is plain text in dmesg, `SW> sec_fr`) refused
+   every frame: `not found Depth frame … [SL0 CE0 MD1 CP1 SF1 OCC1] … invalid 3Dimage data!!!` (status 1, "failed to
+   create the face model" in HyperOS). `libsecfr_model.so` (`ExynosConfigFactory::makeConfigByChipset`) gives the
+   Exynos 990 (`get_chipset` 3) `secure2PDConfig` only if `isSupport2PD()`, an exact match of
+   `ro.product.vendor.device` against x1s, y2s, c1s, c2s, o1s, t2s; HyperOS sets `mivendor`, and y2slte is not in the
+   list either. With the name y2s the HAL opens two streams (YUV 640x480 and the dual pixel 2PD data, 3648x342
+   RAW16), the TA detects the face and the progress goes 15…100%: `enroll succeeds`, template stored, `BiometricLogger:
+   Enrolled! Modality: face`, "Dados faciais 1" in Settings. The module patches the property name in the library to
+   `ro.vendor.hyos.face_dev` (`props.txt`: y2s).
+8. **Unlock lost after the match (framework).** The keyguard authenticates with operation id 0, and the Samsung HAL
+   then sends `onAuthenticated` without a token; `HidlToAidlCallbackConverter.onAuthenticated` threw
+   `ArrayIndexOutOfBoundsException` in `HardwareAuthTokenUtils.toHardwareAuthToken`. The `services.jar` edit turns an
+   empty token into a zero token of the HAT size (69 bytes); the sensor is weak (`1:8:255`), so it never reaches
+   keystore. Tested live: `Authenticated! Modality: face`, the keyguard unlocks.
+
+Integration (module `devices/y2s/port/vendor/Samsung face unlock`, secure provider, `services.jar`):
+- `compile.sh` extracts the Android 13 `libstagefright_foundation` from the VNDK APEX without mounting (`unzip`,
+  `debugfs`, SHA-256 `1e922d7e…`), installs it as `libsecfr_foundation.so` and renames that dependency (and its SONAME)
+  in place in `libFaceService.so` and `libcamera2ndk_vendor.so`; `LD_LIBRARY_PATH` in the rc cannot work (test vendor 6:
+  the domain transition sets `AT_SECURE` and the linker drops it; the platform neverallows `noatsecure` from init for
+  every domain). It also patches `libsecfr_model.so` (stock SHA-256 checked, offset 0x7457) to read
+  `ro.vendor.hyos.face_dev`.
+- `apply.sh` drops `typepermissive`: the grants follow the stock S20+ policy for `hal_face_default` (G986BXXSDEVB1
+  dump), with this vendor's types: TEEGRIS (`tz_user_device`, `tee_device`, `tee_efs_file`, `vendor_tzdaemon_prop`),
+  `secmem_device`, cameraserver, the HIDL token manager, the graphics mapper, `halclientdomain` +
+  `hal_graphics_allocator_client` (the platform neverallows let only those find the allocator), `face_vendor_data_file`
+  dirs and files, camera properties, and `vendor_hyos_face_prop` for the new property. The policy compiles with
+  `secilc` and has the same 17 neverallow failures as the 0.4.3 vendor (none from these rules).
+- `Samsung SehLights compatibility/compile.sh` gains the empty-token edit (checked against a clean decode: identical to
+  the tested smali).
+
+Test vendor 7 (`vendor_face7.img`, `4f4847ea…`, the module run for real on test vendor 4) was flashed with the owner's
+go-ahead: the HAL starts from init as system in `hal_face_default`, enforcing, loads `libsecfr_foundation.so`, and face
+unlock works (`Authenticated! Modality: face`, 0.94 s, `updateTemplate`, no face AVC); the template files of the root
+test HAL were handed to system first. `services.jar` came from the bind mount (not in an image yet).
+
+Open: enrollment under enforcing (only unlock was tested on vendor 7); the HyperOS enrollment screen shows no preview
+and its progress animation stays at step 0 of 5 (the Samsung HAL offers `sehConfigurePreview` and
+`sehOnPreviewFrame`, preview frames made by the TA, to be bridged in `services.jar` onto the `Surface` HyperOS passes);
+the Samsung hint codes 1012 and 1014 reach HyperOS raw ("helpCode: 2012") and need a mapping to AOSP acquired codes;
+a build with the system and vendor changes; the M21s.
