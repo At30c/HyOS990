@@ -39,5 +39,5 @@ awk -v s="$swappiness" '
     }
     { print }' "$rc" > "$rc.new"
 cat "$rc.new" > "$rc"; rm -f -- "$rc.new"
-grep -q "^    write /proc/sys/vm/swappiness $swappiness\$" "$rc" &&
+grep -q "^    write /proc/sys/vm/swappiness $swappiness\$" "$rc" || fail "rc edit failed."
     grep -q "^    write /proc/sys/vm/watermark_scale_factor $wsf\$" "$rc" || fail 'rc edit failed.'
