@@ -405,6 +405,11 @@ showed up on the SM-G985F:
    `ArrayIndexOutOfBoundsException` in `HardwareAuthTokenUtils.toHardwareAuthToken`. The `services.jar` edit turns an
    empty token into a zero token of the HAT size (69 bytes); the sensor is weak (`1:8:255`), so it never reaches
    keystore. Tested live: `Authenticated! Modality: face`, the keyguard unlocks.
+   (Also in `services.jar`, found when the owner deleted the face afterwards: when a cached challenge is still in use,
+   `HidlToAidlSessionAdapter.revokeChallenge` skips the HAL and reported `onError`, which `FaceRevokeChallengeClient`
+   does not consume ("Current client is not an instance of ErrorConsumer"); the client never finished and every later
+   face operation, the removal included, waited until a framework restart. The skipped revoke now finishes the client
+   with `onChallengeRevoked`.)
 
 Integration (module `devices/y2s/port/vendor/Samsung face unlock`, secure provider, `services.jar`):
 - `compile.sh` extracts the Android 13 `libstagefright_foundation` from the VNDK APEX without mounting (`unzip`,
@@ -427,7 +432,11 @@ go-ahead: the HAL starts from init as system in `hal_face_default`, enforcing, l
 unlock works (`Authenticated! Modality: face`, 0.94 s, `updateTemplate`, no face AVC); the template files of the root
 test HAL were handed to system first. `services.jar` came from the bind mount (not in an image yet).
 
-Open: enrollment under enforcing (only unlock was tested on vendor 7); the HyperOS enrollment screen shows no preview
+On vendor 7 the owner then deleted the face and enrolled again with the revoke fix: removal (`UnEnrolled`) and a
+new enrollment under enforcing (15 to 100 % in 2.6 s, `Enrolled! Modality: face`); only reads of a `system_prop` and a
+`vendor_hwc_prop` were denied, without effect.
+
+Open: the HyperOS enrollment screen shows no preview
 and its progress animation stays at step 0 of 5 (the Samsung HAL offers `sehConfigurePreview` and
 `sehOnPreviewFrame`, preview frames made by the TA, to be bridged in `services.jar` onto the `Surface` HyperOS passes);
 the Samsung hint codes 1012 and 1014 reach HyperOS raw ("helpCode: 2012") and need a mapping to AOSP acquired codes;

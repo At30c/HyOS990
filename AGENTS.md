@@ -8879,3 +8879,10 @@ before, none after); `tests/test_build.sh` passes.
   vendor 7 (`4f4847ea…`) with the module run for real: unlock in 0.94 s, no face AVC. Open: enrollment under enforcing,
   the enrollment preview (Samsung `sehConfigurePreview`/`sehOnPreviewFrame` to bridge in `services.jar`), the Samsung
   hint codes 1012/1014, a build. Not built. `docs/face-unlock.md`, "Enrollment and unlock working".
+- Face unlock, stuck face queue (25/12, owner deleted the face after enrolling it): AOSP bug in the HIDL face adapter,
+  `HidlToAidlSessionAdapter.revokeChallenge` skips the HAL while a cached challenge is in use and reported `onError`,
+  which `FaceRevokeChallengeClient` ignores, so the client never finished and the removal (and every later face
+  operation) waited until a framework restart. `Samsung SehLights compatibility` now finishes the skipped revoke with
+  `onChallengeRevoked` (checked against a clean decode). Tested live on test vendor 7 with the bind-mounted
+  `services.jar`: removal, then a new enrollment under enforcing (`Enrolled! Modality: face`, 2.6 s).
+  `docs/face-unlock.md`.

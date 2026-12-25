@@ -1043,3 +1043,6 @@ newest last.
   after a reboot without it the face entry breaks fingerprint and the unlock result is lost). The face template files
   in `/data/vendor_de/0/facedata` were handed from root (manual test HAL) to system. Enrollment screen without preview.
   `docs/face-unlock.md`.
+- 25/12/2026 — Face removal and a new enrollment under enforcing work (test vendor 7) after a `services.jar` fix for
+  the stuck face queue (skipped challenge revoke); the phone now runs the test `services.jar` `7fb9219d…`
+  (`/data/local/tmp/services4.jar`, bind mount until the next reboot).

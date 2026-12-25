@@ -146,6 +146,19 @@ perl -0777 -pe '
   $n == 1 or die "Expected one face HIDL enroll ($n)\n";
 ' "$face_hidl" > "$face_hidl.new" || fail 'Face HIDL feature filter edit failed.'
 mv -- "$face_hidl.new" "$face_hidl"
+# When a cached challenge is still in use, the adapter skips the HAL revoke and reported onError, which
+# FaceRevokeChallengeClient does not consume: the client never finished and every later face operation (enroll,
+# remove, unlock) waited in the queue until a framework restart (deleting the face after enrolling it, 25/12/2026).
+# The skipped revoke now finishes the client as revoked; the challenge stays valid for its other user.
+perl -0777 -pe '
+  my $n = s{(^\.method public revokeChallenge\(J\)V.*?^\.end method)}{
+    my $m = $1;
+    my $a = ($m =~ s{\n(\s*)invoke-virtual/range \{v3 \.\. v8\}, (Lcom/android/server/biometrics/sensors/face/hidl/HidlToAidlCallbackConverter;)->onError\(JIII\)V\n}{\n$1invoke-virtual {v3, v4, v5}, $2->onChallengeRevoked(J)V\n});
+    $a == 1 or die "face revokeChallenge skip branch not in the expected shape\n";
+    $m }gmse;
+  $n == 1 or die "Expected one face HIDL revokeChallenge ($n)\n";
+' "$face_hidl" > "$face_hidl.new" || fail 'Face HIDL revoke edit failed.'
+mv -- "$face_hidl.new" "$face_hidl"
 # The Samsung face HAL sends no auth token when the operation id is 0 (the keyguard unlock): the HIDL callback
 # converter threw in toHardwareAuthToken on the empty array and every face unlock was lost after the match. An
 # empty token becomes a zero token of the HAT size (69 bytes); the face sensor is weak (1:8:255), so
