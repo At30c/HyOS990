@@ -19,7 +19,7 @@ on:
         description: Recipe id (bash scripts/blobs.sh id DEVICE); must match the checked out recipe
         required: true
       mode:
-        description: fetch (the listed files), archive (the whole vendor, odm and dlkm images) or scan (hashes of every file)
+        description: fetch (the listed files), archive (the whole vendor, odm and dlkm images), scan (hashes of every file) or firmware (FIRMWARE_FILES of a Samsung recipe)
         required: false
         default: fetch
       nonce:
@@ -53,6 +53,7 @@ jobs:
             fetch) id=$(bash scripts/blobs.sh id "$DEVICE" 2>/dev/null); artifact="blobs-$DEVICE-${id:0:16}" ;;
             archive) id=$(bash scripts/blobs.sh conf-id "$DEVICE" 2>/dev/null); artifact="blobs-$DEVICE-archive-${id:0:16}" ;;
             scan) id=$(bash scripts/blobs.sh conf-id "$DEVICE" 2>/dev/null); artifact="blobs-$DEVICE-scan-${id:0:16}" ;;
+            firmware) id=$(bash scripts/blobs.sh conf-id "$DEVICE" 2>/dev/null); artifact="blobs-$DEVICE-firmware-${id:0:16}" ;;
             *) echo "::error::invalid mode: $MODE"; exit 1 ;;
           esac
           [[ $id == "$RECIPE" ]] || { echo "::error::blobs/$DEVICE here ($id) is not the caller's recipe ($RECIPE)"; exit 1; }
@@ -96,6 +97,19 @@ jobs:
           path: out/archive/
           if-no-files-found: error
           compression-level: 0
+          retention-days: 3
+
+      # Samsung recipes: only the FIRMWARE_FILES of the firmware tars (e.g. BL:up_param.bin).
+      - name: Download and take the firmware files
+        if: inputs.mode == 'firmware'
+        run: bash scripts/blobs.sh firmware "$DEVICE" --local --prune --out out/firmware
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode == 'firmware'
+        with:
+          name: ${{ steps.recipe.outputs.artifact }}
+          path: out/firmware/
+          if-no-files-found: error
           retention-days: 3
 
       - name: Download, extract and hash every file

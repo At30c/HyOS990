@@ -8915,3 +8915,9 @@ before, none after); `tests/test_build.sh` passes.
   locally: manifest parsing against the 0.4.3 base kept on the PC, an unknown version refused, part URL of the 0.4.3
   release answering, YAML parsed. The first 0.4.4 run (51845321460, old workflow) was cancelled for the new one.
   `docs/ci.md`.
+- Samsung firmware files through the blobs workflow (25/12, owner's request: the SM-G986B up_param for the splash
+  logo): `scripts/blobs.sh firmware DEVICE` takes the `FIRMWARE_FILES` (`TAR:FILE`) of a Samsung recipe out of the
+  firmware tars (a `.lz4` member decompressed), on the runner by default (`blobs.yml` mode `firmware`, artifact
+  `blobs-<device>-firmware-<conf id>`) or `--local`, into `out/blobs-firmware/<device>/<version>/` with `SHA256SUMS`.
+  `blobs/y2s` lists `BL:up_param.bin`. `FIRMWARE_FILES` is left out of the recipe id, so the y2s id stayed
+  `cb757af3…` (face blobs not refetched). `tests/test_blobs.sh` passed, YAML parsed. `docs/blobs.md`.

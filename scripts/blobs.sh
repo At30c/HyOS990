@@ -30,11 +30,15 @@
 # -> lz4 -> simg2img -> lpunpack -> debugfs (ext4) or fsck.erofs gives the partitions. Their
 # proprietary-files.txt paths are image paths (system/system/lib64/... in a system-as-root image).
 # No archive mode for them.
+#        bash scripts/blobs.sh firmware DEVICE [--local|--remote]  Samsung recipes: the files of
+#                                                      FIRMWARE_FILES (TAR:FILE, e.g. BL:up_param.bin,
+#                                                      a .lz4 member decompressed) from the firmware
+#                                                      tars, in out/blobs-firmware/DEVICE/VERSION/
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
 fail() { echo "Error: $*" >&2; exit 1; }
-usage() { sed -n '09,32s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '09,36s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 
 action=${1:-}; shift || true
 device='' prune=false extract='' mode=remote archive_out=''
@@ -86,6 +90,10 @@ load() {
         [[ ${CONF[VERSION]} =~ ^[A-Z0-9]+(/[A-Z0-9]*){2,3}$ ]] ||
             fail "$conf: VERSION must be PDA/CSC/MODEM[/BOOTLOADER] as the Samsung server reports it"
         [[ ${CONF[PACKAGE]} =~ ^[A-Za-z0-9_.-]+\.zip$ ]] || fail "$conf: PACKAGE must be the firmware zip name"
+        local f
+        for f in ${CONF[FIRMWARE_FILES]:-}; do
+            [[ $f =~ ^(BL|AP|CP|CSC):[A-Za-z0-9_.-]+$ ]] || fail "$conf: FIRMWARE_FILES entries are TAR:FILE (BL, AP, CP or CSC): $f"
+        done
         CONF[RELEASE]=${CONF[VERSION]%%/*}
         return
     fi
@@ -104,7 +112,11 @@ load() {
     [[ -z ${CONF[TIMESTAMP]:-} || ${CONF[TIMESTAMP]} =~ ^[0-9]+$ ]] || fail "$conf: TIMESTAMP must be a Unix time"
 }
 # Recipe identity: the conf and the list. A change in either refetches and redoes the modules.
-recipe_id() { cat -- "$blobs_dir/$1/device-blob.conf" "$blobs_dir/$1/proprietary-files.txt" | sha256sum | cut -c1-64; }
+# FIRMWARE_FILES (the firmware action) does not change the listed files, so it is left out.
+recipe_id() {
+    { grep -v '^FIRMWARE_FILES=' -- "$blobs_dir/$1/device-blob.conf" || true; cat -- "$blobs_dir/$1/proprietary-files.txt"; } |
+        sha256sum | cut -c1-64
+}
 # The list without comments: "<sha256>  <path>" lines (fetch refuses a path without a hash).
 entries() { grep -vE '^[[:space:]]*(#|$)' -- "$blobs_dir/$1/proprietary-files.txt" || true; }
 check_paths() { # the paths stay inside the partitions of the recipe
@@ -414,7 +426,8 @@ remote_fetch() {
     local id remote_id
     remote_setup
     id=$(recipe_id "$device")
-    remote_id=$( { gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/blobs/$device/device-blob.conf?ref=$ref" &&
+    remote_id=$( { gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/blobs/$device/device-blob.conf?ref=$ref" |
+        { grep -v '^FIRMWARE_FILES=' || true; } &&
         gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/blobs/$device/proprietary-files.txt?ref=$ref"; } 2>/dev/null |
         sha256sum | cut -c1-64)
     [[ $remote_id == "$id" ]] || fail "blobs/$device on $repo@$ref differs from the local recipe: push it first (or use --local)."
@@ -437,6 +450,60 @@ remote_archive() {
     rm -rf -- "${dest:?}"; mkdir -p "${dest%/*}"
     mv -- "$tmpd" "$dest"; trap - EXIT
     extract_archive "$dest"
+}
+
+# firmware_dir: where the firmware files of a Samsung recipe go (FIRMWARE_FILES).
+firmware_dir() { printf '%s/blobs-firmware/%s/%s' "$HYOS_OUT_DIR" "${CONF[DEVICE]}" "${CONF[RELEASE]}"; }
+
+# local_firmware DIR: the FIRMWARE_FILES of the recipe (TAR:FILE, e.g. BL:up_param.bin) streamed out of
+# the firmware tars in the zip (a FILE.lz4 member is decompressed) into DIR, with SHA256SUMS. The
+# zip comes from samloader (samsung_download); --prune deletes it afterwards.
+local_firmware() {
+    local dest=$1 entry tarname file member tmp
+    [[ -n ${CONF[FIRMWARE_FILES]:-} ]] || fail "blobs/$device/device-blob.conf has no FIRMWARE_FILES."
+    hyos_check_dependencies blobs-samsung fetch
+    samsung_download
+    tmp=$(mktemp -d "$out_base/.$device.firmware.XXXXXX")
+    trap 'rm -rf -- "${tmp:?}"' EXIT
+    for entry in ${CONF[FIRMWARE_FILES]}; do
+        tarname=${entry%%:*} file=${entry#*:}
+        member=$(unzip -Z1 -- "$package" | grep -E "^${tarname}_.*\.tar\.md5$" | head -1)
+        [[ -n $member ]] || fail "the firmware zip has no $tarname tar."
+        echo "- Extracting $file from $member..." >&2
+        # As for the AP tar: Samsung's MD5 line follows the end-of-archive blocks; only tar's status counts.
+        { unzip -p -- "$package" "$member" || true; } | tar -x -C "$tmp" --no-same-owner --wildcards "$file" "$file.lz4" 2>/dev/null || true
+        if [[ ! -s $tmp/$file && -s $tmp/$file.lz4 ]]; then
+            lz4 -d -q -- "$tmp/$file.lz4" "$tmp/$file" || fail "$file.lz4 does not decompress."
+            rm -f -- "$tmp/$file.lz4"
+        fi
+        [[ -s $tmp/$file ]] || fail "$file missing from $member."
+    done
+    [[ $prune != true ]] || rm -f -- "$package"
+    (cd -- "$tmp" && sha256sum -- * > SHA256SUMS)
+    printf 'origin=%s %s %s (Samsung server, samloader)\npackage=%s\n' "${CONF[MODEL]}" "${CONF[CSC]}" "${CONF[VERSION]}" \
+        "${CONF[PACKAGE]}" > "$tmp/ORIGIN.txt"
+    rm -rf -- "${dest:?}"; mkdir -p -- "${dest%/*}"
+    mv -- "$tmp" "$dest"; trap - EXIT
+    echo "Firmware files of $device in $dest:" >&2
+    cat -- "$dest/SHA256SUMS" >&2
+}
+
+# remote_firmware: the same on the runner (.github/workflows/blobs.yml, mode firmware); only the
+# files come back (the 7 GB firmware is never downloaded on this PC).
+remote_firmware() {
+    local id remote_id dest
+    remote_setup
+    id=$(conf_id "$device")
+    remote_id=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/blobs/$device/device-blob.conf?ref=$ref" 2>/dev/null |
+        sha256sum | cut -c1-64)
+    [[ $remote_id == "$id" ]] || fail "blobs/$device/device-blob.conf on $repo@$ref differs from the local one: push it first (or use --local)."
+    remote_run firmware "$id" "blobs-$device-firmware-${id:0:16}"
+    dest=$(firmware_dir)
+    rm -rf -- "${dest:?}"; mkdir -p "${dest%/*}"
+    mv -- "$tmpd" "$dest"; trap - EXIT
+    (cd -- "$dest" && sha256sum --quiet -c SHA256SUMS) || fail "the firmware files of run $run do not match their SHA256SUMS."
+    echo "Firmware files of $device in $dest:" >&2
+    cat -- "$dest/SHA256SUMS" >&2
 }
 
 remote_setup() {
@@ -563,6 +630,22 @@ scan)
     else
         local_scan "$(scan_file)"
     fi ;;
+firmware)
+    # --out DIR (the workflow): the files into DIR; otherwise into firmware_dir (runner by default,
+    # --local here). Samsung recipes with FIRMWARE_FILES only.
+    [[ -n $device ]] || fail 'firmware needs a DEVICE'
+    load "$device"
+    samsung || fail "firmware is only for Samsung recipes ($device is not one)."
+    mkdir -p "$out_base"
+    exec 9> "$out_base/.$device.lock"
+    flock 9
+    if [[ -n $archive_out ]]; then
+        local_firmware "$archive_out"
+    elif [[ $mode == remote ]]; then
+        remote_firmware
+    else
+        local_firmware "$(firmware_dir)"
+    fi ;;
 update)
     [[ -n $device ]] || fail 'update needs a DEVICE'
     load "$device"; check_paths "$device"
@@ -580,5 +663,5 @@ update)
     if cmp -s -- "$new" "$list"; then echo "blobs/$device/proprietary-files.txt unchanged." >&2
     else cp -- "$new" "$list"; echo "blobs/$device/proprietary-files.txt updated; run fetch again." >&2; fi ;;
 ''|--help|-h) usage ;;
-*) fail "unknown action: $action (list, fetch, path, id, conf-id, update, archive, scan)" ;;
+*) fail "unknown action: $action (list, fetch, path, id, conf-id, update, archive, scan, firmware)" ;;
 esac

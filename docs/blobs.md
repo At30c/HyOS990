@@ -151,6 +151,7 @@ HyperOS package (`blobs/y2s`, 25/12/2026, for the Samsung face unlock). Its keys
 | `PACKAGE` | yes | Name of the decrypted firmware zip in `out/downloads/samsung/<device>/`. |
 | `PARTITIONS` | yes | Partitions of the super the files come from. |
 | `ANDROID`, `NAME`, `DATE`, `SIZE`, `USED_BY` | `ANDROID` yes | As for the Xiaomi recipes. |
+| `FIRMWARE_FILES` | no | Files of the firmware tars for `firmware`, as `TAR:FILE` (`BL:up_param.bin`); left out of the recipe id. |
 
 The download goes through samloader (topjohnwu/samloader-rs 2.2.0, pinned in the catalog group
 `blobs-samsung`), which asks the Samsung server for that exact version and decrypts the zip. The AP tar
@@ -160,6 +161,19 @@ FUSE; EROFS as usual). The paths in `proprietary-files.txt` are image paths: a s
 system image lists `system/system/lib64/...`. The Samsung server gives no checksum to pin, so the
 per-file SHA-256 is the check. `fetch`, `scan` and the workflow work as for the other recipes;
 `archive` does not.
+
+`firmware` (25/12/2026) takes the `FIRMWARE_FILES` of a Samsung recipe out of the firmware tars
+(BL, AP, CP or CSC), streamed from the zip like the AP tar; a `FILE.lz4` member is decompressed. By
+default the runner (workflow input `mode=firmware`) does it and only the files come back, as the
+artifact `blobs-<device>-firmware-<conf id>` (3 days), into `out/blobs-firmware/<device>/<version>/`
+with `SHA256SUMS` and `ORIGIN.txt`; `--local` downloads the firmware here. `blobs/y2s` lists
+`BL:up_param.bin`, the images the S20+ 5G bootloader draws (its `logo.jpg` is the boot splash).
+`FIRMWARE_FILES` is not part of the recipe id (`id`), so adding files does not refetch the listed
+blobs or redo the modules that use them.
+
+```bash
+bash scripts/blobs.sh firmware y2s   # out/blobs-firmware/y2s/G986BXXSNHYB1/up_param.bin
+```
 
 ## In the port
 
