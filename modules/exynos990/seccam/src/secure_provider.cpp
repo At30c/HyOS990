@@ -29,6 +29,7 @@
 #include <hardware/camera_common.h>
 #include <log/log.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include <memory>
 #include <mutex>
@@ -63,6 +64,10 @@ constexpr int kHalCameraId = 5;
 // The Samsung face HAL skips cameras whose id is above 19 (CameraSearchTag::skipCameraID: stoi(id) > 19),
 // and the MIVI provider uses 0-5.
 constexpr const char* kPublicCameraId = "10";
+// Test switches (24/12/2026, the camera app reset with this provider registered): the first file keeps
+// the provider from starting, the second makes it report no vendor tag sections to cameraserver.
+constexpr const char* kOffSwitch = "/data/vendor/camera/hyos_seccam_off";
+constexpr const char* kNoTagsSwitch = "/data/vendor/camera/hyos_seccam_notags";
 
 class SecureCameraProvider : public BnCameraProvider {
   public:
@@ -75,7 +80,11 @@ class SecureCameraProvider : public BnCameraProvider {
             mModule.clear();
             return;
         }
-        setUpVendorSections();
+        if (access(kNoTagsSwitch, F_OK) == 0) {
+            ALOGI("%s present: no vendor tag sections reported", kNoTagsSwitch);
+        } else {
+            setUpVendorSections();
+        }
         struct camera_info info = {};
         if (mModule->getCameraInfo(kHalCameraId, &info) != 0 || info.static_camera_characteristics == nullptr) {
             ALOGE("no camera_info for HAL camera %d", kHalCameraId);
@@ -198,6 +207,10 @@ class SecureCameraProvider : public BnCameraProvider {
 // initialized by then). Returns 0 when ICameraProvider/internal/1 is registered.
 extern "C" __attribute__((visibility("default"))) int hyos_secure_camera_start(void) {
     if (getenv("HYOS_SECURE_CAMERA_OFF") != nullptr) return 1;
+    if (access(hyos::kOffSwitch, F_OK) == 0) {
+        ALOGI("%s present: not started", hyos::kOffSwitch);
+        return 1;
+    }
     void* lib = dlopen(hyos::kModulePath, RTLD_NOW | RTLD_NOLOAD);
     if (lib == nullptr) {
         ALOGE("the Samsung camera module is not loaded in this process (%s)", dlerror());
