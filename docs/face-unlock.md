@@ -305,3 +305,18 @@ to `AospFrameworkResOverlay` when `FACE_UNLOCK=samsung`; the AIDL fingerprint HA
 
 Next: the system HIDL hashes from the scan, the fetch, a build and a vendor plus product test on the
 S20+ (owner's go-ahead for the flash), then the enrollment in HyperOS Settings.
+
+## HyperOS face unlock routing (25/12/2026)
+
+The owner tried face unlock in Settings on the current phone (test vendor 4, without the port module): Settings opens
+`com.android.settings/.faceunlock.MiuiFaceDataInput`, asks for the PIN and closes right after it, back to the lock
+options (`MiuiFaceManager: getEnrolledFaces res: is null`; system_server `AuthService: No face sensors`). The HyperOS
+framework (`miui-framework.jar`, `SystemServiceRegistryImpl$8.createService`) builds `MiuiFaceManager` in one of two ways:
+with the device feature `support_tee_face_unlock` true (nezha, and so this port) and the system feature
+`android.hardware.biometrics.face`, it wraps the AOSP `FaceManager` (TEE face path, through `FaceService` to a face
+HAL); without the system feature it logs `isSupportTee is ture, but hasFeatureFace is false` and falls back to the
+Xiaomi software service `miui.face.FaceService` (absent here). The port module adds exactly the missing pieces (the
+feature file, `config_biometric_sensors` and the Samsung face HAL), so the HyperOS face screen should reach the Samsung
+HAL once its images are installed. Open point for the test: the HyperOS enrollment passes a camera preview `Surface` to
+`FaceManager.enroll`, which the HIDL 1.0 face HAL path does not take (only the AIDL HAL does), so the preview may stay
+black during enrollment.
