@@ -8843,3 +8843,11 @@ before, none after); `tests/test_build.sh` passes.
   600 MB) and `devices/y2s/port/vendor/Dalvik heap of the stock S20+` (8m/256m/512m/0.75/2m/8m from G986BXXSNHYB1 instead of
   the AOSP 6 GB profile). Measured live on the S20+ LTE (14 apps x 2): cold 22/27 -> 8/27, lmkd kills 31 -> 0, average
   1463 -> 1056 ms; the Dalvik heap not measured live. Not built yet. `docs/hyperos-perf/memory.md`.
+- Reclaim for zram (25/12, owner: the stutters a little more often after the lmkd change): the LineageOS
+  `init.exynos990.rc` writes swappiness 60 at boot completed over the HyperOS 100 (init.rc early-init), so the kernel
+  dropped the code pages of SystemUI and the launcher before cold anonymous memory. New module
+  `platforms/exynos990/port/vendor/Memory reclaim for zram`: swappiness 160 (stock Samsung sswap value; this kernel takes
+  up to 200) and `watermark_scale_factor` 100 (kswapd gap 7.6 -> 76 MB). Benchmark `s20bench2.sh` (scratchpad; vmstat,
+  PSI, SurfaceFlinger frame timeline), one run each, set live: janky frames 24.4 % (60) -> 19.3 (100) -> 17.0 (160) ->
+  12.9 % (160 + 100), file refaults 6.05 -> 1.80 M, direct reclaim stalls 57 -> 14 k, average launch 1335 -> 625 ms.
+  Dry-applied to a copy of the port rc (and refused twice); not built. `docs/hyperos-perf/memory.md`, "Reclaim".

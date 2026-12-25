@@ -1025,3 +1025,8 @@ newest last.
   -> 0, average 1463 -> 1131 -> 1056 ms. The phone keeps these persist properties (they survive reboots until the
   module's image). Modules `platforms/exynos990/port/system/Memory tuning for 8 GB` and `devices/y2s/port/vendor/Dalvik
   heap of the stock S20+`, not built. `docs/hyperos-perf/memory.md`.
+- 25/12/2026 — **Reclaim for zram** (owner: the stutters felt a little more often after the lmkd values): the vendor
+  `init.exynos990.rc` wrote swappiness 60 at boot completed (HyperOS writes 100). Benchmark `s20bench2.sh` (scratchpad),
+  values set live: janky frames 24.4 % -> 12.9 %, direct reclaim stalls 57 -> 14 k, average launch 1335 -> 625 ms with
+  swappiness 160 and `watermark_scale_factor` 100; both are live on the phone until its next reboot (the lmkd persist
+  properties stay). Module `platforms/exynos990/port/vendor/Memory reclaim for zram`, not built.
