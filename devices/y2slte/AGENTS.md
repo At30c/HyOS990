@@ -1054,3 +1054,7 @@ newest last.
   (logo.jpg 1440x3120, no `svb_orange.jpg`/`booting_warning.jpg`, data of an older archive after its end), SHA-256
   `1d2c9ab9…`. Copy in the session scratchpad and `/data/local/tmp/up_param.bin`. Not written: the splash module
   (`docs/splash-logo.md`) waits for a device test.
+- 25/12/2026 — Splash written to this phone's up_param by hand (owner's go-ahead): `hyos_up_param apply` as root, original
+  in prism `/mnt/rescue/hyos990-boot/up_param_orig.bin`, partition now `8dd4e943…`; after a reboot S-Boot draws the
+  MI splash. The owner asked for a bigger bottom block on the bottom edge (done in splash.svg, not written yet).
+  The reboot dropped the live face fixes; reapplied (ksud rules, services9.jar, `postboot_face.sh` in the scratchpad).
