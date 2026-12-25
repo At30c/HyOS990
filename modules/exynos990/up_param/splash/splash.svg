@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="3200" viewBox="0 0 1440 3200">
+  <!-- HyOS990 boot splash for the Samsung bootloader (logo.jpg of up_param), after the Xiaomi splash:
+       the MI logo at the center, "Powered by Android" and the robot head at the bottom, on black.
+       Parts and their sources in README.md; scripts/up_param_build.sh renders it at the panel size. -->
+  <rect width="1440" height="3200" fill="#000000"/>
+  <image x="580" y="1460" width="280" height="280" xlink:href="xiaomi_logo_2021.svg"/>
+  <image x="520" y="2716" width="400" height="80" xlink:href="powered_by.svg"/>
+  <image x="512.5" y="2806" width="415" height="96.3" xlink:href="android_wordmark_2023.svg"/>
+  <image x="618.5" y="2942" width="203" height="118.3" xlink:href="android_head_2023.svg"/>
+</svg>

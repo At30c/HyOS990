@@ -224,6 +224,10 @@ HYOS_NPU_UV_URL="https://github.com/astral-sh/uv/releases/download/$HYOS_NPU_UV_
 HYOS_NPU_UV_SHA256=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
 HYOS_NPU_PYTHON=3.12
 HYOS_CAMERA=("${HYOS_BOOTCTL[@]}" g++)
+# Group splash: the boot splash of the Samsung bootloader (logo.jpg of up_param) and its tool
+# (scripts/up_param_build.sh, modules/exynos990/up_param): SVG to PNG (librsvg), PNG to PPM (netpbm),
+# baseline JPEG (libjpeg-turbo), the tool built for the host (gcc) and for arm64 (the audio NDK).
+HYOS_SPLASH=(rsvg-convert pngtopnm cjpeg gcc android-ndk file sha256sum find sort xargs mktemp)
 # The same group builds the secure face camera provider (scripts/seccam_build.sh, modules/exynos990/seccam):
 # libhyos_secure_camera.so, loaded by hyos_micam_service, serves the Samsung secure front camera (HAL
 # camera 5) as ICameraProvider/internal/1 for the Samsung face HAL. Device and session classes from
@@ -283,6 +287,7 @@ declare -A HYOS_APT=(
     [mv]=coreutils [uname]=coreutils [chmod]=coreutils [sha256sum]=coreutils [cat]=coreutils
     [head]=coreutils [tail]=coreutils [stat]=coreutils [readlink]=coreutils [sleep]=coreutils
     [od]=coreutils [tar]=tar [gzip]=gzip [pgrep]=procps [lz4]=lz4 [jq]=jq
+    [rsvg-convert]=librsvg2-bin [pngtopnm]=netpbm [cjpeg]=libjpeg-turbo-progs
     [simg2img]=android-sdk-libsparse-utils [fsck.erofs]=erofs-utils [dump.erofs]=erofs-utils
     [img2simg]=android-sdk-libsparse-utils [mkfs.f2fs]=f2fs-tools [sload.f2fs]=f2fs-tools
     [mke2fs]=e2fsprogs [truncate]=coreutils
@@ -443,6 +448,7 @@ hyos_dependencies_for() {
         vibrator) HYOS_REQUIRED=("${HYOS_VIBRATOR[@]}") ;;
         fingerprint-hal) HYOS_REQUIRED=("${HYOS_FPHAL[@]}") ;;
         camera) HYOS_REQUIRED=("${HYOS_CAMERA[@]}") ;;
+        splash) HYOS_REQUIRED=("${HYOS_SPLASH[@]}") ;;
         wfd) HYOS_REQUIRED=("${HYOS_WFD[@]}") ;;
         extract) HYOS_REQUIRED=("${HYOS_EXTRACT[@]}" unzip md5sum mkdir mv rm flock avbroot) ;;
         extract-hyperos) HYOS_REQUIRED=("${HYOS_EXTRACT[@]}" mkdir mv rm flock avbroot) ;;
@@ -897,6 +903,7 @@ hyos_group_tools() {
         vibrator) printf '%s\n' "${HYOS_VIBRATOR[@]}" ;;
         fingerprint-hal) printf '%s\n' "${HYOS_FPHAL[@]}" ;;
         camera) printf '%s\n' "${HYOS_CAMERA[@]}" ;;
+        splash) printf '%s\n' "${HYOS_SPLASH[@]}" ;;
         wfd) printf '%s\n' "${HYOS_WFD[@]}" ;;
         fingerprint-test) printf '%s\n' "${HYOS_APK[@]}" adb mktemp javac android-d8 ;;
         adb-wifi) printf '%s\n' adb awk sed mkdir ;;
@@ -911,7 +918,7 @@ hyos_group_tools() {
         blobs-remote) printf '%s\n' gh jq sha256sum mktemp flock ;;
         blobs-samsung) printf '%s\n' samloader unzip tar lz4 od simg2img lpunpack debugfs fsck.erofs sha256sum cut sed find mktemp flock ;;
         images) printf '%s\n' mkfs.erofs dump.erofs mke2fs debugfs find uuidgen du cut sort stat sha256sum cp "${HYOS_AVB[@]}" yq jq ;;
-        all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera wfd images ota-updater ota-payload ota-base lpa-global blobs; do hyos_group_tools "$group"; done ;;
+        all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera wfd images ota-updater ota-payload ota-base lpa-global blobs splash; do hyos_group_tools "$group"; done ;;
     esac
 }
 
@@ -1057,7 +1064,7 @@ hyos_build_android_tools() {
 hyos_dependencies_main() {
     local action=${1:---help} group=${2:-all} os arch tool check_group
     [[ $# -le 2 ]] || { hyos_fail 'Too many arguments.'; return 1; }
-    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|ota-base|lpa-global|blobs|blobs-remote|blobs-samsung|wsl|images) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
+    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|ota-base|lpa-global|blobs|blobs-remote|blobs-samsung|wsl|images|splash) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
     check_group=$group
     [[ $group != all ]] || check_group=repository
     case $action in
@@ -1065,7 +1072,7 @@ hyos_dependencies_main() {
             hyos_check_dependencies repository build
             return ;;
         --help|-h)
-            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|ota-base|lpa-global|blobs|blobs-remote|blobs-samsung|wsl|images]\n'
+            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|ota-base|lpa-global|blobs|blobs-remote|blobs-samsung|wsl|images|splash]\n'
             printf 'install uses apt (with sudo) first; yq, updater, apktool, apksigner, zipalign and avbroot come from pinned downloads into out/tools/;\n'
             printf 'lpunpack and lpmake are built from the pinned android-tools. HYOS_OUT_DIR or HYOS_TOOLS_DIR change the destination.\n'
             return 0 ;;

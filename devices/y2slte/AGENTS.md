@@ -1050,3 +1050,7 @@ newest last.
   live `services.jar` `ca575393…` from `/data/local/tmp/services9.jar` and the allocator rule added with `ksud sepolicy`,
   both until the next reboot): preview inside the ring circle, the ring runs its five segments and the success screen
   appears. The phone has a face enrolled.
+- 25/12/2026 — up_param read from this phone (read-only, `dd`): a GNU tar of 25 JPEGs modified by another ROM
+  (logo.jpg 1440x3120, no `svb_orange.jpg`/`booting_warning.jpg`, data of an older archive after its end), SHA-256
+  `1d2c9ab9…`. Copy in the session scratchpad and `/data/local/tmp/up_param.bin`. Not written: the splash module
+  (`docs/splash-logo.md`) waits for a device test.

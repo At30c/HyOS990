@@ -170,6 +170,15 @@ version, or `none`). The incremental base comes from that version's published fu
 `bash scripts/ota_base.sh y2slte [--version 0.4.3]` rebuilds it into `out/ota/base/<version>/` (images
 checked against the payload hashes), for `ota_payload.sh --base`.
 
+Boot splash for the Samsung bootloader (`up_param` `logo.jpg`, [docs/splash-logo.md](docs/splash-logo.md)): the module
+`platforms/exynos990/port/vendor/HyperOS splash logo` builds it with
+
+```bash
+bash scripts/up_param_build.sh y2slte   # out/up_param/y2slte/current: vendor/bin/hyos_up_param, vendor/etc/hyos990/splash/logo.jpg
+```
+
+and the phone writes it after a boot (first original in prism, `up_param_orig.bin`).
+
 The generator is rhythmcache/payload_packer at a pinned commit, with the HyOS990 patches (0001 groups,
 VABC and signing; 0002 mixed delta; 0003 postinstall; 0004 shift-aware deltas; 0005 split chunks and
 BSDF2 patches) and `Cargo.lock` in

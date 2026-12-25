@@ -8921,3 +8921,15 @@ before, none after); `tests/test_build.sh` passes.
   `blobs-<device>-firmware-<conf id>`) or `--local`, into `out/blobs-firmware/<device>/<version>/` with `SHA256SUMS`.
   `blobs/y2s` lists `BL:up_param.bin`. `FIRMWARE_FILES` is left out of the recipe id, so the y2s id stayed
   `cb757af3…` (face blobs not refetched). `tests/test_blobs.sh` passed, YAML parsed. `docs/blobs.md`.
+- HyperOS boot splash on the Samsung bootloader (25/12, owner's request; not tested on the device):
+  `modules/exynos990/up_param` (the `hyos_up_param` tool, C, static arm64; `splash/splash.svg` with the MI logo and
+  "Powered by Android" from Wikimedia Commons vectors and Google Sans outlines, credits in its README),
+  `scripts/up_param_build.sh` (renders `logo.jpg` at the panel size, baseline 4:4:4 like the stock logo; catalog group
+  `splash`: librsvg2-bin, netpbm, libjpeg-turbo-progs, gcc, the audio NDK) and `platforms/exynos990/port/vendor/HyperOS
+  splash logo` (`hyos_splash` service and SELinux domain: after boot_completed it edits the phone's own up_param,
+  `logo.jpg` replaced and `svb_orange.jpg`/`booting_warning.jpg` removed as the owner chose, other members byte for
+  byte, first original kept in prism `up_param_orig.bin`, nothing written when already done or without prism). Found
+  on the way: the owner's up_param was modified by another ROM (25 members, logo 1440x3120, leftovers after the end);
+  the stock SM-G986B one (27 members, full screen 1440x3200 logo, booting warning drawn over it). Checks: both real
+  images edited on copies, `tests/test_up_param.sh` (new, in tests.yml), `tests/test_port.sh`, secilc on the vendor 7
+  policy (same 17 neverallow failures). `docs/splash-logo.md`.
