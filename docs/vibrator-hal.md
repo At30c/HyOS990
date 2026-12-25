@@ -55,3 +55,47 @@ keyboard sends effect id 7 and SystemUI HEAVY_CLICK (5), both through `IVibrator
 The user approved the result in daily use with the live HAL ("perfect"). POP (4), the HyperOS ids
 6, 8, 9 and 11 and the other primitives keep the initial table. The framework logs `Invalid
 frequency profile received from HAL` (no frequency control capability); harmless.
+
+## How HyperOS drives the vibrator (25/12/2026, read from nezha OS4.0.7.0)
+
+Decoded from `system_ext/framework/miui-framework.jar` and `miui-services.jar` (out/analysis/haptics) and the
+nezha vendor/odm.
+
+1. **What apps call.** AOSP `View.performHapticFeedback` goes through the Xiaomi hooks
+   (`android.os.VibrationEffectStubImpl`, `VibratorStubImpl`); Xiaomi apps call `miui.util.HapticFeedbackUtil`:
+   `performHapticFeedback(name)` reads `sys.haptic.<name>` = `effect,strength` (`keyboard=7,2`: effect 7,
+   `EffectStrength` STRONG) and sends a prebaked effect; `performExtHapticFeedback(id | Uri)` takes an effect id or
+   an HE file. `isSupportLinearMotorVibrate` needs `sys.haptic.motor` = `linear` (or `zlinear`) and the new
+   feedback needs `sys.haptic.version` = `2.0`.
+2. **Dynamic effects.** `android.os.DynamicEffect` (a `CombinedVibration`, played by `android.os.HapticPlayer` /
+   `miui.os.HapticPlayer`) is an HE pattern (AAC RichTap format: `Metadata`/`Version`, `Pattern` or
+   `PatternList` of `transient`/`continuous` events with `Intensity`, `Frequency` 0–100, `Curve` points; up to 16
+   events, 50 s), encapsulated into an `int[]`. HyperOS uses them when `sys.haptic.dynamiceffect.richtap=true`.
+3. **Service.** `com.android.server.vibrator.VibratorManagerServiceImpl` applies the Xiaomi policies (weaker or
+   no vibration while the camera records: `sys.haptic.WeakenVibrationWhenRecording`, `ignoreWhenCamera`,
+   `reduceAmplitude*`; BCL low battery `sys.haptic.BCLMode` and `ro.vendor.audio.haptic.BCLAmplitudeL0–2`; WeType
+   keyboard strength; low power) and talks to the HAL: the AOSP `android.hardware.vibrator.IVibrator`
+   (`IVibrator/default` when the vendor API level is 202504 or later, `IVibrator/vibratorfeature` before) for
+   `perform`, `compose`, `on`, `setAmplitude`, and, only with a linear motor, its Binder extension
+   (`getExtension()`) `vendor.hardware.vibratorfeature.IVibratorExt` (Java stub in the same jar):
+
+   | Code | Method | Used for |
+   |---|---|---|
+   | 1 | `play(int[] he, int loop, long interval, int amplitude)` | dynamic effects (`playDynamicEffectIfItIs`) |
+   | 2, 3, 4 | `pause()`, `stop()`, `seekTo(long)` | dynamic effect playback |
+   | 5 | `setAmplitudeExt(float, int)` | weaker vibration while recording, tagged vibrations, init |
+   | 6 | `configStrengthForEffect(int effect, float strength)` | tagged vibrations, WeType typing strength |
+   | 7 | `setUsageExt(int usage)` | the usage of each vibration (`vibrationThreadSetParameters`) |
+
+4. **nezha HAL.** `odm/bin/hw/vendor.xiaomi.hardware.vibratorfeature.service` serves `IVibrator` V2 and the
+   extension, over several chips (`init` lines for Qualcomm PMIC haptics, Awinic AW86224, SI 6887;
+   `odm/lib64/vendor.hardware.vibratorCL.impl.so`; `libaachaptics.so` for RichTap HE): on nezha the Qualcomm
+   effects are PCM streams through PAL (`libstream_haptics.so`, `Hapticsconfig.xml`, `/odm/firmware/effectN.bin`),
+   and `persist.vendor.audio.vibrator.aihaptic` is audio-coupled haptics through the audio HAL.
+
+On the S20+ the HyOS990 HAL answers the AOSP calls (effects 0–5, 21, HyperOS ids 6–9 and 11, the 8 primitives,
+continuous with amplitude) and has no extension: `getExtension()` gives null, so a dynamic effect reaching the
+service is dropped (`skip play dynamicEffect`) and the strength, amplitude and usage hints are not applied.
+`product/HyperOS haptics` sets the same `sys.haptic.*` values as nezha except `dynamiceffect.richtap`,
+`BCLMode`, `onetrack`, `runin` and the demo delays. A HyOS990 `IVibratorExt` (HE events to the CS40L25 queue and
+continuous amplitude) would be the next step for dynamic effects.
