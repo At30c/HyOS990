@@ -5,7 +5,7 @@
  * loaded, so the protected frames never go through the MIVI core. cameraserver shows a camera whose only
  * capability is SECURE_IMAGE_DATA to vendor clients only (the Samsung face HAL), never to apps.
  *
- * The camera is announced as "device@1.1/internal/100" (the MIVI provider uses ids 0-5) and opened as
+ * The camera is announced as "device@1.1/internal/10" (the MIVI provider uses ids 0-5, the face HAL skips ids above 19) and opened as
  * HAL camera 5. The module is not initialized again and gets no callbacks from here: init, set_callbacks
  * and notify_device_state_change belong to the MIVI side, and the process-wide vendor tag descriptor set
  * by the camera wrapper is kept (this provider only reports the Samsung tag sections to cameraserver).
@@ -60,7 +60,9 @@ using ::android::hardware::camera::device::implementation::fromStatus;
 
 constexpr const char* kModulePath = "/vendor/lib64/hw/camera.exynos990.so";
 constexpr int kHalCameraId = 5;
-constexpr const char* kPublicCameraId = "100";
+// The Samsung face HAL skips cameras whose id is above 19 (CameraSearchTag::skipCameraID: stoi(id) > 19),
+// and the MIVI provider uses 0-5.
+constexpr const char* kPublicCameraId = "10";
 
 class SecureCameraProvider : public BnCameraProvider {
   public:

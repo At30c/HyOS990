@@ -9,7 +9,7 @@ of `hyos_micam.conf` and runs every session through the MIVI pipeline, which can
 This library is a second provider inside `hyos_micam_service`: after the MIVI provider is registered, the
 service `dlopen`s it and calls `hyos_secure_camera_start()`, which registers
 `android.hardware.camera.provider.ICameraProvider/internal/1` (AIDL V1) with one camera,
-`device@1.1/internal/100`, opened as HAL camera 5 from the Samsung module the process already loaded. The
+`device@1.1/internal/10` (the face HAL skips ids above 19, the MIVI provider uses 0-5), opened as HAL camera 5 from the Samsung module the process already loaded. The
 module is not initialized again and gets no callbacks from here (`init`, `set_callbacks` and
 `notify_device_state_change` belong to the MIVI side), and the process-wide vendor tag descriptor is kept.
 cameraserver shows a camera whose only capability is `SECURE_IMAGE_DATA` to vendor clients only.
