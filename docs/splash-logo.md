@@ -42,8 +42,8 @@ limits are not known; the splash keeps the stock size and coding.
 
 `modules/exynos990/up_param/splash/splash.svg`, 1440x3200 like the stock `logo.jpg`: the MI logo (280 px)
 at the exact center, "Powered by" (Google Sans Medium), the 2023 Android wordmark (560 px) and the robot
-head (274 px) on the bottom edge (40 px above it), as on the owner's photo of the Xiaomi splash (the first
-layout, 415 and 203 px with the head 140 px up, looked small and "floating" on the phone). Parts, sources and licenses in
+head (274 px) standing on the bottom edge, as on the owner's photo of the Xiaomi splash (the first layout,
+415 and 203 px with the head 140 px up, looked small and "floating" on the phone; 40 px up still floated). Parts, sources and licenses in
 `modules/exynos990/up_param/README.md` (Xiaomi and Android logos from Wikimedia Commons, public domain
 and CC BY 3.0; the text as outlines, so the build needs no font). `scripts/up_param_build.sh` renders it
 at `PANEL_WIDTH`x`PANEL_HEIGHT` (9:20 only), `rsvg-convert` then `pngtopnm` then `cjpeg -quality 95
@@ -96,5 +96,5 @@ Heimdall `--UP_PARAM` in Download mode, or the BL of a stock firmware.
   modified up_param), saved the original in prism (`up_param_orig.bin`, same SHA-256 as the read-only copy
   `1d2c9ab9…`), wrote and read back the partition (identical to the image computed on the PC, `8dd4e943…`), and
   after a reboot S-Boot drew the new splash. The owner found the bottom block small and too high; it was
-  enlarged and moved to the bottom edge.
+  enlarged and moved down until the head stands on the bottom edge.
 - Not tested yet: the hyos_splash service and its SELinux domain (needs a build with the module).
