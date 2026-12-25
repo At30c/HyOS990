@@ -49,7 +49,7 @@ jobs:
           failed=()
           for suite in audio_dependencies blobs build cache_logs device_check display_brightness \
                        display_config_groups downloader extractor logging_cache lpa_global package \
-                       patch_vbmeta port recovery_failures recovery_images stamp_rom up_param; do
+                       patch_vbmeta port recovery_failures recovery_images stamp_rom up_param vibrator_he; do
             echo "::group::test_$suite"
             if bash "tests/test_$suite.sh" < /dev/null; then
               echo "::endgroup::"

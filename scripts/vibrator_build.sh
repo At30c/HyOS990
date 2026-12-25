@@ -91,6 +91,13 @@ step generate-aidl android-aidl --lang=ndk --structured --stability=vintf \
     --version="$HYOS_VIBRATOR_AIDL_VERSION" --hash="$HYOS_VIBRATOR_AIDL_HASH" \
     --min_sdk_version="$HYOS_VIBRATOR_API" -I "$api" \
     -h "$out_dir/generated/include" -o "$out_dir/generated/src" "${files[@]}"
+# The Xiaomi IVibratorExt (modules/exynos990/vibrator/aidl, VibratorExt.h), with the version and hash of the
+# HyperOS client stub (miui-services.jar), which getInterfaceVersion/getInterfaceHash report.
+step generate-ext-aidl android-aidl --lang=ndk --structured --stability=vintf \
+    --version=1 --hash=c89ccddc3b6396de786662badc42594f02ee4957 \
+    --min_sdk_version="$HYOS_VIBRATOR_API" -I "$module/aidl" \
+    -h "$out_dir/generated/include" -o "$out_dir/generated/src" \
+    "$module/aidl/vendor/hardware/vibratorfeature/IVibratorExt.aidl"
 
 # 3. Link inputs: libbase/libc++ of the vendor (Android 17 vendor without VNDK) or of the VNDK APEX,
 # LLNDK from the system.
@@ -168,6 +175,9 @@ cp -- "$binary" "$published/vendor/$artifact"
 cp -- "$module/android.hardware.vibrator-service.samsung.rc" "$published/vendor/etc/init/"
 cp -- "$module/android.hardware.vibrator-service.samsung.xml" "$published/vendor/etc/vintf/manifest/"
 cp -- "$module/hyos_haptics.conf" "$published/vendor/etc/"
+# The IVibratorExt device probe, outside vendor/ (not installed).
+mkdir -p "$published/test"
+cp -- "$objects/hyos_vibrator_ext_probe" "$published/test/"
 {
     printf 'android.hardware.vibrator-service.samsung: HyOS990 vibrator HAL (modules/exynos990/vibrator),\n'
     printf 'derived from the LineageOS Samsung vibrator HAL (hardware/samsung aidl/vibrator), Apache-2.0.\n'
@@ -178,7 +188,8 @@ cp -- "$module/hyos_haptics.conf" "$published/vendor/etc/"
 cp -- "$HYOS_AUDIO_NDK_DIR/NOTICE" "$HYOS_AUDIO_NDK_DIR/NOTICE.toolchain" "$published/"
 {
     sha256sum "$root/scripts/vibrator_build.sh" "$root/scripts/dependencies.sh" \
-        "$root/configs/vibrator/CMakeLists.txt" "$module"/*
+        "$root/configs/vibrator/CMakeLists.txt"
+    find "$module" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
     find "$sources" -type f -not -path '*/.git/*' -not -name '.sources.lock' -print0 | \
         LC_ALL=C sort -z | xargs -0 sha256sum
 } > "$published/BUILD-INPUTS.sha256"

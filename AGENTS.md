@@ -8942,3 +8942,16 @@ before, none after); `tests/test_build.sh` passes.
   the generated edify through the package checker, `sh -n` on the postinstall, secilc (same 17 failures). First device
   test of the tool by hand (owner's go-ahead): written and drawn by S-Boot; the bottom block was enlarged and set on
   the bottom edge after the owner's two reviews. Not tested: the three install paths. `docs/splash-logo.md`.
+- HyperOS haptics, then IVibratorExt in the vibrator HAL (25/12, owner's request; not in an image yet): read from the
+  nezha miui-framework/miui-services jars (docs/vibrator-hal.md): HyperOS sends prebaked ids with `sys.haptic.<name>` =
+  `effect,strength`, RichTap HE dynamic effects (`android.os.DynamicEffect`) and hints through the Xiaomi extension
+  `vendor.hardware.vibratorfeature.IVibratorExt` (7 methods), which it asks from `IVibrator/vibratorfeature` because
+  `ro.vendor.api_level` is 29 here (lookup denied and instance missing before). `modules/exynos990/vibrator` gains the
+  extension: AIDL written from the stub (version 1, hash `c89ccddc…`), `HePattern.cpp` (both encapsulated layouts),
+  `VibratorExt.cpp` (transients as CLICK/HEAVY_CLICK/THUD waves by sharpness, continuous events with curves every
+  25 ms, loops, seek, the amplitude and per-effect strength hints applied to every vibration), registration as
+  `IVibrator/vibratorfeature` (VINTF fragment, `vendor_service_contexts` in `vendor/LineageOS vibrator/`), and
+  `sys.haptic.dynamiceffect.richtap=true` in `product/HyperOS haptics`. Checked: `tests/test_vibrator_he.sh` (new, in
+  tests.yml), HAL build with the symbol audit, and on the S20+ the new HAL run live with `test/hyos_vibrator_ext_probe`
+  (clicks on waves 58/23/77, ramp, continuous plus clicks, loop, amplitude hint 10000 to 3000); the original HAL was
+  restarted. Not tested: HyperOS calling it (needs a build).

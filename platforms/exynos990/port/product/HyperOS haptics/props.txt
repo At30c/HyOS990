@@ -3,6 +3,8 @@ sys.haptic.motor=linear
 sys.haptic.version=2.0
 sys.haptic.infinitelevel=true
 sys.haptic.dynamiceffect=false
+# Dynamic effects (android.os.DynamicEffect, HE patterns) through the HyOS990 IVibratorExt, as on nezha.
+sys.haptic.dynamiceffect.richtap=true
 sys.haptic.intensityforkeyboard=true
 sys.haptic.ignoreWhenCamera=true
 sys.haptic.lowPowerMode=true

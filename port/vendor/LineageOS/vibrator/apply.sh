@@ -3,7 +3,8 @@
 # Installs the HyOS990 vibrator HAL built by scripts/vibrator_build.sh (modules/exynos990/vibrator,
 # 02/12/2026) over the LineageOS one with the same name: every AOSP effect, the HyperOS effect ids
 # and composition through the cs40l2x playback queue, with the effect table in
-# /vendor/etc/hyos_haptics.conf. Runs in hal_vibrator_default; the queue, duration and wave count
+# /vendor/etc/hyos_haptics.conf, and the Xiaomi IVibratorExt as its binder extension (also registered as
+# IVibrator/vibratorfeature, 25/12/2026). Runs in hal_vibrator_default; the queue, duration and wave count
 # nodes get the sysfs_vibrator label the LineageOS policy gives to the other vibrator nodes.
 set -Eeuo pipefail
 root=${HYOS_ROOT_DIR:?}
@@ -37,4 +38,11 @@ grep -q '"/devices/virtual/timed_output/vibrator/cp_trigger_index" (u object_r s
         printf '(genfscon sysfs "/devices/virtual/timed_output/vibrator/%s" (u object_r sysfs_vibrator ((s0) (s0))))\n' "$node"
     done
 } >> "$cil"
+# IVibrator/vibratorfeature (the same binder, for the HyperOS IVibratorExt): labeled like the default
+# instance so that hal_vibrator_default may add it and system_server find it (it was
+# default_android_service and denied before, 25/12/2026).
+sc="$vendor/etc/selinux/vendor_service_contexts"
+[[ -f $sc ]] || { echo 'Error: vendor_service_contexts missing.' >&2; exit 1; }
+grep -q '^android\.hardware\.vibrator\.IVibrator/vibratorfeature[[:space:]]' "$sc" ||
+    printf 'android.hardware.vibrator.IVibrator/vibratorfeature u:object_r:hal_vibrator_service:s0\n' >> "$sc"
 echo 'HyOS990 vibrator HAL installed.'

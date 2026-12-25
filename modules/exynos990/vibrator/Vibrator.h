@@ -14,6 +14,7 @@
 
 #include <aidl/android/hardware/vibrator/BnVibrator.h>
 
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -65,13 +66,30 @@ class Vibrator : public BnVibrator {
     ndk::ScopedAStatus composePwle(const std::vector<PrimitivePwle>& composite,
                                    const std::shared_ptr<IVibratorCallback>& callback) override;
 
+    // HyOS990 IVibratorExt (VibratorExt.h). setExtStop: how to stop a dynamic effect before a
+    // framework vibration. The hints scale every vibration until cleared with a negative value.
+    void setExtStop(std::function<void()> stop);
+    void setAmplitudeHint(int reason, float amplitude);
+    void setEffectStrength(int effect, float strength);
+    // Dynamic effect playback, intensities in percent: a click picked by sharpness (returns its
+    // duration, 0 when none was played), continuous vibration, its intensity, off.
+    int extTap(int sharpness, int intensityPercent);
+    bool extContinuous(int ms, int intensityPercent);
+    bool extIntensity(int intensityPercent);
+    void extOff();
+
   private:
     void loadConfig(const std::string& path);
     int waveDurationMs(int index);
     bool resolve(Wave* wave);
     ndk::ScopedAStatus play(int index, int intensity, int ms);
     static void notifyLater(const std::shared_ptr<IVibratorCallback>& callback, int ms);
+    void stopExt();     // not with mMutex held: it waits for the dynamic effect thread
+    float hintScale();  // caller holds mMutex
 
+    std::function<void()> mExtStop;
+    std::map<int, float> mAmplitudeHints;  // IVibratorExt reason -> scale
+    std::map<int, float> mEffectScale;     // effect id -> scale (configStrengthForEffect)
     std::mutex mMutex;
     int mNumWaves{0};
     float mAmplitude{1.0f};

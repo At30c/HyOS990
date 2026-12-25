@@ -173,13 +173,93 @@ void Vibrator::notifyLater(const std::shared_ptr<IVibratorCallback>& callback, i
     }).detach();
 }
 
-// Caller holds mMutex. index: a wave, kIndexVibe (continuous) or kIndexQueue.
+// Caller holds mMutex. index: a wave, kIndexVibe (continuous) or kIndexQueue. The IVibratorExt
+// amplitude hints scale the intensity.
 ndk::ScopedAStatus Vibrator::play(int index, int intensity, int ms) {
+    intensity = static_cast<int>(std::lround(intensity * hintScale()));
     writeNode("enable", 0);
     bool ok = writeNode("intensity", std::clamp(intensity, kIntensityMin, kIntensityMax)) &&
               writeNode("cp_trigger_index", index) && writeNode("enable", ms);
     return ok ? ndk::ScopedAStatus::ok()
               : ndk::ScopedAStatus::fromExceptionCode(EX_SERVICE_SPECIFIC);
+}
+
+float Vibrator::hintScale() {
+    float scale = 1.0f;
+    for (const auto& [reason, value] : mAmplitudeHints) scale *= value;
+    return scale;
+}
+
+void Vibrator::setExtStop(std::function<void()> stop) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mExtStop = std::move(stop);
+}
+
+void Vibrator::stopExt() {
+    std::function<void()> stop;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        stop = mExtStop;
+    }
+    if (stop) stop();
+}
+
+// IVibratorExt.setAmplitudeExt: amplitude 0..1 (above 1 taken as 0..255), negative clears.
+void Vibrator::setAmplitudeHint(int reason, float amplitude) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (amplitude < 0.0f || std::isnan(amplitude)) {
+        mAmplitudeHints.erase(reason);
+        return;
+    }
+    if (amplitude > 1.0f) amplitude = std::min(amplitude / 255.0f, 1.0f);
+    mAmplitudeHints[reason] = amplitude;
+}
+
+// IVibratorExt.configStrengthForEffect: strength 0..1, negative clears.
+void Vibrator::setEffectStrength(int effect, float strength) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (strength < 0.0f || std::isnan(strength)) {
+        mEffectScale.erase(effect);
+        return;
+    }
+    mEffectScale[effect] = std::min(strength, 1.0f);
+}
+
+/*
+ * Clicks of a dynamic effect by sharpness: crisp ones on the CLICK wave, middle ones on
+ * HEAVY_CLICK, soft ones on THUD (hyos_haptics.conf entries 0, 5 and 3), the first one present
+ * otherwise.
+ */
+int Vibrator::extTap(int sharpness, int intensityPercent) {
+    static const int kSharp[] = {0, 5, 3}, kMiddle[] = {5, 0, 3}, kSoft[] = {3, 5, 0};
+    const int* order = sharpness >= 67 ? kSharp : (sharpness >= 34 ? kMiddle : kSoft);
+    std::lock_guard<std::mutex> lock(mMutex);
+    for (int i = 0; i < 3; ++i) {
+        auto found = mEffects.find(order[i]);
+        if (found == mEffects.end()) continue;
+        const Wave& wave = found->second;
+        int intensity = kIntensityMax * std::clamp(intensityPercent, 0, 100) / 100 * wave.scale / 100;
+        return play(wave.index, intensity, wave.ms).isOk() ? wave.ms : 0;
+    }
+    return 0;
+}
+
+bool Vibrator::extContinuous(int ms, int intensityPercent) {
+    if (ms <= 0) return false;
+    std::lock_guard<std::mutex> lock(mMutex);
+    return play(kIndexVibe, kIntensityMax * std::clamp(intensityPercent, 0, 100) / 100, ms).isOk();
+}
+
+bool Vibrator::extIntensity(int intensityPercent) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    int intensity = static_cast<int>(
+            std::lround(kIntensityMax * std::clamp(intensityPercent, 0, 100) / 100 * hintScale()));
+    return writeNode("intensity", std::clamp(intensity, kIntensityMin, kIntensityMax));
+}
+
+void Vibrator::extOff() {
+    std::lock_guard<std::mutex> lock(mMutex);
+    writeNode("enable", 0);
 }
 
 ndk::ScopedAStatus Vibrator::getCapabilities(int32_t* _aidl_return) {
@@ -191,6 +271,7 @@ ndk::ScopedAStatus Vibrator::getCapabilities(int32_t* _aidl_return) {
 }
 
 ndk::ScopedAStatus Vibrator::off() {
+    stopExt();
     std::lock_guard<std::mutex> lock(mMutex);
     return writeNode("enable", 0) ? ndk::ScopedAStatus::ok()
                                   : ndk::ScopedAStatus::fromExceptionCode(EX_SERVICE_SPECIFIC);
@@ -199,6 +280,7 @@ ndk::ScopedAStatus Vibrator::off() {
 ndk::ScopedAStatus Vibrator::on(int32_t timeoutMs,
                                 const std::shared_ptr<IVibratorCallback>& callback) {
     if (timeoutMs <= 0) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    stopExt();
     ndk::ScopedAStatus status = ndk::ScopedAStatus::ok();
     {
         std::lock_guard<std::mutex> lock(mMutex);
@@ -217,9 +299,14 @@ ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     const Wave& wave = found->second;
     int intensity = kIntensityMax * level->second / 100 * wave.scale / 100;
+    stopExt();
     ndk::ScopedAStatus status = ndk::ScopedAStatus::ok();
     {
         std::lock_guard<std::mutex> lock(mMutex);
+        // IVibratorExt.configStrengthForEffect (the WeType typing strength on effect 7).
+        auto strength = mEffectScale.find(static_cast<int>(effect));
+        if (strength != mEffectScale.end())
+            intensity = static_cast<int>(std::lround(intensity * strength->second));
         status = play(wave.index, intensity, wave.ms);
     }
     if (!status.isOk()) return status;
@@ -285,6 +372,7 @@ ndk::ScopedAStatus Vibrator::compose(const std::vector<CompositeEffect>& composi
                                      const std::shared_ptr<IVibratorCallback>& callback) {
     if (composite.empty() || composite.size() > kComposeSizeMax)
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    stopExt();
     std::string queue;
     int depth = 0, total = 0;
     auto add = [&](const std::string& item) {
@@ -321,7 +409,9 @@ ndk::ScopedAStatus Vibrator::compose(const std::vector<CompositeEffect>& composi
     {
         std::lock_guard<std::mutex> lock(mMutex);
         writeNode("enable", 0);
-        bool ok = writeNode("cp_trigger_queue", queue) && writeNode("intensity", kIntensityMax) &&
+        bool ok = writeNode("cp_trigger_queue", queue) &&
+                  writeNode("intensity", std::clamp(static_cast<int>(std::lround(kIntensityMax * hintScale())),
+                                                    kIntensityMin, kIntensityMax)) &&
                   writeNode("cp_trigger_index", kIndexQueue) && writeNode("enable", total);
         if (!ok) return ndk::ScopedAStatus::fromExceptionCode(EX_SERVICE_SPECIFIC);
     }

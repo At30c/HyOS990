@@ -3,5 +3,7 @@
         <name>android.hardware.vibrator</name>
         <version>2</version>
         <fqname>IVibrator/default</fqname>
+        <!-- HyOS990: the same binder, for HyperOS's VibratorManagerServiceImpl (IVibratorExt). -->
+        <fqname>IVibrator/vibratorfeature</fqname>
     </hal>
 </manifest>
