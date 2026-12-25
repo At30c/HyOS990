@@ -999,3 +999,16 @@ newest last.
   no change since the 0.4.3 build besides the provider hook. The VPL/Nfd and `CAM(4)` reprocessing lines of the last
   session also appear in the working 0.4.2 sessions. Open: whether the plain 0.4.3 vendor (Exynos Codec2 on, the only
   camera-adjacent change since 0.4.2) does the same; the test vendor is still on the phone.
+- 24/12/2026 (night) — **Camera reset found: a 0.4.2-0.4.3 camera regression, fixed in the adapter** (owner's tests; logs
+  in `out/logs/y2slte-camera-mcsc-fault-20261224/`). Test vendor 4 (`797ec3f4…`: the 0.4.3 vendor plus only the secure
+  provider pieces; diffed against the 0.4.3 image, only the service, the library, the VINTF fragment, the rc line and
+  `vendor_service_contexts` differ) was flashed with the owner's permission for that exact command. It reset with the
+  provider registered without vendor tags (`/data/vendor/camera/hyos_seccam_notags`), then again with the provider switched
+  off (`hyos_seccam_off`, only `internal/0` registered) on the fourth opening, so the secure provider was never the cause.
+  Every crashed boot has one MCSC M1P write (the 12 MP frame through the preview callback port) and it is the fatal one;
+  before it the adapter logged "no free anchor buffer" and the HAL got requests with `PREVIEW(0) ... CB(1)` (the plain
+  0.4.3 session and the kit run were lucky: the camera files are identical). Fix in `src/session.cpp` (root `AGENTS.md`):
+  no request of the fusion camera goes to the HAL without its anchor buffer. Bind-mounted test (adapter `9e98c51a…`): 19
+  openings, no reset, two exhaustions caught (waited 13 and 10 ms). The phone stays on test vendor 4 with `hyos_seccam_off`;
+  the bind mount ends at the next reboot, which brings back the old adapter (same bug as 0.4.3) until 0.4.4. The USB link
+  dropped several times while the owner handled the phone (uptime checked each time: not resets).

@@ -1704,6 +1704,24 @@ zoom camera), which the adapter dropped.
 - Still to do: the anchor exists only for cameras with the fusion option (the rear camera); the remaining 1:1 copy into the
   app buffer.
 
+### No request without its anchor (24/12/2026)
+
+The rear camera of 0.4.2 and 0.4.3 reset the phone about once in four openings: a kernel panic `Unrecoverable System MMU
+Fault!!` after `From [MCSC], SysMMU WRITE PAGE FAULT` on MCSC port M1P. With the anchor buffers kept until the preview copy,
+a stall of the Samsung HAL (`FUSION_BUF Failed to getBuffer`, request errors) left all 13 busy; `takeAnchor` logged "no free
+anchor buffer" and the request went to the HAL without the anchor stream. The HAL then takes the 12 MP YUV frame through
+M1P (`MCSC_PREVIEW_CALLBACK`) of the live pipe, `[Preview Stream] PREVIEW(0) ... CB(1)`, which the fusion camera never sets
+up for that size (on the slave pipe its buffers are 1872x1408), and the MCSC wrote past them. On the single cameras (front,
+ultra-wide alone) the same request shape is normal and M1P is set up.
+
+- `src/session.cpp`: `waitForAnchor` takes the anchor before any buffer of the request is registered; with none free it
+  waits up to 1 s (`kAnchorWaitMs`) for one back from the HAL (the result path wakes it, `anchorFreed_`) or out of a
+  preview copy (5 ms polls, the pins live under `gAnchorLock`), and otherwise the request fails instead of going to the HAL
+  without it. RAW requests still carry no anchor (reprocessing, 23/12). The pool is max_buffers + 4 (15 on the rear
+  camera).
+- Device (S20+, bind mount, adapter `9e98c51a…`): 19 openings of the rear, front and ultra-wide cameras with lens switches,
+  no reset, two exhaustions caught ("waited 13 ms" and "waited 10 ms for a free anchor buffer"), no failed request.
+
 ### MSCL client: QoS and context reuse (23/12/2026)
 
 `src/hwscaler.cpp` never told the driver a frame rate, so the MSCL ran at whatever INT/MIF clock the system was at. The

@@ -81,6 +81,9 @@ tester. Other models are refused by the installer.
   E-AC-3 audio/video formats.
 - **AV1 video** decodes in software only (slower in some apps).
 - **Always-on display** may light up by itself in some cases (under investigation).
+- **Camera may restart the phone (0.4.2 and 0.4.3)**: now and then, a few seconds after the rear camera opens, the phone
+  restarts by itself (the image processor writes past a buffer). Fixed in 0.4.4; until then, reopen the camera after the
+  restart.
 - **Double tap to wake**: 0.2.7 fixes it stopping at random (the touch low-power sensitivity is now set on every screen-off); confirmed working on the S20+ LTE (04/12/2026).
 - **Fingerprint after updating from 0.2.4 or older**: 0.2.5 and later use a new fingerprint
   driver (HAL), which Android sees as a new sensor. This has two known effects:

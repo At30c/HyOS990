@@ -262,3 +262,13 @@ The HyperOS 17 `services.jar` still has the HIDL face path (`sensors/face/hidl/H
 sensor is declared. Next, as a real build: the face HAL in the vendor started by init in its own SELinux domain (TEE,
 camera client, `/data/vendor_de/<user>/facedata`, uhid/input), `android.hardware.biometrics.face` feature XML,
 `config_biometric_sensors` with `1:8:255` in the product calibration, and the HyperOS Settings face enrollment.
+
+### Camera resets during the tests (24/12/2026)
+
+With test vendor 3 the camera app reset the phone (a kernel panic from the ISP). Test vendor 4 (`797ec3f4…`, the 0.4.3
+vendor plus only the secure provider pieces) added two switches in `/data/vendor/camera`: `hyos_seccam_notags` (the
+provider reports no vendor tag sections) and `hyos_seccam_off` (the service loads the library but does not start the
+provider). The reset came back with no vendor tags and with the provider off, so the secure provider is not the cause:
+it is a camera regression of 0.4.2 and 0.4.3 (a request sent to the Samsung HAL without its anchor buffer, see
+`docs/micam-adapter.md`, "No request without its anchor"), fixed in the adapter for 0.4.4. The face work can go on with
+the provider as built; the phone keeps `hyos_seccam_off` until the next face test.

@@ -8806,3 +8806,20 @@ before, none after); `tests/test_build.sh` passes.
   preinstall one or came from the Xiaomi store, and runs once per device (marker `/data/local/tmp/.hyos_ime_cleanup`,
   written when nothing failed), so a keyboard installed again later stays. Dry run on the S20+ as shell (uninstall
   replaced with echo): the three found, marker written, nothing removed. Goes into 0.4.4. `docs/miui-keyboard-bar.md`.
+- MIVI camera kernel panic, a 0.4.2-0.4.3 regression (24/12, night; `src/session.cpp`): the rear (fusion) camera reset the
+  phone about once in four openings, a kernel panic `Unrecoverable System MMU Fault!!` after `From [MCSC], SysMMU WRITE PAGE
+  FAULT` on MCSC port M1P (MCSC_PREVIEW_CALLBACK). Since the preview from the ISP (23/12) the adapter keeps the anchor buffers
+  until the MIVI preview copied them; when the Samsung HAL stalls (`FUSION_BUF Failed to getBuffer`, request errors) all 13
+  were busy, `takeAnchor` logged "no free anchor buffer" and the request went to the HAL without the anchor. The HAL then
+  takes the 12 MP YUV frame through M1P of the live pipe (`[Preview Stream] PREVIEW(0) ... CB(1)`), which the fusion camera
+  never sets up for that size (the slave pipe's M1P buffers are 1872x1408), and the MCSC wrote past its buffers. Found on
+  the S20+ with the face test vendors, which are not the cause (resets with the secure provider hidden, registered without
+  vendor tags and switched off), by comparing the crashed kernels' `last_kmsg` (ShitBootloader `/cache/shitbootloader/logs/N`)
+  with working sessions: M1P never ran on the fusion pipe there, and its one use in each crashed boot was the fatal one.
+  Fix: every request of an anchored configuration but a RAW one carries an anchor buffer (`waitForAnchor`: taken before any
+  buffer of the request is registered, waits up to 1 s for one back from the HAL or out of a preview copy, woken by the
+  results; otherwise the request fails and is not sent without it), and the pool is the HAL's max_buffers + 4 (15). Tested
+  on the S20+ by bind mount (adapter `9e98c51a…`, on test vendor 4): 19 camera openings (rear, front, ultra-wide, lens
+  switches), no reset, two pool exhaustions caught (waited 13 and 10 ms), no request failed; M1P only on the single-camera
+  pipes (front, ultra-wide alone), where the HAL sets it up. Goes into 0.4.4; 0.4.2 and 0.4.3 have the bug.
+  `docs/micam-adapter.md`, `devices/y2slte/AGENTS.md`.

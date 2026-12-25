@@ -1006,6 +1006,7 @@ private:
             device = device_;
         }
         returned_.notify_all();  // a request waiting for a buffer stops
+        anchorFreed_.notify_all();  // and one waiting for an anchor buffer
         if (device != nullptr) {
             int err = device->common.close(&device->common);
             ALOGI("camera %d: closed (%d)", id_, err);
@@ -1092,8 +1093,11 @@ private:
         anchorHandles_.clear();
         anchorBuffers_.clear();
         anchorBusy_.clear();
-        if (!anchored || !anchor_) return;
-        const uint32_t count = std::max<uint32_t>(anchor_->max_buffers, 4) + 2;
+        anchorConfigured_ = anchored && anchor_ != nullptr;
+        if (!anchorConfigured_) return;
+        // Four more than the HAL keeps in flight: one is pinned while the MIVI service copies it,
+        // and the free one used longest ago is kept for the preview graph (takeAnchor).
+        const uint32_t count = std::max<uint32_t>(anchor_->max_buffers, 4) + 4;
         for (uint32_t i = 0; i < count; ++i) {
             AHardwareBuffer_Desc d = {};
             d.width = anchor_->width;
@@ -1313,8 +1317,36 @@ private:
             out.release_fence = -1;
             return true;
         }
-        static std::atomic<int> logged{0};
-        if (!anchorHandles_.empty() && logged++ < 5) ALOGW("camera %d: no free anchor buffer", id_);
+        return false;
+    }
+
+    // An anchor buffer for a request that must carry one (`lock`, on lock_, held; released while it
+    // waits). Without the anchor, the Samsung HAL takes the frame of the full-size YUV stream
+    // through MCSC port 1 (MCSC_PREVIEW_CALLBACK) of the live pipe, which the fusion camera never
+    // sets up for 4032x3024: the MCSC writes past its buffers, a System MMU page fault and a kernel
+    // panic (24/12/2026, 0.4.2-0.4.3: "no free anchor buffer", then a request with PREVIEW(0) CB(1)
+    // and "From [MCSC], SysMMU WRITE PAGE FAULT" on [M1P]). So the request waits for a buffer to
+    // come back from the HAL or out of a preview copy, and fails when none does.
+    bool waitForAnchor(std::unique_lock<std::mutex>& lock, camera3_stream_buffer_t& out, uint32_t frame) {
+        if (takeAnchor(out)) return true;
+        const auto start = std::chrono::steady_clock::now();
+        const auto deadline = start + std::chrono::milliseconds(kAnchorWaitMs);
+        while (!closed_ && std::chrono::steady_clock::now() < deadline) {
+            // Copies unpin a buffer under gAnchorLock, without a wake-up here: a short wait.
+            anchorFreed_.wait_for(lock, std::chrono::milliseconds(5));
+            if (!closed_ && takeAnchor(out)) {
+                static std::atomic<int> logged{0};
+                if (logged++ < 10) {
+                    const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - start);
+                    ALOGW("camera %d: frame %u: waited %lld ms for a free anchor buffer", id_, frame,
+                          static_cast<long long>(waited.count()));
+                }
+                return true;
+            }
+        }
+        ALOGE("camera %d: frame %u: no free anchor buffer (%zu)%s: request failed, not sent without it", id_, frame,
+              anchorHandles_.size(), closed_ ? ", camera closed" : "");
         return false;
     }
 
@@ -1927,6 +1959,38 @@ private:
         outputs.reserve(buffers.size() + 1);  // the anchor buffer: `registered` points into outputs
         std::vector<camera3_stream_buffer_t> halOutputs;  // outputs without the mirror buffers
         std::vector<camera3_stream_buffer_t*> registered;
+        // The anchor buffer, before any buffer of the request is registered (waitForAnchor may
+        // release lock_). No anchor next to a RAW buffer: the Samsung HAL takes such a request
+        // through its RAW capture with reprocessing, where the preview output has no buffer entity
+        // (setDstBufferState "Could not find entity, pipeID(203)"), and it aborted ("reprocessing
+        // fail!!! pipeId 209") on the night burst (23/12/2026). Every other request of an anchored
+        // configuration carries one (waitForAnchor).
+        camera3_stream_buffer_t anchor = {};
+        bool anchored = false;
+        {
+            std::unique_lock lock(lock_);
+            bool rawOut = false;
+            for (const StreamBuffer& b : buffers) {
+                auto it = streams_.find(b.streamId);
+                if (it == streams_.end()) continue;
+                const int format = it->second->stream.format;
+                rawOut |= format == HAL_PIXEL_FORMAT_RAW16 || format == HAL_PIXEL_FORMAT_RAW10 ||
+                          format == HAL_PIXEL_FORMAT_RAW12 || format == HAL_PIXEL_FORMAT_RAW_OPAQUE;
+            }
+            if (rawOut && anchorConfigured_) {
+                static std::atomic<int> logged{0};
+                if (logged++ < 4) ALOGI("camera %d: frame %u: RAW request, no anchor buffer", id_, request.frameNumber);
+            }
+            if (!rawOut && anchorConfigured_) {
+                anchored = waitForAnchor(lock, anchor, request.frameNumber);
+                if (!anchored && carried && !pendingSettings_) pendingSettings_ = carried;
+            }
+            if (!rawOut && anchorConfigured_ && !anchored) {
+                lock.unlock();
+                giveBack(fromCore, companions);
+                return INTERNAL_ERROR;
+            }
+        }
         int status = OK;
         {
             std::lock_guard lock(lock_);
@@ -1951,24 +2015,12 @@ private:
                 for (auto* b : registered) unprepare(*b);
                 for (const auto& c : companions) companionFrames_.erase({request.frameNumber, c.streamId});
                 if (carried && !pendingSettings_) pendingSettings_ = carried;
+                if (anchored) {
+                    releaseAnchor(anchor.buffer);
+                    anchorFreed_.notify_all();
+                }
             } else {
-                // No anchor next to a RAW buffer: the Samsung HAL takes such a request through its
-                // RAW capture with reprocessing, where the preview output has no buffer entity
-                // (setDstBufferState "Could not find entity, pipeID(203)"), and it aborted
-                // ("reprocessing fail!!! pipeId 209") on the night burst (23/12/2026).
-                bool rawOut = false;
-                for (const auto& o : outputs) {
-                    rawOut |= o.stream != nullptr && (o.stream->format == HAL_PIXEL_FORMAT_RAW16 ||
-                                                      o.stream->format == HAL_PIXEL_FORMAT_RAW10 ||
-                                                      o.stream->format == HAL_PIXEL_FORMAT_RAW12 ||
-                                                      o.stream->format == HAL_PIXEL_FORMAT_RAW_OPAQUE);
-                }
-                if (rawOut && anchor_) {
-                    static std::atomic<int> logged{0};
-                    if (logged++ < 4) ALOGI("camera %d: frame %u: RAW request, no anchor buffer", id_, request.frameNumber);
-                }
-                camera3_stream_buffer_t anchor = {};
-                if (!rawOut && takeAnchor(anchor)) {
+                if (anchored) {
                     outputs.push_back(anchor);
                     // The preview of this frame for every core buffer of the request (and the
                     // mirror buffers, filled from the primary one).
@@ -2028,6 +2080,7 @@ private:
                 std::lock_guard lock(lock_);
                 for (auto* b : registered) unprepare(*b);
                 for (const auto& b : outputs) releaseAnchor(b.buffer);
+                anchorFreed_.notify_all();
                 mirrorFrames_.erase(request.frameNumber);
                 for (const auto& c : companions) companionFrames_.erase({request.frameNumber, c.streamId});
                 if (carried && !pendingSettings_) pendingSettings_ = carried;
@@ -2143,6 +2196,7 @@ private:
         if (!mirrorErrors.empty()) callback_->notify(mirrorErrors);
         for (int fd : fences) consumeFence(fd);
         for (const auto& [buffer, ok] : anchorsBack) anchorBack(buffer, r->frame_number, ok);
+        if (!anchorsBack.empty()) anchorFreed_.notify_all();  // a request waiting for an anchor buffer
         if (device_->common.version >= CAMERA_DEVICE_API_VERSION_3_5) {
             for (uint32_t i = 0; i < r->num_physcam_metadata; ++i) {
                 PhysicalCameraMetadata p;
@@ -2295,6 +2349,11 @@ private:
     std::vector<char> anchorBusy_;
     std::vector<uint64_t> anchorUsed_;  // when each anchor buffer was last handed to the HAL (takeAnchor)
     uint64_t anchorUseCount_ = 0;
+    // The configuration has the anchor stream: every request but a RAW one carries an anchor
+    // buffer (waitForAnchor), or fails. anchorFreed_ (on lock_): an anchor buffer came back.
+    bool anchorConfigured_ = false;
+    std::condition_variable anchorFreed_;
+    static constexpr int kAnchorWaitMs = 1000;
     // Mirror YUV streams of a seamless zoom camera (configureStreams; lock_): kept out of the HAL,
     // filled with a copy of the primary stream's frame. mirrorFrames_: frame -> its mirror buffers.
     int32_t primaryYuv_ = -1;
