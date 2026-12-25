@@ -1034,3 +1034,5 @@ newest last.
   direct reclaim per 22 s, half of the SystemUI frames janky; 19 % after); live on the phone. Each return home allocates
   about 20 full-screen 18.3 MB buffers (launcher and its quicksearchbox and personalassistant overlay windows). The phone
   keeps `debug.hwui.renderer=skiagl` (SystemUI restarted on OpenGL for a test) until its next reboot.
+  Long SystemUI frames = the Mali driver reclaiming memory inside `vkQueueSubmit`; `watermark_scale_factor` 200 (live
+  now, in `Memory reclaim for zram`) cut the frames over 50 ms from 43 to 13 under pressure.

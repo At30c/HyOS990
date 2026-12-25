@@ -81,7 +81,8 @@ The battery was at 36-44 C (later runs hotter, so the trend is not a cooling eff
 grew while the janky frames and the direct reclaim fell; PSI counts kswapd reclaim as a memory stall, and that run
 swapped more (1.3 M swap-ins). Module `platforms/exynos990/port/vendor/Memory reclaim for zram`: the vendor line becomes
 swappiness 160 and `watermark_scale_factor` 100 (the gap HyperOS can also set through its
-`vendor.watermark_scale_factor` trigger in `init.rc`). Live on the phone until its next reboot.
+`vendor.watermark_scale_factor` trigger in `init.rc`); raised to 200 after the Hyper Island traces below. Live on the
+phone until its next reboot.
 
 ## Hyper Island traces (25/12, afternoon)
 
@@ -111,6 +112,14 @@ sched, frequency, atrace gfx/view/wm and the SurfaceFlinger frame timeline; `tra
 - **HWUI Vulkan.** The LineageOS y2s vendor sets `ro.hwui.use_vulkan=true` (the M21s vendor does not, OpenGL there).
   SystemUI on `skiagl` (live, SystemUI restarted): launcher janky frames 24 -> 14 %, the island frames slower (13.5 ->
   17.4 ms) and more SystemUI CPU; not conclusive, not kept.
+- **The long frames are the Mali driver reclaiming memory.** The SystemUI frames over 50-100 ms (the visible stutter)
+  are spent in `vkQueueSubmit` on the RenderThread, asleep, while the driver thread `mali-cmar-backe` of the same process
+  is in direct reclaim (650 ms of it inside 1.6 s of long submits): the GPU needs pages for the frame, the Mali device
+  pool (`/sys/devices/platform/18500000.mali/mem_pool_size`, max 16384 pages) was down to 6 pages, so every allocation
+  went to the kernel. The count of long frames follows the direct reclaim in SystemUI (2.5 s -> 43 frames over 100 ms;
+  0.15 s -> 1-12). `watermark_scale_factor` 100 vs 200 alternated: under pressure SystemUI frames over 50 ms 43 vs 13,
+  launcher 23 vs 5, direct reclaim in both 613 vs 106 ms per 22 s; once lmkd at 1 GB had cleared the excess, both were
+  smooth (7 vs 2, no reclaim). `Memory reclaim for zram` now writes 200 (low about 200 MB, high about 360 MB free).
 - Also seen: the Samsung sensors HAL `HubConnection` thread uses 2-4 s of a little core per 22 s.
 
 ## Still open

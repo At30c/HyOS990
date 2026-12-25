@@ -8858,3 +8858,6 @@ before, none after); `tests/test_build.sh` passes.
   1440x3200 buffers (launcher and its two invisible overlay windows, 18.3 MB each) in 150 ms; FHD+ not measured yet. The
   LineageOS power HAL keeps EMS in power-scenario mode outside the touch boost, and the vendor sets HWUI Vulkan; neither
   change helped measurably. `docs/hyperos-perf/memory.md`, "Hyper Island traces".
+  The long SystemUI frames (50-190 ms) sleep in `vkQueueSubmit` while the Mali driver thread reclaims memory (its pool
+  was empty); `watermark_scale_factor` 100 vs 200 alternated under pressure: SystemUI frames over 50 ms 43 vs 13, launcher
+  23 vs 5; `Memory reclaim for zram` now writes 200.

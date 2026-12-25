@@ -11,12 +11,16 @@
 # init.exynos990.rc: "sswap -d 10 -x 160 -y 130"). 160 measured best of 60, 100 and 160.
 #
 # watermark_scale_factor: the default 10 (0.1 % of RAM) left a 7.6 MB gap between the low and high watermarks, so
-# kswapd woke for tiny batches and apps fell into direct reclaim; 100 (1 %, the gap HyperOS can also set through its
-# vendor.watermark_scale_factor trigger in init.rc) halved the direct reclaim stalls. Written after swappiness;
-# the AOSP extra_free_kbytes (from the screen size) still adds to both watermarks.
+# kswapd woke for tiny batches and apps fell into direct reclaim; 100 (1 %) halved the direct reclaim stalls of the
+# launch benchmark. The Hyper Island traces then showed the long SystemUI frames (50-190 ms) inside vkQueueSubmit while
+# the Mali driver thread reclaimed memory for its pages (its 64 MB pool was empty): every return home allocates about
+# 20 full-screen buffers at once. 200 (2 %; low about 200 MB, high about 360 MB free with the AOSP extra_free_kbytes
+# from the screen size) cut the SystemUI frames over 50 ms from 43 to 13 and the launcher ones from 23 to 5 under
+# pressure. HyperOS can also set it through its vendor.watermark_scale_factor trigger in init.rc. Written after
+# swappiness.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
-swappiness=160 wsf=100
+swappiness=160 wsf=200
 rc=$HYOS_PARTITION_DIR/etc/init/init.exynos990.rc
 [[ -f $rc ]] || fail 'init.exynos990.rc missing.'
 grep -q 'HYOS990-RECLAIM' "$rc" && fail 'reclaim edit already present (applied twice?)'
@@ -27,7 +31,7 @@ n=$(grep -c 'swappiness\|watermark_scale_factor' "$rc" || true)
 awk -v s="$swappiness" -v w="$wsf" '
     $0 == "    write /proc/sys/vm/swappiness 60" {
         print "    # HYOS990-RECLAIM: zram reclaim (vendor wrote 60 over the HyperOS 100): swappiness as the stock"
-        print "    # Samsung sswap, kswapd watermark gap of 1 % of RAM."
+        print "    # Samsung sswap, kswapd watermark gap of 2 % of RAM."
         print "    write /proc/sys/vm/swappiness " s
         print "    write /proc/sys/vm/watermark_scale_factor " w
         next
