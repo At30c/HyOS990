@@ -18,3 +18,8 @@ f586f4048148adb87cc33ef52c66118334d9f4a82b798fc850ab4259826a6a99  system/system/
 d450009b1f8c47635fddb89450036c85a775e4cdf906419e3e5f10ba4058c773  system/system/lib64/android.frameworks.cameraservice.device@2.1.so
 6c18cf47aad41c7daf1c8bdfd658da12e9b68435126290afcae05df09d578e0b  system/system/lib64/android.frameworks.cameraservice.service@2.0.so
 bec3fb2fea0c4e038a0043fa636ad9cf4cb6ec6e013eea2d32c1c7f255776269  system/system/lib64/android.frameworks.cameraservice.service@2.1.so
+# The VNDK the stock vendor links (ro.vndk.version current = 33): the face HAL was built against its
+# libstagefright_foundation (AHandler/AMessage); the LineageOS one has another layout and the HAL read a
+# corrupt FaceRecognizer pointer on the first enrollment (25/12/2026). The module takes only that library
+# out of the APEX payload.
+a14490f69d13f34d8f9f9bc91f07d8d5cbe9bdd2cfb95f50d8fb0aeae6a48d6e  system/system/apex/com.android.vndk.current.apex
