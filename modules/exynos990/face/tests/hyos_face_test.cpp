@@ -10,7 +10,9 @@
 //       libc++, libhidlbase, libutils, liblog, libcutils, libbase and the vendor android.hardware.biometrics.face@1.0.so>
 // Run as root: LD_LIBRARY_PATH=/vendor/lib64:/system/lib64 ./hyos_face_test enumerate|id|auth [SECONDS]
 // HyOS990: test client for a HIDL android.hardware.biometrics.face@1.0 HAL (the Samsung face service on the S20+).
-// Usage: hyos_face_test enumerate | id | auth [SECONDS]
+// Usage: hyos_face_test enumerate | id | auth [SECONDS] | enroll [SECONDS]
+// enroll sends a hardware auth token built here (the generated challenge, an invalid HMAC): it shows how far
+// the HAL goes before the token check, not a real enrollment.
 // By At30c, Apache-2.0.
 #include <android/hardware/biometrics/face/1.0/IBiometricsFace.h>
 #include <hidl/HidlTransportSupport.h>
@@ -18,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <unistd.h>
+#include <vector>
 
 using android::sp;
 using android::hardware::hidl_string;
@@ -83,12 +86,25 @@ int main(int argc, char **argv) {
     } else if (!strcmp(mode, "auth")) {
         Return<Status> s = face->authenticate(0);
         printf("authenticate: %s\n", s.isOk() ? status_name(s) : s.description().c_str());
+    } else if (!strcmp(mode, "enroll")) {
+        uint64_t challenge = 0;
+        face->generateChallenge(60, [&](const OptionalUint64 &r) {
+            printf("generateChallenge: %s %llu\n", status_name(r.status), static_cast<unsigned long long>(r.value));
+            challenge = r.value;
+        });
+        // hw_auth_token_t: version, challenge, user_id, authenticator_id, authenticator_type (big endian),
+        // timestamp (big endian), hmac[32]: 69 bytes.
+        std::vector<uint8_t> hat(69, 0);
+        memcpy(&hat[1], &challenge, sizeof(challenge));
+        hat[28] = 1;  // HW_AUTH_PASSWORD, big endian
+        Return<Status> s = face->enroll(hat, static_cast<uint32_t>(seconds), hidl_vec<Feature>());
+        printf("enroll: %s\n", s.isOk() ? status_name(s) : s.description().c_str());
     } else {
         fprintf(stderr, "unknown mode %s\n", mode); return 2;
     }
     fflush(stdout);
     sleep(seconds);
-    if (!strcmp(mode, "auth")) {
+    if (!strcmp(mode, "auth") || !strcmp(mode, "enroll")) {
         Return<Status> c = face->cancel();
         printf("cancel: %s\n", c.isOk() ? status_name(c) : c.description().c_str());
         sleep(2);

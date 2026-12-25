@@ -238,3 +238,27 @@ or "no secure camera provider"). The second test vendor (`out/face-vendor/y2slte
 fragment for `ICameraProvider/internal/1` version 1 (`hyos990-seccam.xml`), the interface line in
 `hyos990-micam.rc` and `...ICameraProvider/internal/1 u:object_r:hal_camera_service:s0` in
 `vendor_service_contexts` (plat only maps `internal/0`).
+
+### Secure camera provider on the phone (24/12/2026)
+
+Test vendors 2 (`d1795937…`, camera id 100) and 3 (`4f19b18a…`, id 10) flashed with the owner's go-ahead, block device
+checked each time. `hyos_micam_service` logged `200 Samsung vendor tags in 14 sections`, `serving HAL camera 5 as
+device@1.1/internal/10 (facing 1)` and `registered ...ICameraProvider/internal/1`; cameraserver: `Camera provider
+...internal/1 ready with 1 camera devices`, while the public camera count stays 6 and the MIVI camera app still lists
+`[0, 1, 2, 3, 4, 5]` (the secure camera is hidden from apps). No new crash.
+
+With id 100 the face service saw 7 cameras but skipped it: `CameraSearchTag::skipCameraID` drops ids above 19
+(`stoi(id) > 19`). With id 10 (`ExynosConfigFactory: secureRGBConfig`): `[tag=1] add camera 1`, `[tag=1] add camera
+10`, `[tag=2] add camera 10`, `[tag=3] add camera 10`, `camera id 10 is usable`.
+
+`hyos_face_test` now has `enroll [SECONDS]` (generateChallenge, then enroll with a token built in the client: the
+challenge, an invalid HMAC). `auth` stops at `retrieveSecureUserID is failed` (nothing enrolled); `enroll` reaches
+the TA, which refuses the token in `sec_fr_engine_init_enroll` (return -2011) before any camera is opened. A real
+enrollment needs a token signed by the gatekeeper, that is the framework flow (PIN confirmation, then the face
+enrollment of Settings).
+
+The HyperOS 17 `services.jar` still has the HIDL face path (`sensors/face/hidl/HidlToAidlSensorAdapter`,
+`android.hardware.biometrics.face.V1_0.IBiometricsFace`), so the framework can drive the Samsung HIDL service once the
+sensor is declared. Next, as a real build: the face HAL in the vendor started by init in its own SELinux domain (TEE,
+camera client, `/data/vendor_de/<user>/facedata`, uhid/input), `android.hardware.biometrics.face` feature XML,
+`config_biometric_sensors` with `1:8:255` in the product calibration, and the HyperOS Settings face enrollment.
