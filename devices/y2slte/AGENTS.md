@@ -1046,3 +1046,7 @@ newest last.
 - 25/12/2026 — Face removal and a new enrollment under enforcing work (test vendor 7) after a `services.jar` fix for
   the stuck face queue (skipped challenge revoke); the phone now runs the test `services.jar` `7fb9219d…`
   (`/data/local/tmp/services4.jar`, bind mount until the next reboot).
+- 25/12/2026 — Enrollment preview and the HyperOS enrollment success screen work (owner's tests, test vendor 7,
+  live `services.jar` `ca575393…` from `/data/local/tmp/services9.jar` and the allocator rule added with `ksud sepolicy`,
+  both until the next reboot): preview inside the ring circle, the ring runs its five segments and the success screen
+  appears. The phone has a face enrolled.

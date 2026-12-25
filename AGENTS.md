@@ -8886,3 +8886,16 @@ before, none after); `tests/test_build.sh` passes.
   `onChallengeRevoked` (checked against a clean decode). Tested live on test vendor 7 with the bind-mounted
   `services.jar`: removal, then a new enrollment under enforcing (`Enrolled! Modality: face`, 2.6 s).
   `docs/face-unlock.md`.
+- Face unlock enrollment preview and enrollment screen (25/12, owner's tests): `Samsung SehLights compatibility`
+  gains `HyosSehFace` (Java source in `java/src`, built against compile-only stubs by `java/build.sh` into `smali/`;
+  `compile.sh` copies the smali, swaps `IBiometricsFace.setCallback` in `HidlToAidlSessionAdapter` for
+  `HyosSehFace.setCallback` and hands it the preview `Surface` of the aidl `FaceEnrollClient`; the class count check
+  counts the new classes). It registers the callback through the Samsung `sehSetCallback` (transaction 15; read from
+  the stock S20+ `services.jar`), without which the HAL makes no preview, answers the two-way preview callbacks 8
+  and 10, draws the 640x480 NV21 frames on the Surface (mirrored, rotated, clipped to the ring circle, portrait
+  mapping for the 640x480 buffer of the portrait view), and sends the HyperOS screen the Xiaomi "face in the frame"
+  code 19 (vendor acquired code) before the first enrollment result: without it the screen stayed in its detect
+  step, its first ring segment (no end listener) froze the ring, and no success screen came. The face module
+  `apply.sh` adds `hal_allocator_client` (HIDL memory allocator and mapper of the frames). Tested live on test
+  vendor 7 (bind-mounted `services.jar`, allocator rule added with `ksud sepolicy`): preview inside the circle,
+  ring through its five segments and the success screen; not built. `docs/face-unlock.md`.

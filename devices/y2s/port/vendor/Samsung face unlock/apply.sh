@@ -14,9 +14,11 @@
 # this vendor: TEEGRIS (tz_user_device, tee_device, tee_efs_file, vendor.tzdaemon), the secure memory,
 # the camera client (cameraserver, the HIDL token manager for the image reader's producer, the graphics
 # mapper; graphics allocator client through halclientdomain + hal_graphics_allocator_client, as the
-# hal_client_domain macro does: the platform neverallows let only those domains find the allocator),
-# the face data directory (the HAL keeps a backup directory, bk, in it) and the
-# camera properties; plus ro.vendor.hyos.face_dev (props.txt), its own type vendor_hyos_face_prop. The
+# hal_client_domain macro does: the platform neverallows let only those domains find the allocator; and
+# hal_allocator_client, the HIDL memory allocator and mapper of the enrollment preview frames: without it
+# every frame failed, "ashmem alloc fail"), the face data directory (the HAL keeps a backup directory, bk,
+# in it) and the camera properties; plus ro.vendor.hyos.face_dev (props.txt), its own type
+# vendor_hyos_face_prop. The
 # first enrollment and unlock (25/12/2026) ran with the domain permissive; the kernel dropped most AVCs
 # (rate limit), so the stock recipe is the reference and the domain is enforcing.
 # Platform types carry the vendor policy version.
@@ -34,7 +36,7 @@ for t in cameraserver fwk_camera_hwservice hidl_token_hwservice hal_graphics_map
          face_vendor_data_file exported_camera_prop camera_config_prop vendor_init; do
     grep -q "[( ]${t}_$v[) ]" "$sel/plat_pub_versioned.cil" || fail "platform type missing: ${t}_$v"
 done
-for a in halclientdomain hal_graphics_allocator_client; do
+for a in halclientdomain hal_graphics_allocator_client hal_allocator_client; do
     grep -q "(typeattribute $a)" "$sel/plat_pub_versioned.cil" || fail "platform attribute missing: $a"
 done
 for t in hal_face_default hal_face_default_exec tz_user_device secmem_device hal_camera_default \
@@ -61,6 +63,7 @@ sed "s/@V@/$v/g" >> "$cil" <<'CIL'
 (allow hal_face_default hal_graphics_mapper_hwservice_@V@ (hwservice_manager (find)))
 (typeattributeset halclientdomain (hal_face_default))
 (typeattributeset hal_graphics_allocator_client (hal_face_default))
+(typeattributeset hal_allocator_client (hal_face_default))
 (allow hal_face_default cameraserver_@V@ (binder (call transfer)))
 (allow cameraserver_@V@ hal_face_default (binder (call transfer)))
 (allow hal_face_default cameraserver_@V@ (fd (use)))

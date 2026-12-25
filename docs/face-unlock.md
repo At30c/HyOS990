@@ -436,8 +436,43 @@ On vendor 7 the owner then deleted the face and enrolled again with the revoke f
 new enrollment under enforcing (15 to 100 % in 2.6 s, `Enrolled! Modality: face`); only reads of a `system_prop` and a
 `vendor_hwc_prop` were denied, without effect.
 
-Open: the HyperOS enrollment screen shows no preview
-and its progress animation stays at step 0 of 5 (the Samsung HAL offers `sehConfigurePreview` and
-`sehOnPreviewFrame`, preview frames made by the TA, to be bridged in `services.jar` onto the `Surface` HyperOS passes);
-the Samsung hint codes 1012 and 1014 reach HyperOS raw ("helpCode: 2012") and need a mapping to AOSP acquired codes;
-a build with the system and vendor changes; the M21s.
+## Enrollment preview and the HyperOS enrollment screen (25/12/2026)
+
+`services.jar` gains `HyosSehFace` (source in `Samsung SehLights compatibility/java/src`, built by `java/build.sh`
+against compile-only stubs with javac, d8 and apktool into `smali/`; `compile.sh` only copies the smali).
+
+**Preview.** The Samsung HAL builds a preview (frames made by the SEC_FR TA from the secure camera frames) only for a
+callback registered through `ISehBiometricsFace.sehSetCallback` (transaction 15): with the AOSP `setCallback` its
+preview manager logs `createPreviewManager : don't need Preview`. The interface was read from the stock SM-G986B
+`services.jar` (G986BXXSDEVB1): `ISehBiometricsFaceClientCallback` adds 8 `sehOnPreviewUpdated` (byte vector), 9
+`sehOnAuthenticated` (oneway) and 10 `sehOnPreviewFrame` (shared memory); 8 and 10 carry width, height, format and
+orientation, are two-way, and the HAL aborts on a missing reply status ("Failed HIDL return status not checked").
+`HidlToAidlSessionAdapter` now calls `HyosSehFace.setCallback`, which registers a wrapper of the AOSP callback converter
+through `sehSetCallback` (and falls back to `setCallback`); the aidl `FaceEnrollClient` hands it the preview
+`Surface` HyperOS passes to `FaceManager.enroll` (`obtainSurfaceHandlesIfNeeded`, cleared in
+`releaseSurfaceHandlesIfNeeded`). Frames are 640x480 NV21 (format 35, 460800 bytes), orientation 270; they are drawn
+on a thread of their own, mirrored, rotated and clipped to the circle inside the screen's ring (43 % of the shorter
+side). HyperOS sizes the buffer 640x480 (`setFixedSize`) for a portrait view; its own HAL queues landscape frames with
+a buffer transform, which a Canvas cannot set, so the drawing is done in a portrait space mapped onto the buffer (the
+first try came out as a tall ellipse). Properties for tests: `debug.hyos.face_preview.rotation`, `.mirror`,
+`.swap_uv`, `.circle`, `.portrait`. The frames need the HIDL memory allocator: `apply.sh` adds `hal_allocator_client`
+to `hal_face_default` (without it every frame logged `ashmem alloc fail`).
+
+**Enrollment screen.** The HyperOS screen (`MiuiNormalCameraMultiFaceInput$NewMultiFaceEnrollFragment`, Settings)
+stays in its "position your face in the frame" step, showing no hint, until it gets the Xiaomi help code 19 (help
+`1019` from FaceManager, a vendor acquired code 19). That code runs `enterFaceInputStepAnimation`, which plays the
+first ring segment and moves the step to 1. The other segments have an end listener that moves the ring on and, after
+the fifth one, plays the success screen. The first segment has no listener: progress that arrives before code 19 plays
+it at step 0 and the ring never moves again, which is what happened with the Samsung HAL (progress 85 → 0, screen
+stuck, no success screen). `HyosSehFace`'s callback now sends a vendor acquired code 19 before the first enrollment
+result of each enrollment (reset by a new preview surface, the last result or an error). The Samsung hints 1012
+(`helpCode: 2012`) and 1014 reach the screen as Xiaomi codes 1012/1014, which it shows as its default "keep the face
+in the frame" title.
+
+Tested on the S20+ (test vendor 7, `services.jar` bound live, allocator rule added live with `ksud sepolicy`):
+the preview shows inside the circle with the right orientation and colors, and with code 19 the screen enters the
+input step, the ring runs its five segments (`endFaceInputProgressAnimation` up to step 5) and the success screen
+appears; the owner finished the enrollment from it. The HAL still reads a few property areas it is not allowed
+(`system_prop`, `vendor_hwc_prop`, `vendor_frc_prop`, `persist_debug_prop`), without effect.
+
+Open: a build with the system and vendor changes (0.4.4); the M21s.

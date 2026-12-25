@@ -174,6 +174,28 @@ perl -0777 -pe '
   $n == 1 or die "Expected one face HIDL onAuthenticated ($n)\n";
 ' "$face_cb" > "$face_cb.new" || fail 'Face HIDL empty token edit failed.'
 mv -- "$face_cb.new" "$face_cb"
+# Face enrollment preview (java/src/.../HyosSehFace.java, regenerated into smali/ by java/build.sh): the Samsung HAL
+# makes preview frames only for a callback registered with ISehBiometricsFace.sehSetCallback, which HyosSehFace
+# does in place of setCallback (falling back to it), and draws the frames on the preview Surface HyperOS passes to
+# FaceEnrollClient (taken in obtainSurfaceHandlesIfNeeded, dropped in releaseSurfaceHandlesIfNeeded). Its callback
+# also sends the HyperOS enrollment screen the Xiaomi "face in the frame" code 19 (vendor acquired code) before the
+# first enrollment result, without which the screen never leaves its detect step nor shows the success screen.
+mkdir -p -- "$dex_dir/com/android/server/biometrics/sensors/face/hidl"
+[[ -z $(find "$work" -path '*/face/hidl/HyosSehFace*.smali') ]] || fail 'HyosSehFace already exists in the input services.jar.'
+cp -- "$HYOS_MODULE_DIR"/smali/HyosSehFace*.smali "$dex_dir/com/android/server/biometrics/sensors/face/hidl/"
+perl -0777 -pe '
+  my $n = s{invoke-interface \{(v\d+), (v\d+)\}, Landroid/hardware/biometrics/face/V1_0/IBiometricsFace;->setCallback\(Landroid/hardware/biometrics/face/V1_0/IBiometricsFaceClientCallback;\)Landroid/hardware/biometrics/face/V1_0/OptionalUint64;}{invoke-static {$1, $2}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->setCallback(Landroid/hardware/biometrics/face/V1_0/IBiometricsFace;Landroid/hardware/biometrics/face/V1_0/IBiometricsFaceClientCallback;)Landroid/hardware/biometrics/face/V1_0/OptionalUint64;}g;
+  $n == 1 or die "Expected one face HIDL setCallback ($n)\n";
+' "$face_hidl" > "$face_hidl.new" || fail 'Face HIDL Samsung callback edit failed.'
+mv -- "$face_hidl.new" "$face_hidl"
+face_enroll=$(find "$work" -path '*/com/android/server/biometrics/sensors/face/aidl/FaceEnrollClient.smali')
+[[ -f $face_enroll ]] || fail 'face FaceEnrollClient missing or repeated.'
+perl -0777 -pe '
+  my $a = s{(^\.method private obtainSurfaceHandlesIfNeeded\(\)V\n    \.locals \d+\n)}{$1\n    iget-object v0, p0, Lcom/android/server/biometrics/sensors/face/aidl/FaceEnrollClient;->mPreviewSurface:Landroid/view/Surface;\n\n    invoke-static {v0}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->setPreviewSurface(Landroid/view/Surface;)V\n}m;
+  my $b = s{(^\.method private releaseSurfaceHandlesIfNeeded\(\)V\n    \.locals \d+\n)}{$1\n    const/4 v0, 0x0\n\n    invoke-static {v0}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->setPreviewSurface(Landroid/view/Surface;)V\n}m;
+  ($a == 1 && $b == 1) or die "FaceEnrollClient surface methods not in the expected shape ($a/$b)\n";
+' "$face_enroll" > "$face_enroll.new" || fail 'Face preview surface edit failed.'
+mv -- "$face_enroll.new" "$face_enroll"
 
 grep -q 'const/16 v1, 0x1e6' "$light" || fail 'Input scale 486 missing.'
 grep -q 'const/16 v2, 0x1e6' "$light" || fail 'Upper limit 486 missing.'
@@ -185,9 +207,11 @@ printf -- '- Rebuilding services.jar with SehLights...\n' >&2
 apktool b -q --copy-original -o "$out_jar" "$work" >&2
 "$HYOS_SIGN_APK" align "$out_jar" 2>/dev/null || fail 'services.jar alignment failed.'
 classes_after=$("$ROOT/scripts/dex_info.sh" "$out_jar" --classes)
-# HyosSehLights and HyosTouchPower (HyosFodTouch and its Action left on 02/12/2026).
-(( classes_after == classes_before + 2 )) || \
-    fail "Rebuild: expected $((classes_before + 2)) classes, got $classes_after."
+# HyosSehLights and HyosTouchPower (HyosFodTouch and its Action left on 02/12/2026), and HyosSehFace with its
+# Callback and preview Runnable (25/12/2026).
+added=$(( 2 + $(find "$HYOS_MODULE_DIR/smali" -name 'HyosSehFace*.smali' | wc -l) ))
+(( classes_after == classes_before + added )) || \
+    fail "Rebuild: expected $((classes_before + added)) classes, got $classes_after."
 unzip -Z1 "$out_jar" | grep -x 'META-INF/MANIFEST.MF' >/dev/null || \
     fail 'rebuilt services.jar without META-INF/MANIFEST.MF.'
 
