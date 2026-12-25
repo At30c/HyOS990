@@ -57,29 +57,45 @@ parsed again before the write, the rest of the partition zeroed, nothing written
 done, the first original kept, read back after the write (previous contents written back on a
 mismatch).
 
-`platforms/exynos990/port/vendor/HyperOS splash logo` installs the tool and `logo.jpg` in the vendor and
-the `hyos_splash` service (own SELinux domain): once per boot, after `boot_completed`,
+The installers write it, as they write the other partitions (owner's choice, 25/12/2026), with the same
+command on the phone's own up_param:
 
 ```
-hyos_up_param apply /dev/block/by-name/up_param --set logo.jpg=/vendor/etc/hyos990/splash/logo.jpg \
-    --remove svb_orange.jpg --remove booting_warning.jpg --backup /mnt/rescue/hyos990-boot/up_param_orig.bin
+hyos_up_param apply /dev/block/by-name/up_param --set logo.jpg=<logo.jpg> \
+    --remove svb_orange.jpg --remove booting_warning.jpg --backup <dir>/up_param_orig.bin
 ```
 
-with its report in the kernel log (`dmesg | grep hyos_up_param`). The same path serves a clean install
-and an OTA update: the splash shows from the boot after the first one. Without prism mounted the backup
-cannot be made and nothing is written. The recovery ZIP does not touch up_param.
+1. **Recovery ZIP** (`scripts/package.sh`): it carries `hyos_up_param` and `splash_logo.jpg` (from the
+   vendor of the port) and runs them in the recovery right after boot and dtbo. The backup goes to prism
+   when it is already the `hyos_rescue` ext4, otherwise to CACHE (`/cache/hyos990/up_param_orig.bin`).
+   The splash shows from the first boot. A failure only prints a line ("the system writes it at boot")
+   and the installation goes on.
+2. **A/B OTA postinstall** (`system/bin/hyos_kernel_slot` of `port/system/Kernel slots for the
+   ShitBootloader`): after copying the slot kernel to prism it runs the tool and the logo of the new
+   system (`platforms/exynos990/port/system/HyperOS splash logo`), before the reboot. A failure only warns
+   (failing would cancel the update). Postinstall runs under the policy of the system being updated, so
+   this works from updates made on 0.4.4 or later (its vendor policy gives postinstall up_param); an
+   update from 0.4.3 cannot open the partition.
+3. **Boot fallback**: `platforms/exynos990/port/vendor/HyperOS splash logo` keeps the `hyos_splash`
+   service (own SELinux domain) for that first update: once per boot, after `boot_completed`, the vendor
+   copy of the tool writes up_param only when it does not hold the splash yet (prism backup; without
+   prism nothing is written), with its report in the kernel log (`dmesg | grep hyos_up_param`). After an
+   installer has written it, the service finds nothing to do.
 
-SELinux: `hyos_splash` reads `vendor_configs_file`, opens `up_param_block_device` through the
-`block_device` link (read, write, ioctl for BLKGETSIZE64), writes the backup in `hyos_kernel_slot_file`
-(`/mnt/rescue/hyos990-boot`) and the kernel log through init's descriptor. Compiled with `secilc` on the
-policy of face test vendor 7: the same 17 neverallow failures as without it; its search on the
-`/mnt/rescue` `cache_file` joins the existing failure of domain.te:1151 that `hyos_rescue` already has
-(vendor domains on core data directories).
+SELinux (vendor module): `hyos_splash` reads `vendor_configs_file`, opens `up_param_block_device` through
+the `block_device` link (read, write, ioctl for BLKGETSIZE64), writes the backup in `hyos_kernel_slot_file`
+(`/mnt/rescue/hyos990-boot`) and the kernel log through init's descriptor; `postinstall` gets the same
+link and `up_param_block_device` (its prism rules come from the rescue module; it runs system files of the
+new system, `system_file`, without a transition). Compiled with `secilc` on the policy of face test
+vendor 7: the same 17 neverallow failures as without it; the search of `hyos_splash` on the `/mnt/rescue`
+`cache_file` joins the existing failure of domain.te:1151 that `hyos_rescue` already has (vendor domains
+on core data directories).
 
 ## Going back
 
 The original is in prism: `dd if=/mnt/rescue/hyos990-boot/up_param_orig.bin of=/dev/block/by-name/up_param`
-as root (the service would write the splash again on the next boot: disable the module first), or
+as root (the boot fallback and the next update would write the splash again: disable both splash modules
+first), or
 Heimdall `--UP_PARAM` in Download mode, or the BL of a stock firmware.
 
 ## Checks
@@ -97,4 +113,7 @@ Heimdall `--UP_PARAM` in Download mode, or the BL of a stock firmware.
   `1d2c9ab9…`), wrote and read back the partition (identical to the image computed on the PC, `8dd4e943…`), and
   after a reboot S-Boot drew the new splash. The owner found the bottom block small and too high; it was
   enlarged and moved down until the head stands on the bottom edge.
-- Not tested yet: the hyos_splash service and its SELinux domain (needs a build with the module).
+- `tests/test_package.sh` passed with the ZIP step; the generated edify passes the package checker;
+  `sh -n` on the postinstall.
+- Not tested yet: the recovery ZIP step, the postinstall step and the boot fallback with their SELinux
+  rules (need a build with the modules).

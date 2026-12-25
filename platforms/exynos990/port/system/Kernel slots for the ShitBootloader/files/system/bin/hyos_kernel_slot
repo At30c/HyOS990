@@ -8,17 +8,36 @@
 # Builds before 0.2.4 have no prism rules for postinstall, so a write failure only warns: failing
 # here would cancel the whole update ("Optimizing system" in the Updater), and the new system copies
 # its own kernel to prism at boot (vendor/Xiaomi rescue partition on prism, kernel-slot).
-src=${0%/bin/*}/etc/hyos990/boot_slot.img
+# Since 25/12/2026 it also writes the boot splash of the new system to up_param (port/system/HyperOS
+# splash logo, docs/splash-logo.md), with the same rule: only a warning when it fails. Builds before
+# 0.4.4 do not let postinstall open up_param; the new system's hyos_splash service does it at boot.
+sys=${0%/bin/*}
+src=$sys/etc/hyos990/boot_slot.img
 case $1 in 0) s=a ;; 1) s=b ;; *) echo "hyos_kernel_slot: unknown target slot '$1'" >&2; exit 1 ;; esac
-# A build without the kernel slot feature ships an empty placeholder: nothing to do.
-[ -s "$src" ] || exit 0
-# prism not mounted: nothing to update (a plain boot.img does not use it).
-grep -q ' /mnt/rescue ext4 ' /proc/mounts || exit 0
-warn() { echo "hyos_kernel_slot: $*; the kernel of slot $s was not written to prism" >&2; exit 0; }
-dir=/mnt/rescue/hyos990-boot dst=/mnt/rescue/hyos990-boot/boot_$s.img
-mkdir -p $dir || warn "cannot create $dir"
-cat "$src" > $dst.tmp && sync && mv $dst.tmp $dst && sync || { rm -f $dst.tmp; warn "copy failed"; }
-chmod 0600 $dst
-cmp -s "$src" $dst || { rm -f $dst; warn "the copy differs"; }
-echo "hyos_kernel_slot: kernel for slot $s written to prism"
+
+kernel_slot() {
+    # A build without the kernel slot feature ships an empty placeholder: nothing to do.
+    [ -s "$src" ] || return 0
+    # prism not mounted: nothing to update (a plain boot.img does not use it).
+    grep -q ' /mnt/rescue ext4 ' /proc/mounts || return 0
+    dir=/mnt/rescue/hyos990-boot dst=/mnt/rescue/hyos990-boot/boot_$s.img
+    mkdir -p $dir || { kwarn "cannot create $dir"; return 0; }
+    cat "$src" > $dst.tmp && sync && mv $dst.tmp $dst && sync || { rm -f $dst.tmp; kwarn "copy failed"; return 0; }
+    chmod 0600 $dst
+    cmp -s "$src" $dst || { rm -f $dst; kwarn "the copy differs"; return 0; }
+    echo "hyos_kernel_slot: kernel for slot $s written to prism"
+}
+kwarn() { echo "hyos_kernel_slot: $*; the kernel of slot $s was not written to prism" >&2; }
+
+splash() {
+    tool=$sys/bin/hyos_up_param logo=$sys/etc/hyos990/splash/logo.jpg
+    [ -x "$tool" ] && [ -s "$logo" ] || return 0
+    # The first original goes to prism; without prism the tool writes nothing.
+    "$tool" apply /dev/block/by-name/up_param --set logo.jpg="$logo" --remove svb_orange.jpg \
+        --remove booting_warning.jpg --backup /mnt/rescue/hyos990-boot/up_param_orig.bin >&2 ||
+        echo "hyos_kernel_slot: boot splash not written to up_param (the new system writes it at boot)" >&2
+}
+
+kernel_slot
+splash
 exit 0

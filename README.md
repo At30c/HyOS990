@@ -177,7 +177,8 @@ Boot splash for the Samsung bootloader (`up_param` `logo.jpg`, [docs/splash-logo
 bash scripts/up_param_build.sh y2slte   # out/up_param/y2slte/current: vendor/bin/hyos_up_param, vendor/etc/hyos990/splash/logo.jpg
 ```
 
-and the phone writes it after a boot (first original in prism, `up_param_orig.bin`).
+and the installers write it: the recovery ZIP during the installation, the A/B OTA postinstall during an update,
+and a boot service as the fallback (first original in prism, `up_param_orig.bin`).
 
 The generator is rhythmcache/payload_packer at a pinned commit, with the HyOS990 patches (0001 groups,
 VABC and signing; 0002 mixed delta; 0003 postinstall; 0004 shift-aware deltas; 0005 split chunks and

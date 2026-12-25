@@ -403,6 +403,16 @@ build_zip() {
     # the first boot) and to prism when it is already the hyos_rescue ext4 (the system copies it there
     # at boot otherwise). The images must be the ones inside this system.img (boot_slot.img, and
     # loader.img, which the system installs in boot by itself after a confirmed boot since 0.2.5).
+    # Boot splash (platforms/exynos990/port/vendor/HyperOS splash logo, docs/splash-logo.md): the tool and
+    # logo.jpg of this vendor; the installer edits the phone's own up_param with them (logo.jpg replaced,
+    # the unlocked bootloader warning screens removed, the first original kept in prism or CACHE).
+    splash=false
+    if [[ -x $port/fs/vendor/bin/hyos_up_param && -s $port/fs/vendor/etc/hyos990/splash/logo.jpg ]]; then
+        cp -- "$port/fs/vendor/bin/hyos_up_param" "$z/hyos_up_param"
+        cp -- "$port/fs/vendor/etc/hyos990/splash/logo.jpg" "$z/splash_logo.jpg"
+        splash=true
+        info "- up_param: HyperOS boot splash"
+    fi
     kslot=false
     if $with_kernel && [[ -s $port/fs/system/system/etc/hyos990/boot_slot.img ]]; then
         [[ -f $output/kernel-slot/loader.img ]] && cmp -s -- "$output/kernel-slot/boot_slot.img" "$port/fs/system/system/etc/hyos990/boot_slot.img" &&
@@ -453,12 +463,19 @@ build_zip() {
         else
             printf 'ui_print("Package without kernel (--no-kernel): boot and dtbo not flashed.");\n'
         fi
+        if $splash; then
+            # A failure never stops the installation: the system writes the splash at boot (hyos_splash).
+            printf 'ui_print("Writing the boot splash to up_param...");\n'
+            printf 'package_extract_file("hyos_up_param", "/tmp/hyos_up_param");\npackage_extract_file("splash_logo.jpg", "/tmp/splash_logo.jpg");\n'
+            printf 'if run_program("/sbin/sh", "-c", "chmod 0755 /tmp/hyos_up_param || exit 1; mount /cache 2>/dev/null; b=/cache/hyos990/up_param_orig.bin; l=$(dd if=/dev/block/by-name/%s bs=1 skip=1144 count=11 2>/dev/null); if [ x$l = xhyos_rescue ] && mkdir -p /tmp/hyos_prism && mount -t ext4 /dev/block/by-name/%s /tmp/hyos_prism; then mkdir -p /tmp/hyos_prism/hyos990-boot && b=/tmp/hyos_prism/hyos990-boot/up_param_orig.bin; else mkdir -p /cache/hyos990; fi; /tmp/hyos_up_param apply /dev/block/by-name/up_param --set logo.jpg=/tmp/splash_logo.jpg --remove svb_orange.jpg --remove booting_warning.jpg --backup $b; r=$?; sync; umount /tmp/hyos_prism 2>/dev/null; exit $r") == "0" then\n    ui_print("Boot splash written; the original up_param is kept.");\nelse\n    ui_print("Boot splash not written here: the system writes it at boot.");\nendif;\n' \
+                "${HYOS_PLAT_RESCUE_PARTITION:?RESCUE_PARTITION missing from platform.conf}" "$HYOS_PLAT_RESCUE_PARTITION"
+        fi
         last_status INSTALL_SUCCESS
         printf 'set_progress(1.000000);\nui_print("Done.");\n'
     } > "$z/META-INF/com/google/android/updater-script"
     check_edify "$z/META-INF/com/google/android/updater-script"
     rm -f -- "$output/$name"
-    (cd -- "$z" && zip -q -0 -r "$output/$name" META-INF dynamic_partitions_op_list ./*.transfer.list ./*.patch.dat ./*.new.dat.br $(ls *.img 2>/dev/null) $(ls hyos_build_info.txt 2>/dev/null))
+    (cd -- "$z" && zip -q -0 -r "$output/$name" META-INF dynamic_partitions_op_list ./*.transfer.list ./*.patch.dat ./*.new.dat.br $(ls *.img 2>/dev/null) $(ls hyos_build_info.txt 2>/dev/null) $(ls hyos_up_param splash_logo.jpg 2>/dev/null))
     info "- Recovery zip: $output/$name"
     recovery_zip="$output/$name"
 }

@@ -1,0 +1,2 @@
+system/bin/hyos_up_param 0 2000 755 capabilities=0x0
+system/etc/hyos990/splash/logo.jpg 0 0 644 capabilities=0x0

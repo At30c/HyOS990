@@ -1,5 +1,7 @@
 # HyOS990: HyperOS boot splash in the Samsung bootloader images (port/vendor/HyperOS splash logo,
-# docs/splash-logo.md). Once per boot, after boot_completed: hyos_up_param writes the up_param partition
+# docs/splash-logo.md). The installers write it (recovery ZIP, A/B OTA postinstall); this is the
+# fallback for an update made under a policy that does not let postinstall do it. Once per boot, after
+# boot_completed: hyos_up_param writes the up_param partition
 # only when it does not hold these images yet, after saving the first original in prism (no prism, no
 # write), and reads it back. Its report goes to the kernel log (dmesg | grep hyos_up_param).
 service hyos_splash /vendor/bin/hyos_up_param apply /dev/block/by-name/up_param --set logo.jpg=/vendor/etc/hyos990/splash/logo.jpg --remove svb_orange.jpg --remove booting_warning.jpg --backup /mnt/rescue/hyos990-boot/up_param_orig.bin

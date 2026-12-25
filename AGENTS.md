@@ -8933,3 +8933,12 @@ before, none after); `tests/test_build.sh` passes.
   the stock SM-G986B one (27 members, full screen 1440x3200 logo, booting warning drawn over it). Checks: both real
   images edited on copies, `tests/test_up_param.sh` (new, in tests.yml), `tests/test_port.sh`, secilc on the vendor 7
   policy (same 17 neverallow failures). `docs/splash-logo.md`.
+- Splash written by the installers (25/12, owner's choice of option 2): the recovery ZIP (`scripts/package.sh`) carries
+  `hyos_up_param` and `splash_logo.jpg` from the vendor and runs them right after boot and dtbo (backup in prism when it is
+  the hyos_rescue ext4, otherwise `/cache/hyos990`; a failure only prints a line); the A/B OTA postinstall
+  (`hyos_kernel_slot`) runs the copy of the new system (`platforms/exynos990/port/system/HyperOS splash logo`) after the
+  slot kernel, only warning on failure; the vendor module gives `postinstall` up_param and keeps the `hyos_splash` boot
+  service as the fallback for the 0.4.3 to 0.4.4 update (postinstall runs under the old policy). Checked: test_package,
+  the generated edify through the package checker, `sh -n` on the postinstall, secilc (same 17 failures). First device
+  test of the tool by hand (owner's go-ahead): written and drawn by S-Boot; the bottom block was enlarged and set on
+  the bottom edge after the owner's two reviews. Not tested: the three install paths. `docs/splash-logo.md`.

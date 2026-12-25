@@ -5,7 +5,9 @@
 # (up_param_block_device, reached through the /dev/block/by-name link; BLKGETSIZE64 needs ioctl), the
 # backup in /mnt/rescue/hyos990-boot (hyos_kernel_slot_file of vendor/Xiaomi rescue partition on prism,
 # under /mnt tmpfs and the /mnt/rescue cache_file) and the kernel log for its report (stdio_to_kmsg:
-# the descriptor comes from init). Platform types carry the vendor policy version.
+# the descriptor comes from init). The A/B OTA postinstall (system/bin/hyos_kernel_slot) writes the splash
+# too: postinstall gets up_param through the same link (its prism rules come from the rescue module).
+# Platform types carry the vendor policy version.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 cil="$HYOS_PARTITION_DIR/etc/selinux/vendor_sepolicy.cil"
@@ -15,7 +17,7 @@ grep -q 'HYOS990-SPLASH' "$cil" && fail 'hyos_splash rules already present (appl
 grep -Eq '\((type|typeattribute) hyos_splash(_exec)?\)' "$cil" && fail 'hyos_splash type already declared in the vendor.'
 v=$(tr -d '[:space:]' < "$HYOS_PARTITION_DIR/etc/selinux/plat_sepolicy_vers.txt")
 v=${v//./_}
-for t in init vendor_configs_file block_device tmpfs cache_file kmsg_device; do
+for t in init vendor_configs_file block_device tmpfs cache_file kmsg_device postinstall; do
     grep -q "[( ]${t}_$v[) ]" "$HYOS_PARTITION_DIR/etc/selinux/plat_pub_versioned.cil" || fail "platform type missing: ${t}_$v"
 done
 grep -Eq '\(type up_param_block_device\)' "$cil" || fail 'up_param_block_device missing from the vendor policy.'
@@ -49,6 +51,9 @@ sed "s/@V@/$v/g" >> "$cil" <<'CIL'
 (allow hyos_splash cache_file_@V@ (dir (search getattr)))
 (allow hyos_splash hyos_kernel_slot_file (dir (search getattr write add_name remove_name)))
 (allow hyos_splash hyos_kernel_slot_file (file (create read write getattr open rename)))
+(allow postinstall_@V@ block_device_@V@ (dir (search getattr)))
+(allow postinstall_@V@ block_device_@V@ (lnk_file (read getattr)))
+(allow postinstall_@V@ up_param_block_device (blk_file (read write getattr open ioctl)))
 ; HYOS990-SPLASH-END
 CIL
 grep -q '^/vendor/bin/hyos_up_param ' "$fc" && fail '/vendor/bin/hyos_up_param context already present.'
