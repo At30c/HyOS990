@@ -1,0 +1,20 @@
+# HyOS990 Exynos 990 (Galaxy S20+: 8 GB LTE, 12 GB 5G; one ROM). The HyperOS lmkd (OS4.0.7, read from its code on
+# 25/12/2026, docs/hyperos-perf/memory.md) keeps several thresholds for 12-16 GB phones.
+# PSI stall limits (defaults 70 ms both): a 70 ms complete stall during an app launch is already a critical event,
+# which kills down to the previous app. AOSP uses 700 ms for the complete stall; the partial one stays at 70 ms, the
+# AOSP value for devices that are not low-RAM.
+persist.sys.mi.psi_complete_stall=700
+# The "cw" kill (reason 254, min_adj 702: the previous app and every cached one) is armed while the kernel's free pages
+# are below mi_mms_freemem_throttled_thread (19200 pages, 75 MB; this phone keeps 70-200 MB free) and, with
+# persist.sys.mmms.mediummem.thread.enable at its default false, it kills without looking at the available memory.
+# With it true the cw kill also needs memavailable below persist.sys.mmms.cwpm.thread (4 KiB pages): 102400 pages,
+# 400 MB, the lmkd's own previous_memavailable_thread (as on the M21s).
+persist.sys.mmms.mediummem.thread.enable=true
+persist.sys.mmms.cwpm.thread=102400
+# "free is low with low file page" (reason 55, min_adj 700): with persist.sys.mmms.file_page_clean at its default true,
+# a low free memory and a file cache below persist.sys.mmms.file.thrashing.page.thread kill the previous app and every
+# cached one. The default, 393216 pages (1.5 GB, ~9 % of a 16 GB phone), is above this phone's whole file cache after a
+# few apps (about 1.1 GB), so it fired on almost every app switch (26 kills in one run once cw was fixed). 153600 pages
+# (600 MB) is the second default the same lmkd keeps for that key; the same threshold also tells its thrashing checks
+# that the file cache is low.
+persist.sys.mmms.file.thrashing.page.thread=153600

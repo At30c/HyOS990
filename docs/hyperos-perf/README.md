@@ -11,6 +11,7 @@ Documents:
 - `interfaces.md` — the binder interfaces HyperOS calls (methods, from the donor proxies).
 - `mapping.md` — what HyperOS asks for, when, and the Exynos action for each (to be written).
 - `thread-qos.md` — the per-thread animation boost (`/dev/xr_fbt`, kernel patch `0033`).
+- `memory.md` — the HyperOS lmkd and Dalvik heap on 8 GB (S20+): the kill triggers set for 12-16 GB phones.
 
 ## Design (decided with the user, 27/11/2026)
 

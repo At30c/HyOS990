@@ -8835,3 +8835,11 @@ before, none after); `tests/test_build.sh` passes.
   pipefail failed the first check before this change too) and lists the new recipe; passes. `tests/test_dependencies.sh`
   already failed before (missing `apt.log` in its fake apt), not changed. Recipe `blobs/y2s`: G986BXXSNHYB1 (DBT), the
   face HAL files (`docs/face-unlock.md`, "Port module"). `docs/blobs.md`, "Samsung recipes".
+- Memory on 8 GB (25/12, owner's report: the stutter leaving apps, "the same problem as the M21s"): the S20+ HyperOS lmkd
+  (OS4.0.7, `9d7c5a92…`) read from its code: besides the cw kill of the M21s (75 MB free trigger, no available-memory
+  check), a reason 55 kill "free is low with low file page" (min_adj 700: the previous app) fires while the file cache is
+  below `persist.sys.mmms.file.thrashing.page.thread`, 1.5 GB by default. New module
+  `platforms/exynos990/port/system/Memory tuning for 8 GB` (PSI complete stall 700 ms, cw check with 400 MB, file cache
+  600 MB) and `devices/y2s/port/vendor/Dalvik heap of the stock S20+` (8m/256m/512m/0.75/2m/8m from G986BXXSNHYB1 instead of
+  the AOSP 6 GB profile). Measured live on the S20+ LTE (14 apps x 2): cold 22/27 -> 8/27, lmkd kills 31 -> 0, average
+  1463 -> 1056 ms; the Dalvik heap not measured live. Not built yet. `docs/hyperos-perf/memory.md`.

@@ -1,0 +1,10 @@
+# HyOS990 Galaxy S20+ (y2s, y2slte): the Dalvik heap of the stock Samsung firmware (G986BXXSNHYB1 vendor build.prop,
+# the same on the 12 GB model). The LineageOS y2s vendor sets the AOSP 6 GB profile (16m, 256m, 512m, 0.5, 8m, 32m),
+# also nezha's (a 16 GB phone); AOSP has no larger phone profile. Samsung keeps heaps small for the 8 GB S20+ (as the
+# M21s does with the AOSP 2 GB free-space policy, devices/f41/port/vendor/Dalvik heap). Vendor main build.prop.
+dalvik.vm.heapstartsize=8m
+dalvik.vm.heapgrowthlimit=256m
+dalvik.vm.heapsize=512m
+dalvik.vm.heaptargetutilization=0.75
+dalvik.vm.heapminfree=2m
+dalvik.vm.heapmaxfree=8m

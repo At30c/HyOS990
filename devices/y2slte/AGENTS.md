@@ -1019,3 +1019,9 @@ newest last.
   `hal_face_default` for the HAL with TEEGRIS, `/dev/s5p-smem` and cameraserver rules, **permissive** for the first test
   (to collect the AVCs of an enrollment and an unlock), and the face feature; `product/Stock display calibration` adds
   `config_biometric_sensors` `1:8:255` with the key. The phone still runs test vendor 4. `docs/face-unlock.md`.
+- 25/12/2026 — **Memory on 8 GB** (owner's report: stutter leaving apps, mostly with Hyper Island; "the same problem as the
+  M21s"): benchmark `s20bench_dev.sh` (scratchpad) 14 apps x 2 with the values set live (`setprop`, `lmkd.reinit`):
+  cold launches 22/27 -> 19/28 (PSI 700 ms and the cw check) -> 8/27 (file cache threshold 600 MB), lmkd kills 31 -> 26
+  -> 0, average 1463 -> 1131 -> 1056 ms. The phone keeps these persist properties (they survive reboots until the
+  module's image). Modules `platforms/exynos990/port/system/Memory tuning for 8 GB` and `devices/y2s/port/vendor/Dalvik
+  heap of the stock S20+`, not built. `docs/hyperos-perf/memory.md`.
