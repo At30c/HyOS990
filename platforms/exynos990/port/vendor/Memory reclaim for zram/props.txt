@@ -1,0 +1,3 @@
+# kswapd watermark gap of 2 % of RAM (apply.sh explains the value): the HyperOS init.rc writes this property to
+# /proc/sys/vm/watermark_scale_factor as init ("on property:vendor.watermark_scale_factor=*", Performance_UnfairMem).
+vendor.watermark_scale_factor=200
