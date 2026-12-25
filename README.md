@@ -22,9 +22,7 @@ performance boost, encryption off, ExtremeKRNL patches) are kept as history.
 ## Guidelines and history
 
 Read [AGENTS.md](AGENTS.md) for the project rules, history, current state and next steps.
-[CLAUDE.md](CLAUDE.md) holds the entry instructions and a summary for Claude. Every change must
-be documented in the same delivery. Brazilian Portuguese (pt-BR) is used only in the chat with
-the user; code, messages, file names, commits and documentation are in English.
+[CLAUDE.md](CLAUDE.md) holds the entry instructions and a summary for Claude.
 [docs/beta-readiness.md](docs/beta-readiness.md) is the checklist for opening a public beta
 (private release keys, authenticated ADB, kernel source, scope, install guide, first real OTA).
 [docs/kernel-requirements-android17.md](docs/kernel-requirements-android17.md) collects the
