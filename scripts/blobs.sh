@@ -25,11 +25,16 @@
 # extracts on this machine (super.img -> lpunpack -> fsck.erofs, no FUSE). A full local extraction
 # in out/extract/hyperos/DEVICE/VERSION is used directly when present. --prune removes the
 # downloaded package and the extraction once the blobs are in place.
+# Samsung recipes (SOURCE=samsung: MODEL, CSC, VERSION as the Samsung server reports it, PACKAGE,
+# PARTITIONS): samloader downloads the firmware zip from Samsung (FUS); the AP tar's super.img.lz4
+# -> lz4 -> simg2img -> lpunpack -> debugfs (ext4) or fsck.erofs gives the partitions. Their
+# proprietary-files.txt paths are image paths (system/system/lib64/... in a system-as-root image).
+# No archive mode for them.
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
 fail() { echo "Error: $*" >&2; exit 1; }
-usage() { sed -n '09,29s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '09,32s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 
 action=${1:-}; shift || true
 device='' prune=false extract='' mode=remote archive_out=''
@@ -71,9 +76,24 @@ load() {
         key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
         CONF[$key]=$value
     done < "$conf"
+    if [[ ${CONF[SOURCE]:-xiaomi} == samsung ]]; then
+        for key in DEVICE MODEL CSC VERSION ANDROID PACKAGE PARTITIONS; do
+            [[ -n ${CONF[$key]:-} ]] || fail "$conf: $key is required"
+        done
+        [[ ${CONF[DEVICE]} == "$1" ]] || fail "$conf: DEVICE=${CONF[DEVICE]} does not match the directory"
+        [[ ${CONF[MODEL]} =~ ^SM-[A-Z0-9]+$ ]] || fail "$conf: MODEL must be a Samsung model (SM-…)"
+        [[ ${CONF[CSC]} =~ ^[A-Z0-9]{3}$ ]] || fail "$conf: CSC must be a three-letter Samsung region"
+        [[ ${CONF[VERSION]} =~ ^[A-Z0-9]+(/[A-Z0-9]*){2,3}$ ]] ||
+            fail "$conf: VERSION must be PDA/CSC/MODEM[/BOOTLOADER] as the Samsung server reports it"
+        [[ ${CONF[PACKAGE]} =~ ^[A-Za-z0-9_.-]+\.zip$ ]] || fail "$conf: PACKAGE must be the firmware zip name"
+        CONF[RELEASE]=${CONF[VERSION]%%/*}
+        return
+    fi
+    [[ ${CONF[SOURCE]:-xiaomi} == xiaomi ]] || fail "$conf: SOURCE must be xiaomi (default) or samsung"
     for key in DEVICE REGION REGION_SUFFIX METHOD HYPEROS ANDROID PACKAGE URL MD5; do
         [[ -n ${CONF[$key]:-} ]] || fail "$conf: $key is required"
     done
+    CONF[RELEASE]=${CONF[HYPEROS]}
     [[ ${CONF[DEVICE]} == "$1" ]] || fail "$conf: DEVICE=${CONF[DEVICE]} does not match the directory"
     [[ ${CONF[REGION]} == CN || ${CONF[REGION]} == Global ]] || fail "$conf: REGION must be CN or Global"
     [[ ${CONF[METHOD]} == Fastboot ]] || fail "$conf: only Fastboot packages are supported"
@@ -97,7 +117,11 @@ check_paths() { # the paths stay inside the partitions of the recipe
     done < <(entries "$1")
 }
 ready() { [[ -f $out_base/$1/.ready && $(< "$out_base/$1/.ready") == "$(recipe_id "$1")" ]]; }
-extraction() { printf '%s/extract/hyperos/%s/%s' "$HYOS_OUT_DIR" "${CONF[DEVICE]}" "${CONF[HYPEROS]}"; }
+samsung() { [[ ${CONF[SOURCE]:-xiaomi} == samsung ]]; }
+extraction() {
+    local kind=hyperos; samsung && kind=samsung
+    printf '%s/extract/%s/%s/%s' "$HYOS_OUT_DIR" "$kind" "${CONF[DEVICE]}" "${CONF[RELEASE]}"
+}
 
 # install_from FS ORIGIN: copies the listed files from FS (a tree with the partitions as top
 # directories), checks every SHA-256 against the list and moves the result into out/blobs/DEVICE.
@@ -145,22 +169,92 @@ pick_urls() {
 # simg2img (if sparse) -> lpunpack -p <partition>[_a] -> fsck.erofs --extract (as
 # scripts/lpa_global.sh). The work directory is deleted at the end; the package stays unless --prune.
 local_fetch() {
-    hyos_check_dependencies blobs fetch
-    local p name img
-    download_package
+    local origin
+    extract_parts
+    if samsung; then origin="${CONF[MODEL]} ${CONF[CSC]} ${CONF[VERSION]} (Samsung server, samloader)"
+    else origin="${CONF[PACKAGE]} (MD5 ${CONF[MD5]})"; fi
+    install_from "$work/fs" "$origin, extracted on this machine"
+    rm -rf -- "${work:?}"; trap - EXIT
+}
+
+# extract_parts: the recipe partitions extracted into $work/fs/<partition> ($work is removed on
+# exit): the package downloaded (download_package, or samsung_download), its super unpacked and
+# every partition of PARTITIONS lpunpacked and extracted (extract_image).
+extract_parts() {
+    local p img
+    if samsung; then
+        hyos_check_dependencies blobs-samsung fetch
+        samsung_download
+    else
+        hyos_check_dependencies blobs fetch
+        download_package
+    fi
     work=$(mktemp -d "$out_base/.$device.work.XXXXXX")
     trap 'rm -rf -- "${work:?}"' EXIT
-    unpack_super
+    if samsung; then samsung_unpack_super; else unpack_super; fi
     mkdir -p "$work/part" "$work/fs"
     for p in ${CONF[PARTITIONS]:-vendor odm}; do
         img=$(partition_image "$p") || fail "$p missing from the super."
         echo "- Extracting $p..." >&2
-        fsck.erofs --extract="$work/fs/$p" --no-preserve "$img" > /dev/null || fail "$p is not a readable EROFS."
+        extract_image "$img" "$work/fs/$p" || fail "$p is not a readable EROFS or ext4 image."
         rm -f -- "$img"
     done
     rm -f -- "$raw"
-    install_from "$work/fs" "${CONF[PACKAGE]} (MD5 ${CONF[MD5]}), extracted on this machine"
-    rm -rf -- "${work:?}"; trap - EXIT
+}
+
+# extract_image IMG DIR: every file of an EROFS (fsck.erofs) or, in Samsung firmware, ext4 (debugfs
+# rdump, no mount; its "Operation not permitted while changing ownership" notes are dropped) image.
+extract_image() {
+    local img=$1 dir=$2
+    mkdir -p -- "$dir"
+    if [[ $(od -An -tx1 -j 1024 -N4 -- "$img" | tr -d ' \n') == e2e1f5e0 ]]; then
+        fsck.erofs --extract="$dir" --no-preserve "$img" > /dev/null
+    elif [[ $(od -An -tx1 -j 1080 -N2 -- "$img" | tr -d ' \n') == 53ef ]] && samsung; then
+        debugfs -R "rdump / $dir" "$img" 2>&1 >/dev/null | grep -v 'while changing ownership' >&2 || true
+        [[ -n $(find "$dir" -mindepth 1 -maxdepth 1 -print -quit) ]]
+    else
+        return 1
+    fi
+}
+
+# samsung_download: the firmware zip of the recipe in out/downloads/samsung/DEVICE ($package), from
+# the Samsung server through samloader (MODEL, CSC and the exact VERSION; samloader decrypts it).
+# The zip must hold an AP tar; the files themselves are checked by their SHA-256 later.
+samsung_download() {
+    package="$HYOS_OUT_DIR/downloads/samsung/${CONF[DEVICE]}/${CONF[PACKAGE]}"
+    if [[ ! -f $package ]]; then
+        mkdir -p -- "${package%/*}"
+        echo "- Downloading ${CONF[MODEL]} ${CONF[CSC]} ${CONF[VERSION]} from the Samsung server (samloader)..." >&2
+        samloader download -m "${CONF[MODEL]}" -r "${CONF[CSC]}" -v "${CONF[VERSION]}" -o "$package.part" >&2 ||
+            fail 'samloader download failed (run again to resume).'
+        unzip -Z1 -- "$package.part" | grep -qE '^AP_.*\.tar\.md5$' || fail 'the firmware zip has no AP tar.'
+        mv -- "$package.part" "$package"
+    fi
+}
+
+# samsung_unpack_super: the AP tar's super.img.lz4, decompressed (and unsparsed) into $work ($raw);
+# the AP tar is streamed out of the zip, never written. With --prune the zip goes as soon as the
+# super is out (the Actions runner's disk).
+samsung_unpack_super() {
+    local ap super
+    ap=$(unzip -Z1 -- "$package" | grep -E '^AP_.*\.tar\.md5$' | head -1)
+    echo "- Extracting super.img.lz4 from $ap..." >&2
+    # The tar ends with Samsung's MD5 line after the end-of-archive blocks: tar stops before it,
+    # unzip may then end on a closed pipe; only tar's status counts.
+    { unzip -p -- "$package" "$ap" || true; } | tar -x -C "$work" --no-same-owner super.img.lz4 ||
+        fail "super.img.lz4 missing from $ap."
+    [[ -s $work/super.img.lz4 ]] || fail "super.img.lz4 missing from $ap."
+    [[ $prune != true ]] || rm -f -- "$package"
+    echo '- Decompressing the super (lz4)...' >&2
+    lz4 -d -q -- "$work/super.img.lz4" "$work/super.img" || fail 'super.img.lz4 does not decompress.'
+    rm -f -- "$work/super.img.lz4"
+    super="$work/super.img" raw=$super
+    if [[ $(od -An -tx1 -N4 -- "$super" | tr -d ' \n') == 3aff26ed ]]; then
+        echo '- Converting the sparse super...' >&2
+        raw="$work/super.raw.img"
+        simg2img "$super" "$raw"
+        rm -f -- "$super"
+    fi
 }
 
 # partition_image NAME: lpunpacks NAME (or NAME_a) of $raw into $work/part and prints the image
@@ -169,8 +263,10 @@ partition_image() {
     local name
     for name in "${1}_a" "$1"; do
         if lpunpack -p "$name" "$raw" "$work/part" >/dev/null 2>&1 && [[ -s $work/part/$name.img ]]; then
+            # EROFS; Samsung firmware may also have ext4 (extract_image).
             [[ $(od -An -tx1 -j 1024 -N4 -- "$work/part/$name.img" | tr -d ' \n') == e2e1f5e0 ]] ||
-                fail "$1 is not EROFS (only EROFS is supported)."
+                { samsung && [[ $(od -An -tx1 -j 1080 -N2 -- "$work/part/$name.img" | tr -d ' \n') == 53ef ]]; } ||
+                fail "$1 is not EROFS (only EROFS is supported, and ext4 in Samsung firmware)."
             printf '%s\n' "$work/part/$name.img"
             return 0
         fi
@@ -236,28 +332,17 @@ download_package() {
 archive_parts="vendor odm vendor_dlkm odm_dlkm"   # vendor and odm are required, the dlkm ones optional
 conf_id() { sha256sum < "$blobs_dir/$1/device-blob.conf" | cut -c1-64; }
 archive_dir() { printf '%s/blobs-archive/%s/%s' "$HYOS_OUT_DIR" "${CONF[DEVICE]}" "${CONF[HYPEROS]}"; }
-scan_file() { printf '%s/blobs-scan/%s/%s.sha256' "$HYOS_OUT_DIR" "${CONF[DEVICE]}" "${CONF[HYPEROS]}"; }
+scan_file() { printf '%s/blobs-scan/%s/%s.sha256' "$HYOS_OUT_DIR" "${CONF[DEVICE]}" "${CONF[RELEASE]}"; }
 
 # local_scan FILE: every regular file of the recipe partitions as "<sha256>  <partition path>" (the
 # proprietary-files.txt format), sorted, into FILE. Its identity is device-blob.conf alone.
 local_scan() {
-    hyos_check_dependencies blobs fetch
-    local dest=$1 p img
-    download_package
-    work=$(mktemp -d "$out_base/.$device.work.XXXXXX")
-    trap 'rm -rf -- "${work:?}"' EXIT
-    unpack_super
-    mkdir -p "$work/part" "$work/fs" "${dest%/*}"
-    for p in ${CONF[PARTITIONS]:-vendor odm}; do
-        img=$(partition_image "$p") || fail "$p missing from the super."
-        echo "- Extracting $p..." >&2
-        fsck.erofs --extract="$work/fs/$p" --no-preserve "$img" > /dev/null || fail "$p is not a readable EROFS."
-        rm -f -- "$img"
-    done
-    rm -f -- "$raw"
+    local dest=$1
+    extract_parts
+    mkdir -p "${dest%/*}"
     (cd -- "$work/fs" && find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum --) > "$dest.tmp"
     mv -- "$dest.tmp" "$dest"
-    printf 'Scan of %s %s: %d files of %s in %s\n' "$device" "${CONF[HYPEROS]}" "$(wc -l < "$dest")" \
+    printf 'Scan of %s %s: %d files of %s in %s\n' "$device" "${CONF[RELEASE]}" "$(wc -l < "$dest")" \
         "${CONF[PARTITIONS]:-vendor odm}" "$dest" >&2
     rm -rf -- "${work:?}"; trap - EXIT
 }
@@ -276,7 +361,7 @@ remote_scan() {
     [[ -f $tmpd/scan.sha256 ]] || fail "the scan artifact has no scan.sha256."
     mv -- "$tmpd/scan.sha256" "$dest"
     rm -rf -- "${tmpd:?}"; trap - EXIT
-    printf 'Scan of %s %s: %d files in %s\n' "$device" "${CONF[HYPEROS]}" "$(wc -l < "$dest")" "$dest" >&2
+    printf 'Scan of %s %s: %d files in %s\n' "$device" "${CONF[RELEASE]}" "$(wc -l < "$dest")" "$dest" >&2
 }
 
 # local_archive DIR: the partition images into DIR with SHA256SUMS (the runner, or --local).
@@ -401,8 +486,8 @@ list)
         d=${conf%/*}; d=${d##*/}
         load "$d"
         state='not fetched'; ready "$d" && state="fetched ($out_base/$d)"
-        printf '%s: %s, %s %s (%s), %d files, used by %s; %s\n' "$d" "${CONF[NAME]:-?}" "${CONF[REGION]}" \
-            "${CONF[HYPEROS]}" "vendor ${CONF[VENDOR_BUILD]:-?}" "$(entries "$d" | wc -l)" "${CONF[USED_BY]:-?}" "$state"
+        printf '%s: %s, %s %s (%s), %d files, used by %s; %s\n' "$d" "${CONF[NAME]:-?}" "${CONF[REGION]:-${CONF[CSC]:-?}}" \
+            "${CONF[RELEASE]}" "vendor ${CONF[VENDOR_BUILD]:-${CONF[RELEASE]}}" "$(entries "$d" | wc -l)" "${CONF[USED_BY]:-?}" "$state"
     done ;;
 id)
     [[ -n $device ]] || fail 'id needs a DEVICE'
@@ -442,7 +527,8 @@ fetch)
     if [[ $prune == true ]]; then
         x=$(extraction)
         [[ ! -d $x ]] || rm -rf -- "${x:?}"
-        rm -f -- "$HYOS_OUT_DIR/downloads/hyperos/${CONF[DEVICE]:?}/${CONF[PACKAGE]:?}"{,.json,.lock}
+        if samsung; then rm -f -- "$HYOS_OUT_DIR/downloads/samsung/${CONF[DEVICE]:?}/${CONF[PACKAGE]:?}"{,.part}
+        else rm -f -- "$HYOS_OUT_DIR/downloads/hyperos/${CONF[DEVICE]:?}/${CONF[PACKAGE]:?}"{,.json,.lock}; fi
         echo "Pruned the ${CONF[DEVICE]} package and extraction." >&2
     fi ;;
 archive)
@@ -450,6 +536,7 @@ archive)
     # --local here) into out/blobs-archive and extract them into the full local extraction.
     [[ -n $device ]] || fail 'archive needs a DEVICE'
     load "$device"
+    samsung && fail "archive is not available for the Samsung recipe $device (use fetch or scan)."
     mkdir -p "$out_base"
     exec 9> "$out_base/.$device.lock"
     flock 9

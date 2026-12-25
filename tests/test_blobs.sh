@@ -11,8 +11,10 @@ export HYOS_OUT_DIR="$work/out" HYOS_TOOLS_DIR="$ROOT/out/tools" HYOS_BLOBS_DIR=
 blobs() { bash "$ROOT/scripts/blobs.sh" "$@" 2>"$work/err"; }
 
 # The real recipe parses and lists.
-HYOS_BLOBS_DIR="$ROOT/blobs" bash "$ROOT/scripts/blobs.sh" list 2>/dev/null | grep -q '^rodin: .*CN OS4.0.4.0.XOJCNXM' ||
-    failed 'blobs/rodin does not list'
+# (captured first: grep -q closing the pipe early made blobs.sh die of SIGPIPE under pipefail)
+listing=$(HYOS_BLOBS_DIR="$ROOT/blobs" bash "$ROOT/scripts/blobs.sh" list 2>/dev/null)
+grep -q '^rodin: .*CN OS4.0.4.0.XOJCNXM' <<< "$listing" || failed 'blobs/rodin does not list'
+grep -q '^y2s: .*DBT G986BXXSNHYB1' <<< "$listing" || failed 'blobs/y2s (Samsung recipe) does not list'
 [[ $(HYOS_BLOBS_DIR="$ROOT/blobs" bash "$ROOT/scripts/blobs.sh" id rodin 2>/dev/null) =~ ^[a-f0-9]{64}$ ]] || failed 'rodin id'
 
 # Synthetic device and extraction.

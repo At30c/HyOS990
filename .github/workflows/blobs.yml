@@ -1,5 +1,6 @@
 # HyOS990: blob collection on a GitHub runner (scripts/blobs.sh fetch DEVICE, the default remote
-# mode, starts it). The runner downloads the HyperOS package of blobs/<device>/device-blob.conf,
+# mode, starts it). The runner downloads the HyperOS package of blobs/<device>/device-blob.conf (or, for
+# a Samsung recipe, the firmware from the Samsung server through samloader),
 # extracts only the recipe partitions and uploads the files of proprietary-files.txt as a short-lived
 # artifact; the caller downloads it and checks every SHA-256 again. Mode archive (scripts/blobs.sh
 # archive DEVICE) uploads the whole vendor, odm and dlkm EROFS images instead, kept on the caller's
@@ -67,6 +68,7 @@ jobs:
         run: |
           bash scripts/dependencies.sh install hyperos
           bash scripts/dependencies.sh install blobs
+          bash scripts/dependencies.sh install blobs-samsung
 
       - name: Download, extract and copy
         if: inputs.mode == 'fetch'

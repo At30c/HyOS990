@@ -305,7 +305,8 @@ declare -A HYOS_APT=(
 # Local download: apt's yq is kislyuk's (Python),
 # incompatible; jq uses the local download only when apt is not available.
 declare -A HYOS_LOCAL=([android-clang]=kernel [extreme-mkbootimg]=kernel [extreme-mkdtimg]=kernel [yq]=hyperos [jq]=hyperos [updater]=package
-    [apktool]=apk [apksigner]=apk [zipalign]=apk [android-aidl]=apk [android-d8]=apk [android-ndk]=audio [avbroot]=avb)
+    [apktool]=apk [apksigner]=apk [zipalign]=apk [android-aidl]=apk [android-d8]=apk [android-ndk]=audio [avbroot]=avb
+    [samloader]=blobs)
 # lpunpack and lpmake have no apt package on Ubuntu: built by
 # scripts/android_tools.sh (derived from UN1CA's make.sh), which declares its own
 # dependencies (source pinned by commit and apt build packages).
@@ -369,6 +370,11 @@ HYOS_BUILD_TOOLS_VERSION=37.0.0
 # avbroot (chenxiaolong/avbroot, GPL-3.0-only): SHA-256 published in the GitHub release.
 # 3.37.1 (25/10/2026): the newest one published at least two weeks before 14/11/2026.
 HYOS_AVBROOT_VERSION=3.37.1
+# samloader-rs (topjohnwu/samloader-rs, Apache-2.0 OR MIT): Samsung firmware downloads (FUS) for the
+# Samsung blob recipes (blobs/<device>/device-blob.conf with SOURCE=samsung, scripts/blobs.sh). The
+# release zips carry no published checksum: hashed on the first download (25/12/2026), the same zip
+# as the samloader used for the SM-G986B firmware on 13/11/2026.
+HYOS_SAMLOADER_VERSION=2.2.0
 # Group wsl — HyOS990 WSL distribution for Windows (scripts/wsl_image.sh, configs/wsl, docs/windows-wsl2.md):
 # the official Ubuntu 26.04.1 WSL image (SHA-256 from releases.ubuntu.com/26.04/SHA256SUMS), repacked
 # with tar (no root) with the passwordless hyos user; the Windows installer
@@ -387,7 +393,7 @@ HYOS_AUDIO_NDK_DIR="$HYOS_TOOLS_DIR/audio/ndk-$HYOS_AUDIO_NDK_VERSION"
 # scripts fall back to the public test keys of security/ when they are missing.
 HYOS_KEYS_DIR=${HYOS_KEYS_DIR:-"$HOME/.hyos990-keys"}
 export HYOS_OUT_DIR HYOS_TOOLS_DIR HYOS_KEYS_DIR
-export PATH="$HYOS_TOOLS_DIR/audio/bin:$HYOS_TOOLS_DIR/kernel/bin:$HYOS_TOOLS_DIR/erofs-utils/bin:$HYOS_TOOLS_DIR/hyperos/bin:$HYOS_TOOLS_DIR/android-tools/bin:$HYOS_TOOLS_DIR/package/bin:$HYOS_TOOLS_DIR/apk/bin:$HYOS_TOOLS_DIR/avb/bin:$PATH"
+export PATH="$HYOS_TOOLS_DIR/blobs/bin:$HYOS_TOOLS_DIR/audio/bin:$HYOS_TOOLS_DIR/kernel/bin:$HYOS_TOOLS_DIR/erofs-utils/bin:$HYOS_TOOLS_DIR/hyperos/bin:$HYOS_TOOLS_DIR/android-tools/bin:$HYOS_TOOLS_DIR/package/bin:$HYOS_TOOLS_DIR/apk/bin:$HYOS_TOOLS_DIR/avb/bin:$PATH"
 
 hyos_fail() { printf 'Error: %s\n' "$*" >&2; return 1; }
 
@@ -413,6 +419,9 @@ hyos_dependencies_for() {
         # .github/workflows/blobs.yml (gh CLI, authenticated).
         blobs) HYOS_REQUIRED=(tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl aria2c yq cut sed find mktemp flock) ;;
         blobs-remote) HYOS_REQUIRED=(gh jq sha256sum mktemp flock) ;;
+        # blobs-samsung: a Samsung recipe (SOURCE=samsung): samloader -> firmware zip -> AP tar ->
+        # super.img.lz4 -> lz4 -> simg2img -> lpunpack -> debugfs (ext4) or fsck.erofs, no FUSE.
+        blobs-samsung) HYOS_REQUIRED=(samloader unzip tar lz4 od simg2img lpunpack debugfs fsck.erofs sha256sum cut sed find mktemp flock) ;;
         avb) HYOS_REQUIRED=("${HYOS_AVB[@]}" yq jq simg2img) ;;
         apex) HYOS_REQUIRED=("${HYOS_APK[@]}" "${HYOS_AVB[@]}" yq jq unzip zip perl od) ;;
         images) HYOS_REQUIRED=(mkfs.erofs dump.erofs mke2fs debugfs find uuidgen du cut sort stat sha256sum cp "${HYOS_AVB[@]}" yq jq) ;;
@@ -552,6 +561,8 @@ hyos_dependency_asset() {
         jq/aarch64) HYOS_ASSET_HASH=6bc62f25981328edd3cfcfe6fe51b073f2d7e7710d7ef7fcdac28d4e384fc3d4 ;;
         yq/x86_64) HYOS_ASSET_HASH=129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973 ;;
         yq/aarch64) HYOS_ASSET_HASH=89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67 ;;
+        samloader/x86_64) HYOS_ASSET_HASH=f6029dcce75b8a66acc1975529085c53903f7cdb35505e0ac0a973f2652480ff ;;
+        samloader/aarch64) HYOS_ASSET_HASH=c17addb7693adc4a5f6b52eb2aa27a3398433ded980319b9dcd3cd9f7a6d267e ;;
         avbroot/x86_64) HYOS_ASSET_HASH=ca8e1e02bc33f5569d5228f312ce1351d0244fecd2d2163cb5a3c1a283a6e4a3 ;;
         avbroot/aarch64) HYOS_ASSET_HASH=d000788f403f2e51df81de5e0e7130559fd68b66e8832e60e344e31d123e69d6 ;;
         apktool/x86_64|apktool/aarch64) HYOS_ASSET_HASH=dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423 ;;
@@ -576,6 +587,8 @@ hyos_dependency_asset() {
         avbroot)
             asset="avbroot-$HYOS_AVBROOT_VERSION-$arch-unknown-linux-gnu.zip"
             HYOS_ASSET_URL="https://github.com/chenxiaolong/avbroot/releases/download/v$HYOS_AVBROOT_VERSION/$asset" ;;
+        samloader)
+            HYOS_ASSET_URL="https://github.com/topjohnwu/samloader-rs/releases/download/$HYOS_SAMLOADER_VERSION/samloader-v$HYOS_SAMLOADER_VERSION-linux-$arch.zip" ;;
         apktool)
             HYOS_ASSET_URL="https://github.com/iBotPeaches/Apktool/releases/download/v$HYOS_APKTOOL_VERSION/apktool_$HYOS_APKTOOL_VERSION.jar" ;;
         android-aidl|android-d8) HYOS_ASSET_URL=$HYOS_AUDIO_AIDL_URL ;;
@@ -614,7 +627,7 @@ hyos_install_tool() {
     fi
     checksum=$(sha256sum < "$staging/asset")
     [[ ${checksum%% *} == "$HYOS_ASSET_HASH" ]] || { hyos_fail "Wrong SHA-256 for $tool."; return 1; }
-    if [[ $tool == avbroot ]]; then
+    if [[ $tool == avbroot || $tool == samloader ]]; then
         # Extracts only the executable, without reproducing the ZIP file paths.
         mapfile -t members < <(unzip -Z1 "$staging/asset")
         local member found=''
@@ -890,6 +903,7 @@ hyos_group_tools() {
         wsl) printf '%s\n' tar gzip curl sha256sum go awk sed mktemp ;;
         blobs) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl aria2c yq cut sed find mktemp flock ;;
         blobs-remote) printf '%s\n' gh jq sha256sum mktemp flock ;;
+        blobs-samsung) printf '%s\n' samloader unzip tar lz4 od simg2img lpunpack debugfs fsck.erofs sha256sum cut sed find mktemp flock ;;
         images) printf '%s\n' mkfs.erofs dump.erofs mke2fs debugfs find uuidgen du cut sort stat sha256sum cp "${HYOS_AVB[@]}" yq jq ;;
         all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera wfd images ota-updater ota-payload lpa-global blobs; do hyos_group_tools "$group"; done ;;
     esac
@@ -1037,7 +1051,7 @@ hyos_build_android_tools() {
 hyos_dependencies_main() {
     local action=${1:---help} group=${2:-all} os arch tool check_group
     [[ $# -le 2 ]] || { hyos_fail 'Too many arguments.'; return 1; }
-    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl|images) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
+    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|blobs-samsung|wsl|images) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
     check_group=$group
     [[ $group != all ]] || check_group=repository
     case $action in
@@ -1045,7 +1059,7 @@ hyos_dependencies_main() {
             hyos_check_dependencies repository build
             return ;;
         --help|-h)
-            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|wsl|images]\n'
+            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|blobs-samsung|wsl|images]\n'
             printf 'install uses apt (with sudo) first; yq, updater, apktool, apksigner, zipalign and avbroot come from pinned downloads into out/tools/;\n'
             printf 'lpunpack and lpmake are built from the pinned android-tools. HYOS_OUT_DIR or HYOS_TOOLS_DIR change the destination.\n'
             return 0 ;;

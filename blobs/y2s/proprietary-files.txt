@@ -1,0 +1,19 @@
+# HyOS990: the stock G986BXXSNHYB1 files of the Samsung face unlock (devices/y2s/port/vendor/Samsung
+# face unlock, docs/face-unlock.md), as "<sha256>  <image path>" (sha256sum format; the system image is
+# system-as-root). A line with a path alone is filled from a scan (scripts/blobs.sh scan y2s).
+# Face HAL: the HIDL service (vendor.samsung.hardware.biometrics.face@2.0::ISehBiometricsFace, which
+# extends android.hardware.biometrics.face@1.0::IBiometricsFace), its engine and the vendor camera NDK
+# it opens the secure front camera with.
+cbf47a814b3029fcc9de3f883c62e1f64e8a0b54f62069976b1d274af3d1f66b  vendor/bin/hw/vendor.samsung.hardware.biometrics.face@2.0-service
+12ed82544703ace94d47feb1f40b47fc93887768f457c1bd30a6c9e7882d9e06  vendor/lib64/libFaceService.so
+5e08d14d96cddaa93bc864bb956c689ad4663a0ab1ff83a3cfd5cd6f434f2a3c  vendor/lib64/libsecfr_engine.so
+db9face87fae4a2a17acf2154d6ea367e546686d5bc3f9152144f0c2e9f15dcd  vendor/lib64/libsecfr_model.so
+393bc360eed6b4741d12a5b2ae639c132858d81106ff44b9d361293f4b3719c4  vendor/lib64/vendor.samsung.hardware.biometrics.face@2.0.so
+5bacacc17485f6db951e5d658ea00688e5d52ae8cf8b78c7882bde4060040f03  vendor/lib64/libcamera2ndk_vendor.so
+# HIDL interface libraries the HAL links that the LineageOS vendor lacks (installed in the vendor).
+system/system/lib64/android.hardware.biometrics.face@1.0.so
+system/system/lib64/android.frameworks.cameraservice.common@2.0.so
+system/system/lib64/android.frameworks.cameraservice.device@2.0.so
+system/system/lib64/android.frameworks.cameraservice.device@2.1.so
+system/system/lib64/android.frameworks.cameraservice.service@2.0.so
+system/system/lib64/android.frameworks.cameraservice.service@2.1.so
