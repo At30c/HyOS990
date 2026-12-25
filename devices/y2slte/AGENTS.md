@@ -1060,3 +1060,4 @@ newest last.
   The reboot dropped the live face fixes; reapplied (ksud rules, services9.jar, `postboot_face.sh` in the scratchpad).
 - 25/12/2026 — IVibratorExt HAL tested live: `vendor.vibrator-default` stopped, the new HAL run from `/data/local/tmp`
   (`vib_hal_ext`), `vib_probe` samples played through `getExtension()`, the original HAL started again (running).
+  Played again with the owner holding the phone: all five samples "perfect" (owner, 25/12/2026).

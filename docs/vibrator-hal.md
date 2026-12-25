@@ -130,5 +130,6 @@ intensity, broken arrays refused); the HAL and `test/hyos_vibrator_ext_probe` bu
 S20+ (25/12/2026) the new HAL ran live from `/data/local/tmp` in place of `vendor.vibrator-default` and the probe,
 through `getExtension()` of `IVibrator/default`, played three clicks (driver waves 58, 23, 77), a one-second
 ramp, a continuous event with two clicks, the clicks three times 300 ms apart, and a strong CLICK at 10000 then
-3000 with `setAmplitudeExt(0.3, 4)`; the original HAL was started again. Not tested yet: HyperOS itself calling
+3000 with `setAmplitudeExt(0.3, 4)`; the original HAL was started again. The owner, holding the phone on a second
+run, found all five "perfect". Not tested yet: HyperOS itself calling
 the extension (needs the VINTF declaration and the service context of a build).
