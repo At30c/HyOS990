@@ -988,3 +988,14 @@ newest last.
   MIVI adapter). **Before any OTA, flash the 0.4.3 vendor back** (`out/face-vendor/y2slte/flash_vendor.sh
   out/ota/base/0.4.3/vendor.img`, `c0c757d8…`): the incremental checks the source partitions. Earlier the same evening a live
   `hwservicemanager` restart left the PIN unlock broken until a reboot; never restart the HALs on a running phone.
+- 24/12/2026 — **Camera app resets the phone with the face test vendor 3** (owner's report, reproduced three times while
+  logs streamed to the PC; evidence in `out/logs/y2slte-camera-mcsc-fault-20261224/`). Every reset is a kernel panic
+  `Unrecoverable System MMU Fault!!` from the ISP: `From [MCSC], SysMMU WRITE PAGE FAULT at <DVA>` (0x45254000, 0x32894000,
+  0x274ca000), `Pablo IS FAULT HANDLER`, while the MCSC wrote a full-size output on port M1P (frames 297, 85 and 8; in/out crop
+  4032x3024 or 4032x2268) a few seconds after the MIVI rear camera opened. Found in the crashed kernel's `last_kmsg` that the
+  ShitBootloader keeps in `/cache/shitbootloader/logs/N/` (the pstore console is the loader's own boot; `dmesg-ramoops-0`
+  only holds the end of the panic). The third reset happened with `libhyos_secure_camera.so` hidden by a bind mount
+  (`hyos_micam_service` logged "no secure camera provider"), so the secure provider is not the cause; the micam sources have
+  no change since the 0.4.3 build besides the provider hook. The VPL/Nfd and `CAM(4)` reprocessing lines of the last
+  session also appear in the working 0.4.2 sessions. Open: whether the plain 0.4.3 vendor (Exynos Codec2 on, the only
+  camera-adjacent change since 0.4.2) does the same; the test vendor is still on the phone.
