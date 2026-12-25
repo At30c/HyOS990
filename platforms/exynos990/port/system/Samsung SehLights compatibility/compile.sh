@@ -118,6 +118,35 @@ perl -0777 -pe '
 ' "$fingerprint" > "$fingerprint.new" || fail 'Fingerprint discovery edit failed.'
 mv -- "$fingerprint.new" "$fingerprint"
 
+# Biometric configs (25/12/2026, Samsung face HAL test): config_biometric_sensors holds only HIDL sensors. With any
+# entry (the HIDL face of the Samsung face unlock), AuthService passed the whole list to fingerprint, whose
+# FingerprintSensorConfigurations always adds a "defaultHIDL" instance (empty here); the AIDL fingerprint then ran a
+# HIDL user client that waited for IBiometricsFingerprint@2.1 forever (queue stuck, 2 GB of hwservicemanager log in
+# 4 minutes). getFingerprintConfiguration now keeps only the fingerprint entries (modality 2).
+injector=$(find "$work" -path '*/com/android/server/biometrics/AuthService$Injector.smali')
+[[ -f $injector ]] || fail 'AuthService$Injector missing or repeated.'
+NEW="$HYOS_MODULE_DIR/smali/AuthService-Injector-getFingerprintConfiguration.smali" perl -0777 -pe '
+    BEGIN { local $/; open my $h, "<", $ENV{NEW} or die "smali missing\n"; $new = <$h>; chomp $new }
+    my $n = s{^\.method public getFingerprintConfiguration\(Landroid/content/Context;\)\[Ljava/lang/String;\r?\n.*?^\.end method}{$new}gms;
+    $n == 1 or die "Expected one getFingerprintConfiguration ($n)\n";
+' "$injector" > "$injector.new" || fail 'Fingerprint config filter edit failed.'
+mv -- "$injector.new" "$injector"
+# The HIDL face adapter converted every AIDL enrollment feature to a HIDL one and threw on DEBUG (2, added by the
+# debug consent), so every enrollment failed before the HAL was called; features without a HIDL equivalent are
+# now skipped (only REQUIRE_ATTENTION 0 and REQUIRE_DIVERSE_POSES 1 exist in face@1.0).
+face_hidl=$(find "$work" -path '*/com/android/server/biometrics/sensors/face/hidl/HidlToAidlSessionAdapter.smali')
+[[ -f $face_hidl ]] || fail 'face HidlToAidlSessionAdapter missing or repeated.'
+perl -0777 -pe '
+  my $n = s{(^\.method public enroll\(Landroid/hardware/keymaster/HardwareAuthToken;B\[BLandroid/hardware/common/NativeHandle;\).*?^\.end method)}{
+    my $m = $1;
+    my $a = ($m =~ s{(\n(\s*)aget-byte v5, p3, v3\n)}{$1$2const/4 v6, 0x1\n\n$2if-gt v5, v6, :hyos_skip_feature\n\n$2if-ltz v5, :hyos_skip_feature\n});
+    my $b = ($m =~ s{(\n\s*invoke-virtual \{v2, v6\}, Ljava/util/ArrayList;->add\(Ljava/lang/Object;\)Z\n)((?:\s*\.(?:end local|restart local|local|line)[^\n]*\n)*)(\s*add-int/lit8 v3, v3, 0x1\n)}{$1$2\n    :hyos_skip_feature\n$3});
+    ($a == 1 && $b == 1) or die "face enroll loop not in the expected shape ($a/$b)\n";
+    $m }gmse;
+  $n == 1 or die "Expected one face HIDL enroll ($n)\n";
+' "$face_hidl" > "$face_hidl.new" || fail 'Face HIDL feature filter edit failed.'
+mv -- "$face_hidl.new" "$face_hidl"
+
 grep -q 'const/16 v1, 0x1e6' "$light" || fail 'Input scale 486 missing.'
 grep -q 'const/16 v2, 0x1e6' "$light" || fail 'Upper limit 486 missing.'
 grep -q 'invoke-static {v1, v2}.*Math;->max' "$light" || fail 'Lower brightness limit missing.'

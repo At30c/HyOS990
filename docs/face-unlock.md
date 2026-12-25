@@ -320,3 +320,46 @@ feature file, `config_biometric_sensors` and the Samsung face HAL), so the Hyper
 HAL once its images are installed. Open point for the test: the HyperOS enrollment passes a camera preview `Surface` to
 `FaceManager.enroll`, which the HIDL 1.0 face HAL path does not take (only the AIDL HAL does), so the preview may stay
 black during enrollment.
+
+## First enrollments on the phone (25/12/2026, face test vendor 5)
+
+Face test vendor 5 (`vendor_face5.img`, `1404f539…`: test vendor 4 with the port module, the anchor fix, the reclaim
+module and a static vendor RRO `HyosFaceSensorOverlay` with `config_biometric_sensors` `1:8:255`) was flashed with the
+owner's go-ahead. Each enrollment from Settings then failed at a new layer; what each layer requires:
+
+1. **Fingerprint broken by the face entry (framework).** With any entry in `config_biometric_sensors`, `AuthService`
+   passes the whole list to fingerprint, and `FingerprintSensorConfigurations.addHidlSensors` always adds a
+   `defaultHIDL` instance (empty here); the AIDL fingerprint then ran a HIDL `FingerprintUpdateActiveUserClient`
+   waiting for `IBiometricsFingerprint@2.1` forever (queue stuck, ~2 GB of log in 4 minutes). Fixed in
+   `services.jar`: `AuthService$Injector.getFingerprintConfiguration` keeps only modality 2 (module
+   `Samsung SehLights compatibility`; tested live by bind mount and a framework restart: queue clean, both sensors).
+2. **Enrollment refused before the HAL (framework).** `FaceEnrollClient` adds the AIDL feature `DEBUG` (2) from its
+   debug consent; the HIDL face adapter (`HidlToAidlSessionAdapter.enroll`) threw `IllegalArgumentException` in
+   `convertAidlToFrameworkFeature`. Fixed in the same module: features without a face@1.0 equivalent are skipped
+   (tested live: the enrollment reaches `SehBiometricsFace::enroll`, the TA loads, `initEnroll` succeeds).
+3. **Face HAL crash on `AMessage` (vendor ABI).** `FaceRecognizer::notifyInitEngine` got a corrupt `this`: the HAL was
+   built against the Android 13 VNDK `libstagefright_foundation` (AHandler/AMessage layout), the LineageOS one is
+   newer. The stock one comes from `system/system/apex/com.android.vndk.current.apex` (now in the `blobs/y2s` recipe;
+   it needs only libutils, libcutils, liblog and libc++). Tested live: the HAL started by hand in `hal_face_default`
+   with `LD_LIBRARY_PATH` on a private copy gets past it (to integrate: a private directory and `setenv` in the rc).
+4. **Camera HAL rejects the face stream (camera).** The face HAL opens camera 10 (the secure provider, HAL camera 5)
+   with one output stream YUV_420_888 640x480, usage 3 (its `AImageReader` usage is hard-coded; "secure" is its own
+   flag), rotation 270 in its config. `ExynosCamera::m_enumStreamInfo` takes a YCbCr_420_888 stream only with a
+   physical camera id (refused for a non-logical camera: "Physical ID is enabled for Non Logical Cam (5)") or with
+   Samsung stream option bits in `camera3_stream_t.reserved[0]` (bit 1 `YCbCr_420_888_STALL`, bit 2
+   `THUMBNAIL_CALLBACK`), and reads that option only when `getSamsungCamera()` or `getSamsungSDK()` is set; otherwise
+   it returns without stream info and `configureStreams` aborts ("privStreamInfo should not be nullptr"), killing
+   `hyos_micam_service`. The LineageOS session never writes `reserved[]` (the HAL logged garbage `option(0xe6d9b060)`).
+   Stock chain (G986BXXSDEVB1 dump, read only): `OutputConfiguration.option` (0 for HIDL vendor clients like the face
+   HAL) → `CameraDeviceClient::createStream` → `Camera3Device::createStream` (extra int) → the stream's option →
+   `SehStream.option` (`vendor.samsung.hardware.camera.device@5.0`) → `convertFromHidl` copies it to
+   `camera3_stream.reserved[0]`. So on stock the face stream also arrives with option 0: what makes the HAL accept it
+   is still open (the client flags from session parameters: the face HAL sends `samsung.android.control.cameraClient`
+   0x8000004f, `shootingMode` 0x8000000e, `pafMode` 0x8000000b and the standard fps/af/exposure tags, all registered by
+   the secure provider; the HAL derives `getSamsungCamera`/`getSamsungSDK`, the client index and the secure buffer
+   "for shot mode" from them). A physical id patch in the session was tried and reverted.
+
+Also needed later: `/sys/class/camera/secure/secure_sensorid` (read by the HAL), the secure heap for the frames, the
+preview `Surface` the HyperOS screen passes (HIDL 1.0 has none), SELinux rules in place of the permissive domain.
+Next step: an instrumented secure provider that logs the session parameters and stream fields the face HAL sends and
+zeroes `reserved[]`, then the matching client/option values.
