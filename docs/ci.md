@@ -75,7 +75,9 @@ on the owner's machine). One `ubuntu-24.04` job (6 h limit) runs, in order:
 5b. every other blob recipe named by `BLOBS=` in the `module.conf` files of the device's layers that
    is not in place yet, fetched with `--local --prune` (since 25/12/2026: the stock S20+ 5G firmware of
    `blobs/y2s`, 7.3 GB from the Samsung server through samloader, for `vendor/Samsung face unlock`);
-   without this step the port stage fetches a missing recipe itself and keeps its package;
+   without this step the port stage fetches a missing recipe itself and keeps its package; the step
+   installs the `blobs` and `blobs-samsung` tool groups first when a recipe is missing (samloader is not
+   a build dependency: run 51846463187 stopped on it);
 6. `./build.sh <device> --from kernel --to package --format zip` (the loader and the slot images
    are built from the checked-out ShitBootloader) and `scripts/ota_payload.sh <device>` (full A/B
    OTA, in `out/ota/<device>-lineage`);

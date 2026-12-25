@@ -202,10 +202,17 @@ jobs:
           mapfile -t confs < <(find "${dirs[@]}" -name module.conf 2>/dev/null)
           recipes=$(for c in "${confs[@]}"; do grep -q '^ENABLED=false' "$c" || sed -n 's/^BLOBS=//p' "$c"; done |
               tr ' ' '\n' | sed '/^$/d' | sort -u)
+          missing=()
           for r in $recipes; do
-              if bash scripts/blobs.sh path "$r" >/dev/null 2>&1; then echo "$r: in place"; continue; fi
-              bash scripts/blobs.sh fetch "$r" --local --prune
+              if bash scripts/blobs.sh path "$r" >/dev/null 2>&1; then echo "$r: in place"; else missing+=("$r"); fi
           done
+          # The blob tools (samloader for a Samsung recipe) are not part of the build dependencies: run
+          # 51846463187 stopped on "samloader: command not found".
+          if (( ${#missing[@]} )); then
+              bash scripts/dependencies.sh install blobs
+              bash scripts/dependencies.sh install blobs-samsung
+          fi
+          for r in "${missing[@]}"; do bash scripts/blobs.sh fetch "$r" --local --prune; done
           df -h out/ | tail -1
 
       - name: Build (kernel to package)
