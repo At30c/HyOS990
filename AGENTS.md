@@ -8851,3 +8851,10 @@ before, none after); `tests/test_build.sh` passes.
   PSI, SurfaceFlinger frame timeline), one run each, set live: janky frames 24.4 % (60) -> 19.3 (100) -> 17.0 (160) ->
   12.9 % (160 + 100), file refaults 6.05 -> 1.80 M, direct reclaim stalls 57 -> 14 k, average launch 1335 -> 625 ms.
   Dry-applied to a copy of the port rc (and refused twice); not built. `docs/hyperos-perf/memory.md`, "Reclaim".
+- Hyper Island traces (25/12, owner: the island animations still stutter, the M21s got better): perfetto traces of app
+  exits with a timer island and music. The 600 MB lmkd file-cache threshold had stopped all kills and the phone drowned
+  (5.8 GB in zram, kswapd most of a big core, 82 s of direct reclaim per 22 s); `Memory tuning for 8 GB` now uses 1 GB
+  (live: direct reclaim 14 s, janky SystemUI frames 48 -> 19 %). Every return home allocates about 20 full-screen
+  1440x3200 buffers (launcher and its two invisible overlay windows, 18.3 MB each) in 150 ms; FHD+ not measured yet. The
+  LineageOS power HAL keeps EMS in power-scenario mode outside the touch boost, and the vendor sets HWUI Vulkan; neither
+  change helped measurably. `docs/hyperos-perf/memory.md`, "Hyper Island traces".

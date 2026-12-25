@@ -83,6 +83,36 @@ swapped more (1.3 M swap-ins). Module `platforms/exynos990/port/vendor/Memory re
 swappiness 160 and `watermark_scale_factor` 100 (the gap HyperOS can also set through its
 `vendor.watermark_scale_factor` trigger in `init.rc`). Live on the phone until its next reboot.
 
+## Hyper Island traces (25/12, afternoon)
+
+The owner: the Hyper Island animations still stutter on the S20+, while the M21s got better. Perfetto traces (scratchpad
+`island_trace.cfg`, `tr.sh`: a 30 min timer island, Spotify playing, four or five app exits with `am start` and Home,
+sched, frequency, atrace gfx/view/wm and the SurfaceFlinger frame timeline; `trace_processor_shell` from
+`out/tools/perfetto`):
+
+- **The 600 MB file-cache threshold drowned the phone.** After the benchmarks and a morning of use, lmkd killed nothing:
+  5.8 GB in zram (SystemUI alone 369 MB), kswapd 15 s of CPU in a 26 s trace (10 s on the M5 cores), direct reclaim
+  everywhere (82 s summed over the threads in 22 s, including the Mali driver thread of SystemUI), 48 % of the SystemUI
+  frames janky. With 1 GB (262144 pages) lmkd killed 12 small cached processes in a minute, the direct reclaim fell to
+  14 s and the janky SystemUI frames to 19 %. The module now uses 1 GB.
+- **A burst of full-screen buffers on every return home.** When an app closes, the launcher (`1.raster`) and its two
+  `LauncherOverlayWindow`s (`com.android.quicksearchbox` and `com.miui.personalassistant`, invisible, alpha 0) allocate
+  about 20 graphics buffers within 150 ms, most of them 1440x3200 (18.3 MB each, AFBC), 10-35 ms each: about 300 MB
+  right when the exit animation starts. kswapd then reclaimed about 700 MB in 20 s with three exits. On the M21s
+  (1080x2340) the same buffers are 10 MB. FHD+ (1080x2400, offered by the resolution switch) would cut them by 44 %;
+  not measured yet.
+- **The Hyper Island window draws all the time while music plays** (`DynamicIslandWindow` about 60 frames per second,
+  13-17 ms per frame at 60 Hz), so any contention makes it miss frames.
+- **EMS in power-scenario mode.** The LineageOS `powerhint.json` keeps `EmsTuneReqMode` at power-scenario (little cores
+  weighted 1280 against 200 and 20-25) and switches to the normal mode only during the `INTERACTION` boost (0.78 s on
+  average), so the exit animation after the finger lifts runs in power-scenario. Making power-scenario schedule like the
+  normal mode, or adding a schedtune boost and prefer_idle to foreground and top-app (the M21s fix, uclamp there), did not
+  change the janky frames measurably (19-22 % either way); not kept.
+- **HWUI Vulkan.** The LineageOS y2s vendor sets `ro.hwui.use_vulkan=true` (the M21s vendor does not, OpenGL there).
+  SystemUI on `skiagl` (live, SystemUI restarted): launcher janky frames 24 -> 14 %, the island frames slower (13.5 ->
+  17.4 ms) and more SystemUI CPU; not conclusive, not kept.
+- Also seen: the Samsung sensors HAL `HubConnection` thread uses 2-4 s of a little core per 22 s.
+
 ## Still open
 
 - The Hyper Island exit animation itself (SystemUI): its janky frames did not change in these runs
@@ -90,5 +120,7 @@ swappiness 160 and `watermark_scale_factor` 100 (the gap HyperOS can also set th
   whether a trace of that animation is next.
 - The M21s lmkd build was not checked for the reason 55 path, and its vendor writes swappiness 80 on boot
   (`init.exynos9611.rc`); its module already scales the watermarks to 4 GB.
+- The FHD+ resolution against the full-screen buffer burst on every return home (owner to try).
+- The Samsung sensors HAL `HubConnection` load.
 - SystemUI still takes many swap-ins (its anonymous memory ages out while other apps run; everything is in the root
   memory cgroup, no per-app memcg); memcg v1 has no `memory.low` to protect it.

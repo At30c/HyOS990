@@ -15,6 +15,8 @@ persist.sys.mmms.cwpm.thread=102400
 # a low free memory and a file cache below persist.sys.mmms.file.thrashing.page.thread kill the previous app and every
 # cached one. The default, 393216 pages (1.5 GB, ~9 % of a 16 GB phone), is above this phone's whole file cache after a
 # few apps (about 1.1 GB), so it fired on almost every app switch (26 kills in one run once cw was fixed). 153600 pages
-# (600 MB) is the second default the same lmkd keeps for that key; the same threshold also tells its thrashing checks
-# that the file cache is low.
-persist.sys.mmms.file.thrashing.page.thread=153600
+# (600 MB, the second default the same lmkd keeps) stopped the kills altogether, and after a morning of use the phone
+# drowned: 5.8 GB in zram, kswapd on a big core most of the time, 82 s of direct reclaim summed over the threads in a
+# 22 s trace and half of the SystemUI frames janky. 262144 pages (1 GB) kills the cached apps again when the file cache
+# really runs low: in the same state the direct reclaim fell to 14 s and the janky SystemUI frames to 19 %.
+persist.sys.mmms.file.thrashing.page.thread=262144

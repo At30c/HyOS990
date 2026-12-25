@@ -1030,3 +1030,7 @@ newest last.
   values set live: janky frames 24.4 % -> 12.9 %, direct reclaim stalls 57 -> 14 k, average launch 1335 -> 625 ms with
   swappiness 160 and `watermark_scale_factor` 100; both are live on the phone until its next reboot (the lmkd persist
   properties stay). Module `platforms/exynos990/port/vendor/Memory reclaim for zram`, not built.
+- 25/12/2026 — **Hyper Island traces**: lmkd file-cache threshold 600 MB -> 1 GB (the phone had drowned in zram: 82 s of
+  direct reclaim per 22 s, half of the SystemUI frames janky; 19 % after); live on the phone. Each return home allocates
+  about 20 full-screen 18.3 MB buffers (launcher and its quicksearchbox and personalassistant overlay windows). The phone
+  keeps `debug.hwui.renderer=skiagl` (SystemUI restarted on OpenGL for a test) until its next reboot.
