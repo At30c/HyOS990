@@ -1,0 +1,24 @@
+--- a/camera/common/default/CameraModule.cpp
++++ b/camera/common/default/CameraModule.cpp
+@@ -31,6 +31,11 @@
+ namespace common {
+ namespace helper {
+ 
++// HyOS990: set by a caller whose module was already initialized in the same process (the secure
++// camera provider of hyos_micam_service, after the MIVI side): init() then skips camera_module->init().
++extern "C" int hyos_camera_module_preinitialized;
++int hyos_camera_module_preinitialized = 0;
++
+ void CameraModule::deriveCameraCharacteristicsKeys(uint32_t deviceVersion, CameraMetadata& chars) {
+     ATRACE_CALL();
+ 
+@@ -250,7 +255,8 @@
+ int CameraModule::init() {
+     ATRACE_CALL();
+     int res = OK;
+-    if (getModuleApiVersion() >= CAMERA_MODULE_API_VERSION_2_4 && mModule->init != NULL) {
++    if (getModuleApiVersion() >= CAMERA_MODULE_API_VERSION_2_4 && mModule->init != NULL &&
++        !hyos_camera_module_preinitialized) {
+         ATRACE_BEGIN("camera_module->init");
+         res = mModule->init();
+         ATRACE_END();

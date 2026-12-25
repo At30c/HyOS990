@@ -224,6 +224,32 @@ HYOS_NPU_UV_URL="https://github.com/astral-sh/uv/releases/download/$HYOS_NPU_UV_
 HYOS_NPU_UV_SHA256=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
 HYOS_NPU_PYTHON=3.12
 HYOS_CAMERA=("${HYOS_BOOTCTL[@]}" g++)
+# The same group builds the secure face camera provider (scripts/seccam_build.sh, modules/exynos990/seccam):
+# libhyos_secure_camera.so, loaded by hyos_micam_service, serves the Samsung secure front camera (HAL
+# camera 5) as ICameraProvider/internal/1 for the Samsung face HAL. Device and session classes from
+# LineageOS hardware/samsung aidl/camera (fingerprint commit); the AOSP camera common helpers and
+# common/support from LineageOS hardware/interfaces (boot control commit, lineage-24.0); libfmq and the
+# frameworks/native libui headers of lineage-24.0 (the vendor's); libbase (fingerprint commit). Frozen
+# AIDL interfaces as headers only: the vendor NDK libraries are linked.
+HYOS_SECCAM_SOURCE_PROJECTS=(
+    'hardware/interfaces|https://github.com/LineageOS/android_hardware_interfaces.git|a0221f11248a924532444fc7de85d41998b9fe1e|camera/common/default camera/common/aidl camera/device/aidl camera/provider/aidl camera/metadata/aidl graphics/common/aidl common/aidl common/fmq/aidl common/support graphics/common/1.0 graphics/common/1.1 graphics/common/1.2'
+    'hardware/samsung|https://github.com/LineageOS/android_hardware_samsung.git|c2813c5373cf59a4d739df4dd6944d69c8e0de24|aidl/camera'
+    'system/libfmq|https://github.com/LineageOS/android_system_libfmq.git|f727482ff0c6a26b4c64c5106c62c176415b2d81|include base'
+    'system/libbase|https://android.googlesource.com/platform/system/libbase|8f0ba417480079999ba552f1087ae592091b9d02|include'
+    'frameworks/native|https://github.com/LineageOS/android_frameworks_native.git|2366c0f273df2d37a667e96c1c267d3459bf4568|libs/ui/include libs/ui/include_types libs/gralloc/types/include libs/nativebase/include libs/nativewindow/include libs/arect/include libs/math/include'
+    'system/media|https://android.googlesource.com/platform/system/media|0287f16fc74c607c04a9570ee3ae914e1285cd2c|camera/include private/camera/include'
+)
+# package|frozen api dir (under hardware/interfaces)|version|last line of its .hash; the versions the
+# vendor's android.hardware.camera.*-V1-ndk.so libraries import.
+HYOS_SECCAM_AIDL=(
+    'android.hardware.common|common/aidl/aidl_api/android.hardware.common/2|2|c32ddfdeb69c6e4a8a45519e6f9a39c4b66fd99f'
+    'android.hardware.common.fmq|common/fmq/aidl/aidl_api/android.hardware.common.fmq/1|1|6a780550f6e6965d6969fd7964c3ca81b6b0ccdf'
+    'android.hardware.graphics.common|graphics/common/aidl/aidl_api/android.hardware.graphics.common/7|7|83e58c8276ecf8c32a567b3830cd4d1c0b43bfdb'
+    'android.hardware.camera.common|camera/common/aidl/aidl_api/android.hardware.camera.common/1|1|d1a423213d80e15de2b10e54d908ac5c29644fef'
+    'android.hardware.camera.metadata|camera/metadata/aidl/aidl_api/android.hardware.camera.metadata/1|1|070719d32c4dd88360ee5ccc25f70280374a0a89'
+    'android.hardware.camera.device|camera/device/aidl/aidl_api/android.hardware.camera.device/1|1|ef5889d8da1473ff5dfc481b9ce32a3f173ea048'
+    'android.hardware.camera.provider|camera/provider/aidl/aidl_api/android.hardware.camera.provider/1|1|5904a53ea55472ca9b45b731cb148c65d1090ba5'
+)
 # Group 19 — HyOS990 Wi-Fi Display source session (scripts/wfd_build.sh, modules/exynos990/wfd):
 # the vendor.qti.hardware.wifidisplaysession_aidl V1 service that the HyperOS wfdservice64 (Miracast
 # / "Cast") needs, written for the Exynos 990 (RTSP source, MFC H.264 through V4L2, MPEG-TS over

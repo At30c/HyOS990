@@ -217,3 +217,24 @@ protected buffers. Two ways to expose camera 5:
    straight from the HAL3 module, bypassing the MIVI core: the clean path for secure streaming.
 2. List camera 5 in `hyos_micam.conf` like camera 20 and see what the MIVI core does with it: a quick test, likely to fail
    on the protected buffers or to rewrite the capabilities.
+
+### Secure camera provider (24/12/2026, built, not flashed yet)
+
+The owner chose option 1. `modules/exynos990/seccam` (README there) builds `libhyos_secure_camera.so` with
+`scripts/seccam_build.sh`: the LineageOS Samsung AIDL camera device classes unchanged, the AOSP camera common
+helpers with two small patches (no second `camera_module->init()`; no Gralloc4/HIDL mapper headers and no SMPTE
+2094-50 calls, absent from rodin's libui), and our provider, which serves only HAL camera 5 as
+`device@1.1/internal/100` on `ICameraProvider/internal/1` (the MIVI provider uses ids 0-5). Sources and frozen
+AIDL interfaces are pinned in `scripts/dependencies.sh` (`HYOS_SECCAM_*`, camera group); the vendor
+`android.hardware.camera.*-V1-ndk` libraries, rodin's libui and the system LLNDK libraries are linked with
+`--no-undefined`. Build fixes on the way: `-include cmath` (libui's Rect.h), `CAMERA_64BIT_USAGE` (the camera3
+stream layout of the LineageOS y2s config, as in the camera wrapper), the AOSP `hardware/camera.h` placed next to
+the Samsung `camera_common.h`/`camera3.h`, `-fno-rtti`, and the HIDL graphics common headers generated with the
+audio host `hidl-gen`.
+
+`hyos_micam_service` now `dlopen`s the library after registering `internal/0` (logs "secure camera provider: N"
+or "no secure camera provider"). The second test vendor (`out/face-vendor/y2slte/build_face_vendor2.sh`,
+`vendor_face2.img`, 269,979,648 bytes, `d1795937…`) is the first one plus that service, the library, a VINTF
+fragment for `ICameraProvider/internal/1` version 1 (`hyos990-seccam.xml`), the interface line in
+`hyos990-micam.rc` and `...ICameraProvider/internal/1 u:object_r:hal_camera_service:s0` in
+`vendor_service_contexts` (plat only maps `internal/0`).

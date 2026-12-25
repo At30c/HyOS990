@@ -2,8 +2,12 @@
 // camerahalserver main, which also registers the MTK side services). It creates the MIVI AIDL
 // provider (libmicamera_aidl_provider.so, which brings up libmicamera_hal_core and our
 // libmicamera_adapter.so) and registers it as ICameraProvider/internal/0. The core registers
-// IBGService/default by itself. By At30c, GPL-3.0-or-later.
+// IBGService/default by itself. When the vendor has libhyos_secure_camera.so (modules/exynos990/seccam),
+// it then registers ICameraProvider/internal/1 for the Samsung secure face camera, served straight from
+// the Samsung module this process already loaded. By At30c, GPL-3.0-or-later.
 #define LOG_TAG "HyosMicamService"
+
+#include <dlfcn.h>
 
 #include <csignal>
 #include <cstdlib>
@@ -72,6 +76,14 @@ int main(int argc, char** argv) {
         return 1;
     }
     ALOGI("%s registered", name.c_str());
+    if (instance == "internal/0") {
+        if (void* seccam = dlopen("libhyos_secure_camera.so", RTLD_NOW)) {
+            auto start = reinterpret_cast<int (*)()>(dlsym(seccam, "hyos_secure_camera_start"));
+            ALOGI("secure camera provider: %d", start != nullptr ? start() : -1);
+        } else {
+            ALOGI("no secure camera provider (%s)", dlerror());
+        }
+    }
     ABinderProcess_joinThreadPool();
     return 0;
 }

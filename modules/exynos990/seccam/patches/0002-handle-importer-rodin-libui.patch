@@ -1,0 +1,45 @@
+--- a/camera/common/default/HandleImporter.cpp
++++ b/camera/common/default/HandleImporter.cpp
+@@ -18,7 +18,10 @@
+ #include "HandleImporter.h"
+ 
+ #include <aidl/android/hardware/graphics/common/Smpte2086.h>
+-#include <gralloctypes/Gralloc4.h>
++// HyOS990: the AIDL types this file takes from gralloctypes/Gralloc4.h, without its HIDL mapper 4.0 headers.
++#include <aidl/android/hardware/graphics/common/PlaneLayout.h>
++#include <aidl/android/hardware/graphics/common/PlaneLayoutComponent.h>
++#include <aidl/android/hardware/graphics/common/PlaneLayoutComponentType.h>
+ #include <log/log.h>
+ #include <ui/GraphicBufferMapper.h>
+ 
+@@ -261,14 +264,10 @@
+         initializeLocked();
+     }
+ 
+-    std::optional<std::vector<uint8_t>> metadata;
+-    status_t status = GraphicBufferMapper::get().getSmpte2094_50(buf, &metadata);
+-    if (status != OK) {
+-        ALOGE("%s: Mapper failed to get Smpte2094_50 metadata! Status: %d", __FUNCTION__, status);
+-        return false;
+-    }
+-
+-    return metadata.has_value();
++    // HyOS990: hyos_micam_service loads an Android 15 libui (rodin), without the SMPTE 2094-50 calls;
++    // the secure face camera has no HDR metadata.
++    (void)buf;
++    return false;
+ }
+ 
+ status_t HandleImporter::setSmpte2094_50(const buffer_handle_t& buf,
+@@ -279,7 +278,10 @@
+         initializeLocked();
+     }
+ 
+-    return GraphicBufferMapper::get().setSmpte2094_50(buf, metadata);
++    // HyOS990: see isSmpte2094_50Present.
++    (void)buf;
++    (void)metadata;
++    return INVALID_OPERATION;
+ }
+ 
+ }  // namespace helper
