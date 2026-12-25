@@ -8899,3 +8899,9 @@ before, none after); `tests/test_build.sh` passes.
   `apply.sh` adds `hal_allocator_client` (HIDL memory allocator and mapper of the frames). Tested live on test
   vendor 7 (bind-mounted `services.jar`, allocator rule added with `ksud sepolicy`): preview inside the circle,
   ring through its five segments and the success screen; not built. `docs/face-unlock.md`.
+- 0.4.4 build on GitHub Actions (25/12, owner's request): `configs/version.conf` 0.4.4. `build.yml` takes the
+  `nezha_global` blobs (Gboard, since 24/12) from the pinned global package of the LPA step before deleting it, and a
+  new step fetches every other `BLOBS=` recipe of the device's module layers that is not in place, with `--local
+  --prune` (the Samsung S20+ 5G firmware of `blobs/y2s` for the face unlock); without them the port stage would have
+  fetched both itself and kept 19 GB of packages. Recipe list checked locally for y2slte (nezha, nezha_global, rodin,
+  y2s), YAML parsed. `docs/ci.md`.

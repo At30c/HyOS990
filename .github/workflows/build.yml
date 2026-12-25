@@ -5,7 +5,9 @@
 # Inputs from outside the repository, all fetched by the job:
 # - the HyperOS donor (nezha CN, the version of blobs/nezha), the LineageOS 24.0 vendor, the nezha global ROM (eSIM LPA) and the
 #   rodin ROM (camera blobs), from their official sources (scripts/downloader.sh, lineage_vendor.sh,
-#   blobs.sh --local); each extra ROM is deleted as soon as its files are taken;
+#   blobs.sh --local), and the other blob recipes of the device's modules (the stock S20+ 5G firmware
+#   of blobs/y2s from the Samsung server, for the face unlock); each extra ROM or firmware is deleted
+#   as soon as its files are taken;
 # - the ShitBootloader (public At30c/ShitBootloader), checked out next to this repository where
 #   scripts/kernel_slot.sh looks for it (HYOS_SBL_DIR default ../ShitBootloader);
 # - the private release keys (scripts/release_keys.sh), from the HYOS_RELEASE_KEYS secret (base64 of
@@ -173,12 +175,32 @@ jobs:
           df -h out/ | tail -1
 
       # The global package is pinned in configs/lpa-global.conf (the one of the 0.2.9 LPA): the catalog
-      # lists only the newest global builds, some without an MD5.
-      - name: Global eSIM LPA
+      # lists only the newest global builds, some without an MD5. The same package is the one of
+      # blobs/nezha_global (the Gboard of product/Gboard): its files are taken before it goes.
+      - name: Global eSIM LPA and Gboard
         run: |
           bash scripts/lpa_global.sh fetch
           bash scripts/lpa_global.sh prepare
+          bash scripts/blobs.sh fetch nezha_global --local --prune
           rm -rf out/downloads/hyperos/nezha_global out/extract/hyperos/nezha_global
+          df -h out/ | tail -1
+
+      # Any other blob recipe of the device's modules (BLOBS= in the module.conf files of its layers),
+      # each package deleted as soon as its files are taken: the port stage would fetch a missing one
+      # itself and keep its package (the Samsung firmware of blobs/y2s, 7.3 GB, for vendor/Samsung face
+      # unlock). Recipes already in place (nezha, the donor, must stay) are left alone.
+      - name: Other blobs of the device's modules
+        run: |
+          source scripts/dependencies.sh >/dev/null; source scripts/device.sh; hyos_load_device "$DEVICE"
+          dirs=(port "$HYOS_PLATFORM_DIR/port")
+          while IFS= read -r d; do [[ -z $d ]] || dirs+=("$d/port"); done <<< "$HYOS_DEVICE_LAYERS"
+          mapfile -t confs < <(find "${dirs[@]}" -name module.conf 2>/dev/null)
+          recipes=$(for c in "${confs[@]}"; do grep -q '^ENABLED=false' "$c" || sed -n 's/^BLOBS=//p' "$c"; done |
+              tr ' ' '\n' | sed '/^$/d' | sort -u)
+          for r in $recipes; do
+              if bash scripts/blobs.sh path "$r" >/dev/null 2>&1; then echo "$r: in place"; continue; fi
+              bash scripts/blobs.sh fetch "$r" --local --prune
+          done
           df -h out/ | tail -1
 
       - name: Build (kernel to package)

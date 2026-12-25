@@ -68,8 +68,13 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
 5. the rodin camera blobs (`blobs.sh fetch rodin --local --prune`) and the global eSIM LPA
    (`lpa_global.sh fetch`: the global package pinned in `configs/lpa-global.conf`, the one of the
    0.2.9 LPA, because the catalog lists only the newest global builds and some come without an MD5;
-   then `lpa_global.sh prepare`, which checks the LPA files against the pin, and the package is
-   deleted);
+   then `lpa_global.sh prepare`, which checks the LPA files against the pin, `blobs.sh fetch
+   nezha_global --local --prune` (the same package carries the Gboard of `product/Gboard`), and the
+   package is deleted);
+5b. every other blob recipe named by `BLOBS=` in the `module.conf` files of the device's layers that
+   is not in place yet, fetched with `--local --prune` (since 25/12/2026: the stock S20+ 5G firmware of
+   `blobs/y2s`, 7.3 GB from the Samsung server through samloader, for `vendor/Samsung face unlock`);
+   without this step the port stage fetches a missing recipe itself and keeps its package;
 6. `./build.sh <device> --from kernel --to package --format zip` (the loader and the slot images
    are built from the checked-out ShitBootloader) and `scripts/ota_payload.sh <device>` (full A/B
    OTA, no incremental: the OTA base images live only on the owner's machine);
