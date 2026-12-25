@@ -158,6 +158,18 @@ bash scripts/payload_packer.sh                         # builds the generator in
 bash scripts/ota_payload.sh y2slte --vendor-base lineage   # out/ota/y2slte-lineage/HyOS990_y2slte_<version>_ota.zip
 ```
 
+Since 25/12/2026 every build, OTA included, runs on GitHub Actions (`.github/workflows/build.yml`,
+[docs/ci.md](docs/ci.md)):
+
+```bash
+gh workflow run build.yml --ref bases-0.4.0 -f device=y2slte -f sbl_ref=main -f ota_base=latest
+```
+
+The artifact holds the recovery ZIP, the full OTA and the incremental OTA from `ota_base` (`latest`, a
+version, or `none`). The incremental base comes from that version's published full OTA:
+`bash scripts/ota_base.sh y2slte [--version 0.4.3]` rebuilds it into `out/ota/base/<version>/` (images
+checked against the payload hashes), for `ota_payload.sh --base`.
+
 The generator is rhythmcache/payload_packer at a pinned commit, with the HyOS990 patches (0001 groups,
 VABC and signing; 0002 mixed delta; 0003 postinstall; 0004 shift-aware deltas; 0005 split chunks and
 BSDF2 patches) and `Cargo.lock` in

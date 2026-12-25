@@ -1,6 +1,7 @@
-# HyOS990: full ROM build on a GitHub runner (manual start), for a test build: the recovery ZIP and the
-# full A/B OTA ZIP come back as a short-lived artifact; nothing is published. The release build (OTA
-# published to At30c/HyOS990-OTA) has its own workflow. By At30c, GPL-3.0-or-later.
+# HyOS990: full ROM build on a GitHub runner (manual start), where every build runs since 25/12/2026:
+# the recovery ZIP, the full A/B OTA ZIP and the incremental A/B OTA from a published version (input
+# ota_base, default the latest; its base is rebuilt from that version's published full OTA) come back
+# as a short-lived artifact; nothing is published. By At30c, GPL-3.0-or-later.
 #
 # Inputs from outside the repository, all fetched by the job:
 # - the HyperOS donor (nezha CN, the version of blobs/nezha), the LineageOS 24.0 vendor, the nezha global ROM (eSIM LPA) and the
@@ -31,6 +32,10 @@ on:
         description: ShitBootloader branch, tag or commit
         required: true
         default: main
+      ota_base:
+        description: Incremental OTA from this published version (latest, a version such as 0.4.3, or none)
+        required: true
+        default: latest
 
 # contents: write only to read the draft release that keeps the pinned LineageOS vendor (drafts are
 # visible to accounts with push access); nothing is pushed or published.
@@ -225,13 +230,49 @@ jobs:
       - name: Full A/B OTA
         run: bash scripts/ota_payload.sh "$DEVICE"
 
+      # The donor and vendor extractions and downloads are not needed after the images; their ~30 GB
+      # make room for the base of the incremental (about 7.5 GB of images, plus the 6 GB published
+      # package while it is extracted).
+      - name: Free the extractions
+        if: inputs.ota_base != 'none'
+        run: |
+          rm -rf out/extract out/downloads
+          df -h out/ | tail -1
+
+      # The base of the incremental is rebuilt from the full OTA of that version published in the OTA
+      # repository (scripts/ota_base.sh: parts joined, MD5 and every image hash checked), so no saved
+      # base is needed. A failure here leaves the full OTA in the artifact, with a warning.
+      - name: Incremental A/B OTA
+        id: incremental
+        if: inputs.ota_base != 'none'
+        continue-on-error: true
+        env:
+          OTA_BASE: ${{ inputs.ota_base }}
+        run: |
+          [[ $OTA_BASE == latest || $OTA_BASE =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::invalid ota_base: $OTA_BASE"; exit 1; }
+          base=$(bash scripts/ota_base.sh "$DEVICE" --version "$OTA_BASE")
+          if [[ ${base##*/} == "$(sed -n 's/^VERSION=//p' configs/version.conf)" ]]; then
+              echo "::notice::the base ${base##*/} is the version being built: no incremental"; exit 0
+          fi
+          bash scripts/ota_payload.sh "$DEVICE" --base "$base" --delta-only
+          df -h out/ | tail -1
+
+      - name: Incremental OTA missing
+        if: steps.incremental.outcome == 'failure'
+        run: echo "::warning::incremental OTA not made (see the Incremental A/B OTA step); the artifact has the full OTA"
+
+      # The OTA packages come from out/ota (scripts/ota_payload.sh), the recovery ZIP from out/package;
+      # hard links, as the packages are several GB each and out/artifact is on the same filesystem.
       - name: Collect
         id: collect
         run: |
-          pkg=out/package/$DEVICE-lineage
+          pkg=out/package/$DEVICE-lineage ota=out/ota/$DEVICE-lineage
           mkdir -p out/artifact
-          find "$pkg" -maxdepth 1 -type f ! -name "HyOS990_kernel_*" \( -name "HyOS990_*_[0-9]*.zip" -o -name '*_ota.zip' -o -name 'ota_info*.txt' \) \
-              -newer devices/$DEVICE/device.conf -exec cp -t out/artifact {} +
+          find "$pkg" -maxdepth 1 -type f ! -name "HyOS990_kernel_*" -name "HyOS990_*_[0-9]*.zip" \
+              -newer devices/$DEVICE/device.conf -exec cp -l -t out/artifact {} +
+          find "$ota" -maxdepth 1 -type f \( -name 'HyOS990_*_ota.zip' -o -name 'ota_info*.txt' -o -name origin.txt \) \
+              -newer devices/$DEVICE/device.conf -exec cp -l -t out/artifact {} +
+          ls out/artifact/*_ota.zip > /dev/null || { echo "::error::no OTA package in $ota"; exit 1; }
           cp -t out/artifact "$pkg"/kernel-slot/loader.img "$pkg"/kernel-slot/boot_slot.img
           (cd out/artifact && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           version=$(sed -n 's/^VERSION=//p' configs/version.conf)

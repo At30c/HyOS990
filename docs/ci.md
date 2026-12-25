@@ -35,8 +35,9 @@ of the commit with the six groups: all 16 suites pass.
 
 ## Full build (`.github/workflows/build.yml`, 14/12/2026)
 
-A test build of one device, started by hand (`gh workflow run build.yml -f device=y2slte
--f sbl_ref=main`). One `ubuntu-24.04` job (6 h limit) runs, in order:
+Every build of a device, started by hand (`gh workflow run build.yml -f device=y2slte -f sbl_ref=main
+-f ota_base=latest`): since 25/12/2026 the owner builds only here, the OTA included (nothing heavy runs
+on the owner's machine). One `ubuntu-24.04` job (6 h limit) runs, in order:
 
 1. checks out this repository and the public At30c/ShitBootloader next to it (where
    `scripts/kernel_slot.sh` looks for it), at `sbl_ref`;
@@ -77,13 +78,25 @@ A test build of one device, started by hand (`gh workflow run build.yml -f devic
    without this step the port stage fetches a missing recipe itself and keeps its package;
 6. `./build.sh <device> --from kernel --to package --format zip` (the loader and the slot images
    are built from the checked-out ShitBootloader) and `scripts/ota_payload.sh <device>` (full A/B
-   OTA, no incremental: the OTA base images live only on the owner's machine);
+   OTA, in `out/ota/<device>-lineage`);
+6a. since 25/12/2026, unless `ota_base` is `none`, the incremental A/B OTA from a published version
+   (`latest` by default): the donor and vendor extractions and downloads are deleted first (about
+   30 GB), `scripts/ota_base.sh <device> --version <v>` rebuilds the base from that version's full
+   OTA in At30c/HyOS990-OTA (manifest of `OTA_MANIFEST`, relative parts from the release of that
+   version, size and MD5 of the manifest, every image checked against the payload SHA-256 by
+   `scripts/payload_extract.pl`, version and timestamp read from its `system.img`), and
+   `scripts/ota_payload.sh <device> --base <dir> --delta-only` makes the incremental next to the
+   full one; a failure leaves the full OTA and a warning. Those images are the ones a device runs
+   after that build (full OTA, incremental or recovery ZIP, all from the same images), so the saved
+   bases of `out/ota/base` (`scripts/ota_publish.sh save-base`) are no longer needed here;
 6b. keeps the compiler caches across runs (a runner starts empty): `actions/cache` restores the
    newest `ccache-<device>-*` cache (`out/.cache/ccache-kernel` of `scripts/lineage_kernel.sh`, about
    1 GB for the real and the loader kernel, and `~/.cache/ccache` of the android-tools and
    erofs-utils builds) before the dependencies and saves a new one after the build step, also when
    it failed, with `ccache -s` in the log; the repository cache limit is 10 GB, oldest evicted first;
-7. uploads the recovery ZIP, the full OTA ZIP, `loader.img`, `boot_slot.img` and `SHA256SUMS` as the
+7. uploads the recovery ZIP, the full and incremental OTA ZIPs with their `ota_info*.txt` and
+   `origin.txt` (until 25/12/2026 the collect step looked for the OTA in `out/package`, where it is not:
+   the 0.4.1 artifact had no OTA), `loader.img`, `boot_slot.img` and `SHA256SUMS` as the
    artifact `HyOS990-<device>-<version>-<commit>` (7 days); on failure, `out/logs/` (7 days) and,
    since 23/12/2026, the last 120 lines of the build log in the job log itself (kept 90 days): the
    cause of the failure of run 49375154357 (14/12, build step after 1 h 8 min) was lost with its

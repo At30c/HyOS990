@@ -8905,3 +8905,13 @@ before, none after); `tests/test_build.sh` passes.
   --prune` (the Samsung S20+ 5G firmware of `blobs/y2s` for the face unlock); without them the port stage would have
   fetched both itself and kept 19 GB of packages. Recipe list checked locally for y2slte (nezha, nezha_global, rodin,
   y2s), YAML parsed. `docs/ci.md`.
+- Every build on GitHub Actions, OTA included (25/12, owner's rule): new `scripts/ota_base.sh` (group `ota-base` in
+  the catalog) rebuilds the base of an incremental from the published full OTA of a version (manifest, parts, size and
+  MD5, `payload_extract.pl` with the payload SHA-256 of each image, version and timestamp from its `system.img`), and
+  `build.yml` gains the input `ota_base` (default `latest`, or a version, or `none`): it deletes the extractions after
+  the full OTA, rebuilds the base and runs `ota_payload.sh --base --delta-only` (a failure keeps the full OTA, with a
+  warning). The collect step took the OTA from `out/package`, where it is not (it lives in `out/ota/<device>-lineage`),
+  so the 0.4.1 artifact had no OTA; it now takes the full and incremental OTAs from `out/ota` (hard links). Checked
+  locally: manifest parsing against the 0.4.3 base kept on the PC, an unknown version refused, part URL of the 0.4.3
+  release answering, YAML parsed. The first 0.4.4 run (51845321460, old workflow) was cancelled for the new one.
+  `docs/ci.md`.

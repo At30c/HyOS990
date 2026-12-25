@@ -414,6 +414,9 @@ hyos_dependencies_for() {
         ota-payload) HYOS_REQUIRED=("${HYOS_OTA_PAYLOAD[@]}") ;;
         ota-updater) HYOS_REQUIRED=("${HYOS_APK[@]}" unzip zip mktemp javac android-d8) ;;
         ota-publish) HYOS_REQUIRED=(unzip jq split md5sum stat ln mktemp gh) ;;
+        # ota-base: scripts/ota_base.sh (the published full OTA of a version, joined and extracted with
+        # scripts/payload_extract.pl into the base of an incremental).
+        ota-base) HYOS_REQUIRED=(curl jq perl xz bzip2 md5sum sha256sum stat cut awk mktemp dump.erofs) ;;
         lpa-global) HYOS_REQUIRED=(tar gzip od simg2img lpunpack fsck.erofs sha256sum cut sed find mktemp jq) ;;
         wsl) HYOS_REQUIRED=(tar gzip curl sha256sum go awk sed mktemp) ;;
         # blobs: scripts/blobs.sh local fetch (download through the downloader, super.img -> simg2img ->
@@ -901,13 +904,14 @@ hyos_group_tools() {
         ota-payload) printf "%s\n" "${HYOS_OTA_PAYLOAD[@]}" ;;
         ota-updater) printf '%s\n' "${HYOS_APK[@]}" unzip zip mktemp javac android-d8 ;;
         ota-publish) printf '%s\n' unzip jq split md5sum stat ln mktemp gh ;;
+        ota-base) printf '%s\n' curl jq perl xz bzip2 md5sum sha256sum stat cut awk mktemp dump.erofs ;;
         lpa-global) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum cut sed find mktemp jq ;;
         wsl) printf '%s\n' tar gzip curl sha256sum go awk sed mktemp ;;
         blobs) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl aria2c yq cut sed find mktemp flock ;;
         blobs-remote) printf '%s\n' gh jq sha256sum mktemp flock ;;
         blobs-samsung) printf '%s\n' samloader unzip tar lz4 od simg2img lpunpack debugfs fsck.erofs sha256sum cut sed find mktemp flock ;;
         images) printf '%s\n' mkfs.erofs dump.erofs mke2fs debugfs find uuidgen du cut sort stat sha256sum cp "${HYOS_AVB[@]}" yq jq ;;
-        all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera wfd images ota-updater ota-payload lpa-global blobs; do hyos_group_tools "$group"; done ;;
+        all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera wfd images ota-updater ota-payload ota-base lpa-global blobs; do hyos_group_tools "$group"; done ;;
     esac
 }
 
@@ -1053,7 +1057,7 @@ hyos_build_android_tools() {
 hyos_dependencies_main() {
     local action=${1:---help} group=${2:-all} os arch tool check_group
     [[ $# -le 2 ]] || { hyos_fail 'Too many arguments.'; return 1; }
-    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|blobs-samsung|wsl|images) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
+    case $group in all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|ota-base|lpa-global|blobs|blobs-remote|blobs-samsung|wsl|images) ;; *) hyos_fail "Unknown group: $group"; return 1 ;; esac
     check_group=$group
     [[ $group != all ]] || check_group=repository
     case $action in
@@ -1061,7 +1065,7 @@ hyos_dependencies_main() {
             hyos_check_dependencies repository build
             return ;;
         --help|-h)
-            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|lpa-global|blobs|blobs-remote|blobs-samsung|wsl|images]\n'
+            printf 'Usage: scripts/dependencies.sh <list|check|plan|install> [all|system|hyperos|extract|tests|kernel|package|apk|avb|audio|graphics|bootctl|vibrator|fingerprint-hal|camera|wfd|fingerprint-test|adb-wifi|device-check|ota-payload|ota-updater|ota-publish|ota-base|lpa-global|blobs|blobs-remote|blobs-samsung|wsl|images]\n'
             printf 'install uses apt (with sudo) first; yq, updater, apktool, apksigner, zipalign and avbroot come from pinned downloads into out/tools/;\n'
             printf 'lpunpack and lpmake are built from the pinned android-tools. HYOS_OUT_DIR or HYOS_TOOLS_DIR change the destination.\n'
             return 0 ;;
