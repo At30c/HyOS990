@@ -1,0 +1,9 @@
+<!-- HyOS990: the Samsung secure face camera (HAL camera 5) as a second camera provider in hyos_micam_service
+     (libhyos_secure_camera.so, modules/exynos990/seccam), AIDL V1 (the LineageOS Samsung device classes). -->
+<manifest version="8.0" type="device">
+    <hal format="aidl">
+        <name>android.hardware.camera.provider</name>
+        <version>1</version>
+        <fqname>ICameraProvider/internal/1</fqname>
+    </hal>
+</manifest>

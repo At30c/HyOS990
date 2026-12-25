@@ -1012,3 +1012,10 @@ newest last.
   openings, no reset, two exhaustions caught (waited 13 and 10 ms). The phone stays on test vendor 4 with `hyos_seccam_off`;
   the bind mount ends at the next reboot, which brings back the old adapter (same bug as 0.4.3) until 0.4.4. The USB link
   dropped several times while the owner handled the phone (uptime checked each time: not resets).
+- 25/12/2026 — **Face unlock as a port module (test build, not built yet)**: `devices/y2s/port/vendor/Samsung face unlock`
+  (`REQUIRES=FACE_UNLOCK=samsung`, new key in `devices/y2s/device.conf`, inherited here; `BLOBS=y2s`, the Samsung recipe of
+  G986BXXSNHYB1): the stock face HAL and its libraries, the six HIDL interface libraries from the stock system image, the
+  secure camera provider library (`scripts/seccam_build.sh`), its VINTF fragment, interface line and service context,
+  `hal_face_default` for the HAL with TEEGRIS, `/dev/s5p-smem` and cameraserver rules, **permissive** for the first test
+  (to collect the AVCs of an enrollment and an unlock), and the face feature; `product/Stock display calibration` adds
+  `config_biometric_sensors` `1:8:255` with the key. The phone still runs test vendor 4. `docs/face-unlock.md`.

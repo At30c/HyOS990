@@ -1,6 +1,7 @@
 # HyOS990: the stock G986BXXSNHYB1 files of the Samsung face unlock (devices/y2s/port/vendor/Samsung
 # face unlock, docs/face-unlock.md), as "<sha256>  <image path>" (sha256sum format; the system image is
-# system-as-root). A line with a path alone is filled from a scan (scripts/blobs.sh scan y2s).
+# system-as-root). The system hashes came from scripts/blobs.sh scan y2s (Actions run 51706104401,
+# 25/12/2026); they are the same files as the S20 FE dump ones the test vendors used.
 # Face HAL: the HIDL service (vendor.samsung.hardware.biometrics.face@2.0::ISehBiometricsFace, which
 # extends android.hardware.biometrics.face@1.0::IBiometricsFace), its engine and the vendor camera NDK
 # it opens the secure front camera with.
@@ -11,9 +12,9 @@ db9face87fae4a2a17acf2154d6ea367e546686d5bc3f9152144f0c2e9f15dcd  vendor/lib64/l
 393bc360eed6b4741d12a5b2ae639c132858d81106ff44b9d361293f4b3719c4  vendor/lib64/vendor.samsung.hardware.biometrics.face@2.0.so
 5bacacc17485f6db951e5d658ea00688e5d52ae8cf8b78c7882bde4060040f03  vendor/lib64/libcamera2ndk_vendor.so
 # HIDL interface libraries the HAL links that the LineageOS vendor lacks (installed in the vendor).
-system/system/lib64/android.hardware.biometrics.face@1.0.so
-system/system/lib64/android.frameworks.cameraservice.common@2.0.so
-system/system/lib64/android.frameworks.cameraservice.device@2.0.so
-system/system/lib64/android.frameworks.cameraservice.device@2.1.so
-system/system/lib64/android.frameworks.cameraservice.service@2.0.so
-system/system/lib64/android.frameworks.cameraservice.service@2.1.so
+121dda19726d48e78d47e73672dfb82e0ed0aabff29a9ed008e0632f1890093c  system/system/lib64/android.hardware.biometrics.face@1.0.so
+60ec40a951a2fc3d09f091e7510f2c5439da144162f0440df6f888884e297a12  system/system/lib64/android.frameworks.cameraservice.common@2.0.so
+f586f4048148adb87cc33ef52c66118334d9f4a82b798fc850ab4259826a6a99  system/system/lib64/android.frameworks.cameraservice.device@2.0.so
+d450009b1f8c47635fddb89450036c85a775e4cdf906419e3e5f10ba4058c773  system/system/lib64/android.frameworks.cameraservice.device@2.1.so
+6c18cf47aad41c7daf1c8bdfd658da12e9b68435126290afcae05df09d578e0b  system/system/lib64/android.frameworks.cameraservice.service@2.0.so
+bec3fb2fea0c4e038a0043fa636ad9cf4cb6ec6e013eea2d32c1c7f255776269  system/system/lib64/android.frameworks.cameraservice.service@2.1.so

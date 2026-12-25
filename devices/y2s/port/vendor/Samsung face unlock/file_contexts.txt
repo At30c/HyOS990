@@ -1,0 +1,1 @@
+/vendor/bin/hw/vendor\.samsung\.hardware\.biometrics\.face@2\.0-service u:object_r:hal_face_default_exec:s0

@@ -8823,3 +8823,15 @@ before, none after); `tests/test_build.sh` passes.
   switches), no reset, two pool exhaustions caught (waited 13 and 10 ms), no request failed; M1P only on the single-camera
   pipes (front, ultra-wide alone), where the HAL sets it up. Goes into 0.4.4; 0.4.2 and 0.4.3 have the bug.
   `docs/micam-adapter.md`, `devices/y2slte/AGENTS.md`.
+- Samsung blob recipes (25/12, owner's choice for the face unlock files): `scripts/blobs.sh` accepts `SOURCE=samsung`
+  recipes (`MODEL`, `CSC`, `VERSION` as the Samsung server reports it, `PACKAGE`, `PARTITIONS`): samloader downloads the
+  firmware zip into `out/downloads/samsung/<device>/`, the AP tar's `super.img.lz4` is streamed out (the AP tar is never
+  written), decompressed, unsparsed and lpunpacked, and ext4 partitions are extracted with `debugfs rdump` (no mount, no
+  FUSE); `extract_parts`/`extract_image` are shared by fetch and scan, `archive` refuses Samsung recipes, the version
+  paths use `CONF[RELEASE]` (HyperOS version or PDA). Catalog: samloader-rs 2.2.0 (topjohnwu, Apache-2.0 OR MIT; zips
+  hashed on 25/12, the x86_64 one is the zip of the 13/11 SM-G986B download) in `out/tools/blobs/bin`, new group
+  `blobs-samsung` (samloader unzip tar lz4 od simg2img lpunpack debugfs fsck.erofs ...), installed by
+  `.github/workflows/blobs.yml`. `tests/test_blobs.sh`: the listing is captured before `grep -q` (SIGPIPE under
+  pipefail failed the first check before this change too) and lists the new recipe; passes. `tests/test_dependencies.sh`
+  already failed before (missing `apt.log` in its fake apt), not changed. Recipe `blobs/y2s`: G986BXXSNHYB1 (DBT), the
+  face HAL files (`docs/face-unlock.md`, "Port module"). `docs/blobs.md`, "Samsung recipes".

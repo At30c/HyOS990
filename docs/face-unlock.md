@@ -272,3 +272,36 @@ provider). The reset came back with no vendor tags and with the provider off, so
 it is a camera regression of 0.4.2 and 0.4.3 (a request sent to the Samsung HAL without its anchor buffer, see
 `docs/micam-adapter.md`, "No request without its anchor"), fixed in the adapter for 0.4.4. The face work can go on with
 the provider as built; the phone keeps `hyos_seccam_off` until the next face test.
+
+## Port module (25/12/2026, test build)
+
+The owner chose to take the Samsung files from a recipe (`blobs/y2s`, the first Samsung recipe: see
+`docs/blobs.md`, "Samsung recipes"): a GitHub runner downloads G986BXXSNHYB1 (SM-G986B, DBT) from the
+Samsung server through samloader and returns the listed files. Its 12 files: the face HAL service,
+`libFaceService.so`, `libsecfr_engine.so`, `libsecfr_model.so`, `vendor.samsung.hardware.biometrics.face@2.0.so`
+and `libcamera2ndk_vendor.so` from the vendor, and from the system image the HIDL interface libraries
+the LineageOS vendor lacks (`android.hardware.biometrics.face@1.0.so`, `android.frameworks.cameraservice.common@2.0.so`,
+`device@2.0/2.1`, `service@2.0/2.1`), installed in the vendor; the test vendors took those six from the
+S20 FE dump.
+
+`devices/y2s/port/vendor/Samsung face unlock` (y2s and y2slte, `REQUIRES=FACE_UNLOCK=samsung`, the new
+`device.conf` key, `BLOBS=y2s`, after `vendor/Xiaomi MIVI camera`):
+- `compile.sh` installs the blobs (refusing a library the vendor already has) and builds
+  `libhyos_secure_camera.so` with `scripts/seccam_build.sh`; the recipe goes to
+  `/vendor/etc/hyos_face/y2s-blob.conf`;
+- `files/`: `hyos990-face.rc` (the stock service definition: `vendor.face_hal`, `late_start`, user
+  system, groups system input uhid), the VINTF fragments `hyos990-face.xml` (ISehBiometricsFace and
+  IBiometricsFace, default) and `hyos990-seccam.xml` (ICameraProvider/internal/1, AIDL V1), and the
+  `android.hardware.biometrics.face` feature;
+- `apply.sh`: the service in `hal_face_default` (already a hal_face server in the LineageOS policy),
+  `ISehBiometricsFace` as `hal_face_hwservice`, TEEGRIS (`tz_user_device`) and `/dev/s5p-smem`
+  (`secmem_device`), cameraserver through the HIDL cameraservice (find, binder both ways, fds),
+  `internal/1` as `hal_camera_service` and its interface line in `hyos990-micam.rc`. **Test build:**
+  `hal_face_default` is permissive (`typepermissive`), so the first enrollment and unlock log every
+  AVC; those become rules before a release.
+
+`product/Stock display calibration` adds `config_biometric_sensors` = `1:8:255` (sensor 1, face, weak)
+to `AospFrameworkResOverlay` when `FACE_UNLOCK=samsung`; the AIDL fingerprint HAL stays out of the list.
+
+Next: the system HIDL hashes from the scan, the fetch, a build and a vendor plus product test on the
+S20+ (owner's go-ahead for the flash), then the enrollment in HyperOS Settings.

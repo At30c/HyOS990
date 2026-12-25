@@ -1,0 +1,6 @@
+# HyOS990: the Samsung face HAL (devices/y2s/port/vendor/Samsung face unlock), as the stock rc of the
+# S20+ starts it: late_start (the HAL creates files in /data), user system, groups system input uhid.
+service vendor.face_hal /vendor/bin/hw/vendor.samsung.hardware.biometrics.face@2.0-service
+    class late_start
+    user system
+    group system input uhid

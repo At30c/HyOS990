@@ -56,9 +56,11 @@ if ($apk eq 'AospFrameworkResOverlay') {
         defined $value or die "Stock dimension missing: $name\n";
         replace("$folder/dimens.xml", $name, $value);
     }
-    # config_biometric_sensors is not declared: the LineageOS fingerprint HAL is AIDL (V4), which
+    # config_biometric_sensors lists no fingerprint: the LineageOS fingerprint HAL is AIDL (V4), which
     # FingerprintService finds by itself; the HIDL sensor (Samsung vendor, removed 29/11/2026) made it
-    # retry fingerprint@2.1 in a loop (~47k NoSuchElementException in 6 min, 27/11/2026).
+    # retry fingerprint@2.1 in a loop (~47k NoSuchElementException in 6 min, 27/11/2026). With
+    # FACE_UNLOCK=samsung (vendor/Samsung face unlock) it lists the Samsung face HAL, which is HIDL and
+    # driven only from this list: sensor 1, modality 8 (face), strength 255 (weak, as on the stock S20+).
     my $xml;
     my $output;
     # Color modes without BOOSTED (1). The common Xiaomi overlay (FrameworksResCommon_Sys) lists
@@ -75,6 +77,15 @@ if ($apk eq 'AospFrameworkResOverlay') {
     open $output, '>', $arrays or die "$arrays: $!";
     print {$output} $xml;
     close $output or die "$arrays: $!";
+    if (($ENV{HYOS_DEV_FACE_UNLOCK} // '') eq 'samsung') {
+        $xml = read_file($arrays);
+        $xml =~ /name="config_biometric_sensors"/ and die "config_biometric_sensors already exists in the overlay\n";
+        $xml =~ s{</resources>}{    <string-array name="config_biometric_sensors">\n        <item>1:8:255</item>\n    </string-array>\n</resources>}
+            or die "$arrays: closing </resources> missing\n";
+        open $output, '>', $arrays or die "$arrays: $!";
+        print {$output} $xml;
+        close $output or die "$arrays: $!";
+    }
 } elsif ($apk eq 'DevicesAndroidOverlay') {
     my $animation = "$folder/../anim/wallpaper_open_exit.xml";
     my $xml = read_file($animation);

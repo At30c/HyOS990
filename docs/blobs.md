@@ -11,6 +11,10 @@ otherwise carry: the rear portrait plugins of its Qualcomm MIVI build, their lib
 and a dual calibration ([micam-portrait.md](micam-portrait.md)). Its fetch uses the full local donor
 extraction when it is present.
 
+The **y2s** recipe (25/12/2026) is the first **Samsung** one (`SOURCE=samsung`): the face HAL of the
+last stock S20+ 5G firmware, G986BXXSNHYB1, whose SEC_FR trusted app is the one the LineageOS vendor
+ships ([face-unlock.md](face-unlock.md)). See [Samsung recipes](#samsung-recipes).
+
 ```
 blobs/
   rodin/
@@ -133,6 +137,30 @@ without downloading the ROM on this PC: copy the lines needed into the list, pus
 **Note:** the repository is public, so while the artifact is kept (3 days), any logged-in GitHub
 user can download it. These are the same files that already ship inside the ROM images and the OTA.
 
+## Samsung recipes
+
+`SOURCE=samsung` in `device-blob.conf` takes the files from a stock Samsung firmware instead of a
+HyperOS package (`blobs/y2s`, 25/12/2026, for the Samsung face unlock). Its keys:
+
+| Key | Required | Meaning |
+|---|---|---|
+| `SOURCE` | yes | `samsung` (the default is `xiaomi`). |
+| `DEVICE` | yes | Codename, the directory name. |
+| `MODEL`, `CSC` | yes | Samsung model (`SM-G986B`) and region (`DBT`). |
+| `VERSION` | yes | The version as the Samsung server reports it (`samloader check-update`): `PDA/CSC/MODEM/BOOTLOADER`. |
+| `PACKAGE` | yes | Name of the decrypted firmware zip in `out/downloads/samsung/<device>/`. |
+| `PARTITIONS` | yes | Partitions of the super the files come from. |
+| `ANDROID`, `NAME`, `DATE`, `SIZE`, `USED_BY` | `ANDROID` yes | As for the Xiaomi recipes. |
+
+The download goes through samloader (topjohnwu/samloader-rs 2.2.0, pinned in the catalog group
+`blobs-samsung`), which asks the Samsung server for that exact version and decrypts the zip. The AP tar
+is streamed out of the zip (never written), its `super.img.lz4` decompressed and unsparsed, the
+partitions lpunpacked, and ext4 images (this firmware) extracted with `debugfs rdump` (no mount, no
+FUSE; EROFS as usual). The paths in `proprietary-files.txt` are image paths: a system-as-root
+system image lists `system/system/lib64/...`. The Samsung server gives no checksum to pin, so the
+per-file SHA-256 is the check. `fetch`, `scan` and the workflow work as for the other recipes;
+`archive` does not.
+
 ## In the port
 
 A module declares the recipes it uses with `BLOBS=<device> [...]` in `module.conf`:
@@ -143,6 +171,9 @@ A module declares the recipes it uses with `BLOBS=<device> [...]` in `module.con
 `micam_stack.sh`) read `bash scripts/blobs.sh path rodin`. It also installs the recipe as
 `/vendor/etc/hyos_micam/rodin-blob.conf`, so the image records which device, region, version and
 build the camera files came from.
+
+`vendor/Samsung face unlock` (devices/y2s) has `BLOBS=y2s` and installs the recipe as
+`/vendor/etc/hyos_face/y2s-blob.conf`.
 
 ## Changing the version
 

@@ -1,0 +1,1 @@
+vendor/bin/hw/vendor.samsung.hardware.biometrics.face@2.0-service 0 2000 755 capabilities=0x0
