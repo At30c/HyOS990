@@ -1096,3 +1096,11 @@ newest last.
 - 26/12/2026 — Working environment (not the phone): the Kingston out/ disk was formatted by the owner as NTFS (`D:`);
   `out/` now lives inside the WSL disk, so the tools, downloads and the 6.18 kernel clone that were on it must be fetched
   again when needed (`./build.sh deps`, a clone of At30c/HyAndSSM-Kernel, whose commits were all pushed).
+- 26/12/2026 — 6.18 USB serial shell tested on this phone (owner's request; HyAndSSM `exynos990-6.18` `09f4b0b5e`,
+  Actions run 51977634613): `out/diagnostics/kernel-6.18-test/usb1/test_boot_usb1.img` (`6f23c553…`) copied to
+  `/cache/shitbootloader/test_boot.img` after checking that slot `_b` was confirmed in misc (no try spent). It was also
+  the first start of the 0.4.4 loader written to `boot` at 00:22 (kernel trial armed, `boot_prev.img` on prism). The
+  6.18 kernel came up as "USB Serial Device (COM12)" on Windows 25 s after `adb reboot`: DWC3 configured at high speed,
+  no deferred probe, watchdog fed past 54 s; `reboot -f` from the shell went back to HyOS990 0.4.4 (boot completed,
+  `kernel_trial` now `started=1`, cleared on the next confirmed boot). Live logs in `.../usb1/live/` and in HyAndSSM
+  `docs/data/usb-618-usb1-20261226.txt`.
