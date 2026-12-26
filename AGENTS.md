@@ -8969,3 +8969,10 @@ before, none after); `tests/test_build.sh` passes.
   is not supported (GNU/Linux Bash, apt, Linux x86_64 NDK/Clang/build-tools/ExtremeKRNL tools, e2fsprogs/erofs/f2fs and
   FUSE); what would work: GitHub Actions through `gh`, a Linux VM or container (Apple Silicon: Rosetta for Linux or arm64
   replacements for the x86_64-only tools), adb/fastboot/Heimdall natively.
+- OTA postinstall lost on Actions (26/12): the splash commit `277f990` dropped the Git executable mode of
+  `hyos_kernel_slot` (100755 to 100644); `scripts/ota_payload.sh` tested `-x` on the checkout and silently left out
+  `--postinstall`, so the 0.4.4 payload of run 51865494853 had `run_postinstall: false` everywhere (the image itself had
+  0755). Fixed: mode restored, `ota_payload.sh` fails when the slot image is built but the script is not executable,
+  new suite `tests/test_exec_modes.sh` (module files under bin/ must be 100755 in Git; in tests.yml, 20 suites).
+  Checked: the new test passes and fails on the old mode; `bash -n scripts/ota_payload.sh`. The 0.4.4 OTA must be
+  rebuilt before it is published.

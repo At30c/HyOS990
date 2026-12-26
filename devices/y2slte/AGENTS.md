@@ -1074,3 +1074,12 @@ newest last.
   `/data/local/tmp/vkm35`): installed driver Vulkan 1.1.213, 87 extensions, GPU jobs correct. The Galaxy M35 driver,
   bind-mounted in a private mount namespace for the probe only, refuses the GPU (built for model 0x9002 r1p1, this
   G77 is 0x9080 r0p1). Installed files unchanged afterwards, no mount left; the M35 libraries were deleted.
+- 26/12/2026 — 0.4.4 installed on this phone (owner's request) from the Actions artifact: full OTA pushed to
+  `/data/ota_package` (SHA-256 checked) and applied with `update_engine_client` (12.5 min, `kSuccess`, slot `_b`). The
+  payload had no postinstall (Git mode bug, see the root AGENTS), so the 0.4.4 `boot_slot.img` (`29316b43…`) was copied
+  to prism `boot_b.img` by hand (old one kept as `boot_b_prev_0043.img`). Booted `_b` through the loader (kexec),
+  `ro.hyos.version=0.4.4`, snapshot merge running. Checked after the PIN: up_param logo already the 0.4.4 one
+  (`e7194021…`, the `hyos_splash` fallback had nothing to write), `IVibrator/vibratorfeature` registered and
+  `sys.haptic.dynamiceffect.richtap=true`, the Samsung face HAL running with the services.jar bridge (FaceProvider: 1
+  enrollment, 1 accepted unlock this boot); hal_face_default denials on system_prop/vendor_hwc_prop reads and mi_ext
+  cust_features getattr (not blocking). Recovery ZIP copied to the Drive folder, the 0.4.3 ZIP removed there.

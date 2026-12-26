@@ -11,9 +11,9 @@ group first and then runs `check` for each, which must pass (run 49196640532 sto
 suites read `out/tools` and create their temporary directories in `out/`. `out/tools` is cached by
 the hash of `scripts/dependencies.sh` and `scripts/android_tools.sh`.
 
-Suites run (19): `audio_dependencies`, `blobs`, `build`, `cache_logs`, `device_check`,
+Suites run (20): `audio_dependencies`, `blobs`, `build`, `cache_logs`, `device_check`,
 `display_brightness`, `display_config_groups`, `downloader`, `extractor`, `logging_cache`,
-`lpa_global`, `package`, `patch_vbmeta`, `port`, `recovery_failures`, `recovery_images`, `stamp_rom`, `up_param`, `vibrator_he` (both since 25/12/2026).
+`lpa_global`, `package`, `patch_vbmeta`, `port`, `recovery_failures`, `recovery_images`, `stamp_rom`, `up_param`, `vibrator_he` (both since 25/12/2026), `exec_modes` (26/12/2026: module files under bin/ keep the executable mode in Git).
 
 Left out, with the reason (13/12/2026):
 

@@ -144,7 +144,13 @@ fi
 # Kernel slots (platforms/exynos990/port/system/Kernel slots for the ShitBootloader): the new system copies its kernel
 # image to prism in the postinstall step, so the loader kexecs the right kernel after the reboot.
 postinstall_args=()
-if [[ -x $port_fs/system/system/bin/hyos_kernel_slot && -s $port_fs/system/system/etc/hyos990/boot_slot.img ]]; then
+slot_img=$port_fs/system/system/etc/hyos990/boot_slot.img slot_sh=$port_fs/system/system/bin/hyos_kernel_slot
+# A built slot image without an executable script is an error, not a silent skip: the 0.4.4 OTA of
+# 25/12/2026 came out without its postinstall because the script had lost its mode in Git.
+if [[ -s $slot_img && ! ( -f $slot_sh && -x $slot_sh ) ]]; then
+    echo "Error: $slot_img is built but $slot_sh is missing or not executable (the OTA would have no postinstall)." >&2; exit 1
+fi
+if [[ -x $slot_sh && -s $slot_img ]]; then
     dump.erofs --cat --path=/system/bin/hyos_kernel_slot "$images/system.img" > /dev/null 2>&1 ||
         { echo "Error: $images/system.img has no /system/bin/hyos_kernel_slot." >&2; exit 1; }
     postinstall_args=(--postinstall system:system/bin/hyos_kernel_slot:erofs)

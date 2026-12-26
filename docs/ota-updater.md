@@ -356,6 +356,14 @@ new system after writing it and runs the script with the target slot. The script
 `system/etc/hyos990/boot_slot.img` of the new system to prism. Neither the Updater nor
 `update_engine_client` needs a change: both run the postinstall unless `RUN_POST_INSTALL=0` is passed.
 
+On 25/12/2026 the splash commit rewrote `hyos_kernel_slot` and dropped its executable mode in Git
+(100755 to 100644). The image still got 0755, but `scripts/ota_payload.sh` checked the mode on the
+fresh Actions checkout, skipped `--postinstall` without a word, and the 0.4.4 OTA (run 51865494853) had
+`run_postinstall: false` on every partition: installed on the S20+ on 26/12, it wrote neither the slot
+kernel nor the splash (the kernel was copied to prism by hand). Fixed on 26/12: the mode is back,
+`ota_payload.sh` now fails when the slot image is built but the script is not executable, and
+`tests/test_exec_modes.sh` checks the Git mode of every module file under `bin/`.
+
 Two points found when 0.2.3 failed on the device (01/12/2026, "Optimizing system" in the Updater,
 `Postinst command failed with code: 127`):
 
