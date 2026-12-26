@@ -6,7 +6,7 @@ ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 work=$(mktemp -d "$ROOT/out/test-package-base.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/scripts" "$work/bin"
-cp -- "$ROOT/scripts/package.sh" "$ROOT/scripts/progress.sh" "$ROOT/scripts/patch_vbmeta.sh" "$work/scripts/"
+cp -- "$ROOT/scripts/package.sh" "$ROOT/scripts/progress.sh" "$ROOT/scripts/patch_vbmeta.sh" "$ROOT/scripts/windows_share.sh" "$work/scripts/"
 cp -- "$ROOT/scripts/device.sh" "$work/scripts/"
 cp -r -- "$ROOT/devices" "$ROOT/platforms" "$work/"
 export HYOS_OUT_DIR="$work/out" HYOS_TOOLS_DIR="$work/tools" HYOS_PROGRESS=0
