@@ -56,7 +56,7 @@ GitLab Android-Dumps dump (`motorola/lyriq`).
 ## Donor 2: Galaxy M35 5G (m35x)
 
 Exynos 1380, Mali-G68 MP5 (Valhall, the G77's generation), Samsung gralloc. Recipe `blobs/m35x`
-(`SOURCE=samsung`, SM-M356B XXV `M356BXXSBEZL1`, December 2026) on the `gpu-survey` branch; vendor scan
+(`SOURCE=samsung`, SM-M356B XXV `M356BXXSBEZL1`, December 2026) on the `gpu-survey` branch (deleted after the survey); vendor scan
 run 51874451489, file fetch run 51875423556 (`out/blobs/m35x`).
 
 - The vendor is still Android 13 (`TP1A.220624.014`, SDK 33, VNDK 33) on the newest firmware.
