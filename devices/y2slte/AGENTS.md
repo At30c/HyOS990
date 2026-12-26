@@ -1111,3 +1111,10 @@ newest last.
   0.4.4 (boot completed; the kernel trial of the 0.4.4 loader passed and `kernel_trial` was removed). Even the 4.19
   kernel links at high speed with this phone's cable: the SuperSpeed run waits for a USB 3 cable. Logs in
   `out/diagnostics/kernel-6.18-test/usb2/live/`.
+- 26/12/2026 — adb over FunctionFS on the 6.18 test kernel (owner's request; HyAndSSM `e021f6e82`, Actions run
+  52005521544): the adbd overlay came from this phone's HyOS990 0.4.4 (`hyandssm/tools/adbd_bundle.sh`, adbd and 16
+  libraries checked by SHA-256; `out/diagnostics/kernel-6.18-test/adbd/`). Before that, the generated bionic property
+  area was read by this phone's `getprop` in a private mount namespace (system properties untouched).
+  `test_boot_usb3.img` (`7c8e365a…`) one-shot with slot `_b` confirmed: Windows bound "ADB Interface" by itself,
+  `adb shell` as root, push/pull 64 MB at 32/39 MB/s with identical hashes, serial shell alive too; `reboot -f`
+  through adb brought back HyOS990 0.4.4 (failures 0). Logs in `out/diagnostics/kernel-6.18-test/usb3/live/`.
