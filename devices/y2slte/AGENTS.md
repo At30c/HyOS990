@@ -1061,3 +1061,7 @@ newest last.
 - 25/12/2026 — IVibratorExt HAL tested live: `vendor.vibrator-default` stopped, the new HAL run from `/data/local/tmp`
   (`vib_hal_ext`), `vib_probe` samples played through `getExtension()`, the original HAL started again (running).
   Played again with the owner holding the phone: all five samples "perfect" (owner, 25/12/2026).
+- 25/12/2026 — Mali driver survey (read-only; `docs/mali-driver-update.md`): this phone runs `r38p1-01bet0` with
+  Vulkan 1.1.213 (SurfaceFlinger and HWUI already on Vulkan). The Motorola Edge 40 (same G77) has `r49p1` on kernel 6.6
+  with MediaTek libraries; the Galaxy M35 (Exynos 1380, G68) keeps an Android 13 vendor with `r38p1-01eac0` but declares
+  Vulkan 1.3, and both list the G77. Next: the M35 driver in a private mount namespace for one probe (not run).

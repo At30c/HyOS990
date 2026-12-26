@@ -8955,3 +8955,8 @@ before, none after); `tests/test_build.sh` passes.
   tests.yml), HAL build with the symbol audit, and on the S20+ the new HAL run live with `test/hyos_vibrator_ext_probe`
   (clicks on waves 58/23/77, ramp, continuous plus clicks, loop, amplitude hint 10000 to 3000); the original HAL was
   restarted. Not tested: HyperOS calling it (needs a build).
+- Mali driver update survey (25/12, owner's request; nothing in the port): `docs/mali-driver-update.md`. All the owner's
+  Exynos 990 and 9611 kernels stop at `r38p1-01bet0` (UK 11.35). Edge 40 (Dimensity 8020, Mali-G77) has `r49p1` (UK
+  11.46, kernel 6.6) linking MediaTek libraries (ged, gpud, gpu_aux, gralloc_extra); the Galaxy M35 (Exynos 1380,
+  Mali-G68), read with the new `blobs/m35x` Samsung recipe on the `gpu-survey` branch (Actions runs 51874451489 and
+  51875423556), keeps `r38p1-01eac0` but declares Vulkan 1.3, with the same Exynos gralloc libraries. Both list the G77.
