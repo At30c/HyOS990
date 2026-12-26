@@ -1104,3 +1104,10 @@ newest last.
   no deferred probe, watchdog fed past 54 s; `reboot -f` from the shell went back to HyOS990 0.4.4 (boot completed,
   `kernel_trial` now `started=1`, cleared on the next confirmed boot). Live logs in `.../usb1/live/` and in HyAndSSM
   `docs/data/usb-618-usb1-20261226.txt`.
+- 26/12/2026 — 6.18 SuperSpeed PHY tested with the USB 2 cable (owner's request; HyAndSSM `188e751bc`, Actions run
+  52003142655): `test_boot_usb2.img` (`88fdfa55…`) one-shot after checking slot `_b` confirmed. The PIPE3 PHY started
+  (orientation GPIO 1, no PLL/CDR timeout) and the gadget connected at high speed. My `devmem` reads of the PHY after
+  init (clocks gated) hung the HSI0 bus and panicked the test kernel; the loader saved the console and booted HyOS990
+  0.4.4 (boot completed; the kernel trial of the 0.4.4 loader passed and `kernel_trial` was removed). Even the 4.19
+  kernel links at high speed with this phone's cable: the SuperSpeed run waits for a USB 3 cable. Logs in
+  `out/diagnostics/kernel-6.18-test/usb2/live/`.
