@@ -8963,3 +8963,5 @@ before, none after); `tests/test_build.sh` passes.
 - Mali probe (25/12): `modules/exynos990/mali/tests/vkprobe.c` (Vulkan/GLES info and GPU jobs, `--bind` in a
   private mount namespace). On the S20+ the M35 user space refused the G77 (Samsung builds one GPU per DDK); the
   newer G77 drivers are MediaTek builds (Edge 40 r49p1), which need the r49p1 kbase and MediaTek library stubs.
+- Mali driver update parked for the 6.18 kernel (owner, 25/12): the r49p1 path of the Edge 40 is done on the shared
+  6.18 kernel, not on 4.19 (`docs/mali-driver-update.md`).

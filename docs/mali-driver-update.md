@@ -96,5 +96,10 @@ whether it accepts the S20+ revision (r0p1) can only be seen once an r49p1 kerne
 needs the r49p1 kbase with the Exynos 990 platform code and stubs for the MediaTek libraries; it fits
 the 6.18 kernel work, since that kbase targets kernel 6.6.
 
+**Decision (owner, 25/12/2026):** the driver update waits for the shared 6.18 kernel (At30c/HyAndSSM-Kernel).
+Then: the r49p1 kbase with the Exynos 990 platform code, stubs for libged, libgpud, libgpu_aux and
+libgralloc_extra, and the Edge 40 user space tested with `vkprobe --bind` first. Nothing is done on the
+4.19 kernel.
+
 The open source driver (Mesa Panfrost/PanVK) is not an option yet: PanVK had no Valhall v9 (G57/G77)
 support in July 2025, and the upstream panfrost kernel driver only comes with the 6.18 kernel.
