@@ -1083,3 +1083,10 @@ newest last.
   `sys.haptic.dynamiceffect.richtap=true`, the Samsung face HAL running with the services.jar bridge (FaceProvider: 1
   enrollment, 1 accepted unlock this boot); hal_face_default denials on system_prop/vendor_hwc_prop reads and mi_ext
   cust_features getattr (not blocking). Recovery ZIP copied to the Drive folder, the 0.4.3 ZIP removed there.
+- 26/12/2026 — Owner's test of 0.4.4 (face, fingerprint, vibration), read from the log: face unlock accepted on the
+  keyguard in 1.1 s (`FaceAuthenticationClient` requestId 3), the next face session cancelled by a fingerprint unlock
+  (accepted), no HAL deaths; vibration through `VibratorManagerServiceImpl`, the HAL got two `configStrengthForEffect`
+  calls through IVibratorExt (effect 5, 1 and 0.625) and no dynamic effect during the test. Seen, not from this
+  release's changes: the keyguard face icon reads the missing `Settings.Secure display_density_forced` (exception
+  caught), and `com.android.se` crashes twice at boot (`BackgroundServiceStartNotAllowedException` starting
+  `SecureElementService` from `SEApplication.onCreate`). Rebuild with the postinstall fix: Actions run 51890784948.
