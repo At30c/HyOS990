@@ -1093,3 +1093,6 @@ newest last.
 - 26/12/2026 — 0.4.4 rebuilt on Actions with the postinstall fix (run 51890784948, commit `a48519b`): both OTA packages
   (full and the incremental from 0.4.3) now carry `--postinstall system:system/bin/hyos_kernel_slot`. Artifact
   `HyOS990-y2slte-0.4.4-a48519b` until 02/01/2027. Not published (waits for the owner).
+- 26/12/2026 — Working environment (not the phone): the Kingston out/ disk was formatted by the owner as NTFS (`D:`);
+  `out/` now lives inside the WSL disk, so the tools, downloads and the 6.18 kernel clone that were on it must be fetched
+  again when needed (`./build.sh deps`, a clone of At30c/HyAndSSM-Kernel, whose commits were all pushed).

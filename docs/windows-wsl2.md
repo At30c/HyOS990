@@ -250,3 +250,9 @@ modes, owners, SELinux labels). So only finished files go there:
   downloaded into it by `scripts/actions_artifact.sh` (12.5 GB zip in ~9 min; unpacked by the Windows tar.exe and
   its 8 files checked by certutil.exe in ~2 min). That first run found the two problems in section 6 (the PATH
   tar.exe, certutil reading stdin), both fixed and covered by the test.
+- 26/12/2026: the owner formatted the Kingston out/ disk as NTFS (`D:`) for Windows use, so `out/` is now a plain
+  folder inside the distribution's own ext4 disk (the old link to `/mnt/wsl/hyos-out` was removed; its unique files had
+  been copied to `C:\Users\Ats0c\HyOS990-out-backup` first). `hyos990-out-mount.service` was disabled and the copy of
+  `mount_out_disk.bat` that the log-on task runs was replaced by a no-op (the task itself needs an administrator to be
+  deleted), so nothing tries to attach `D:` to WSL. `%USERPROFILE%\.wslconfig` got `vmIdleTimeout=1800000` (30 min,
+  owner's choice): with the 60 s default the VM stopped between short commands, and every stop had detached the disk.
