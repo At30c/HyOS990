@@ -1065,3 +1065,8 @@ newest last.
   Vulkan 1.1.213 (SurfaceFlinger and HWUI already on Vulkan). The Motorola Edge 40 (same G77) has `r49p1` on kernel 6.6
   with MediaTek libraries; the Galaxy M35 (Exynos 1380, G68) keeps an Android 13 vendor with `r38p1-01eac0` but declares
   Vulkan 1.3, and both list the G77. Next: the M35 driver in a private mount namespace for one probe (not run).
+- 25/12/2026 — 0.4.4 built on GitHub Actions (run 51865494853, commit `aca6e3c`, 1 h 51 min; face unlock, splash, IVibratorExt):
+  recovery ZIP `HyOS990_S20Plus_20261226.zip` (`ab1bcb33…`), full OTA `HyOS990_y2slte_0.4.4_ota.zip` (`98ad7312…`) and the
+  first incremental made on Actions, `HyOS990_y2slte_0.4.4_from_0.4.3_ota.zip` (124420913 bytes, `dcbd3c2b…`; base rebuilt
+  from the published 0.4.3 by `ota_base.sh`). Artifact `HyOS990-y2slte-0.4.4-aca6e3c` until 02/01/2027. Not installed or
+  published yet.
