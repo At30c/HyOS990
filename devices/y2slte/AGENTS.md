@@ -1090,3 +1090,6 @@ newest last.
   release's changes: the keyguard face icon reads the missing `Settings.Secure display_density_forced` (exception
   caught), and `com.android.se` crashes twice at boot (`BackgroundServiceStartNotAllowedException` starting
   `SecureElementService` from `SEApplication.onCreate`). Rebuild with the postinstall fix: Actions run 51890784948.
+- 26/12/2026 — 0.4.4 rebuilt on Actions with the postinstall fix (run 51890784948, commit `a48519b`): both OTA packages
+  (full and the incremental from 0.4.3) now carry `--postinstall system:system/bin/hyos_kernel_slot`. Artifact
+  `HyOS990-y2slte-0.4.4-a48519b` until 02/01/2027. Not published (waits for the owner).
