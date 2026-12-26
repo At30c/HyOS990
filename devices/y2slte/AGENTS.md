@@ -1070,3 +1070,7 @@ newest last.
   first incremental made on Actions, `HyOS990_y2slte_0.4.4_from_0.4.3_ota.zip` (124420913 bytes, `dcbd3c2b…`; base rebuilt
   from the published 0.4.3 by `ota_base.sh`). Artifact `HyOS990-y2slte-0.4.4-aca6e3c` until 02/01/2027. Not installed or
   published yet.
+- 25/12/2026 — Mali probe run on this phone (owner's go-ahead; `modules/exynos990/mali/tests/vkprobe.c` in
+  `/data/local/tmp/vkm35`): installed driver Vulkan 1.1.213, 87 extensions, GPU jobs correct. The Galaxy M35 driver,
+  bind-mounted in a private mount namespace for the probe only, refuses the GPU (built for model 0x9002 r1p1, this
+  G77 is 0x9080 r0p1). Installed files unchanged afterwards, no mount left; the M35 libraries were deleted.

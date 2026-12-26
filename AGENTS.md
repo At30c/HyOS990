@@ -8960,3 +8960,6 @@ before, none after); `tests/test_build.sh` passes.
   11.46, kernel 6.6) linking MediaTek libraries (ged, gpud, gpu_aux, gralloc_extra); the Galaxy M35 (Exynos 1380,
   Mali-G68), read with the new `blobs/m35x` Samsung recipe on the `gpu-survey` branch (Actions runs 51874451489 and
   51875423556), keeps `r38p1-01eac0` but declares Vulkan 1.3, with the same Exynos gralloc libraries. Both list the G77.
+- Mali probe (25/12): `modules/exynos990/mali/tests/vkprobe.c` (Vulkan/GLES info and GPU jobs, `--bind` in a
+  private mount namespace). On the S20+ the M35 user space refused the G77 (Samsung builds one GPU per DDK); the
+  newer G77 drivers are MediaTek builds (Edge 40 r49p1), which need the r49p1 kbase and MediaTek library stubs.
