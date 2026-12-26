@@ -256,3 +256,10 @@ modes, owners, SELinux labels). So only finished files go there:
   `mount_out_disk.bat` that the log-on task runs was replaced by a no-op (the task itself needs an administrator to be
   deleted), so nothing tries to attach `D:` to WSL. `%USERPROFILE%\.wslconfig` got `vmIdleTimeout=1800000` (30 min,
   owner's choice): with the 60 s default the VM stopped between short commands, and every stop had detached the disk.
+- 26/12/2026: at the owner's request (the Kingston is now nearly reserved for the project), the whole distribution was
+  moved to it: `wsl --shutdown` then `wsl --manage HyOS990 --move D:\WSL\HyOS990` (19.7 GB `ext4.vhdx`, BasePath
+  updated). The repository and `out/` stay on the distribution's ext4, so the speed is the same, nothing has to be
+  mounted at log-on, and C: got 18 GB back. The first two tries failed (`ERROR_SHARING_VIOLATION`, then
+  `WSL_E_DISTRO_NOT_STOPPED`): `--terminate` leaves the VM holding the disk, and an editor open on
+  `\\wsl.localhost\HyOS990` files restarted the distribution between the commands; `--shutdown` immediately followed by
+  `--move` worked. Checked afterwards: the clone, `out/`, the release keys and `scripts/wsl_check.sh` (no errors).

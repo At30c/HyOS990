@@ -8983,3 +8983,6 @@ before, none after); `tests/test_build.sh` passes.
   WSL; `scripts/actions_artifact.sh` (Actions artifact through aria2c with 16 connections, unpacked and checked natively);
   catalog groups `windows-share` (new `HYOS_WINDOWS` map of Windows built-ins) and `actions-artifact`; suite
   `tests/test_windows_share.sh` (21 suites). NTFS measurements and why out/ stays on ext4: docs/windows-wsl2.md section 6.
+- Owner's environment (26/12): the Kingston SATA disk became NTFS `D:` and holds the WSL distribution
+  (`D:\WSL\HyOS990`, moved with `wsl --manage --move`), so `out/` is a plain folder on its ext4 again, without the
+  log-on mount (`hyos990-out-mount.service` disabled); `.wslconfig` `vmIdleTimeout=1800000`. docs/windows-wsl2.md (State).
