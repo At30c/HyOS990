@@ -8965,3 +8965,7 @@ before, none after); `tests/test_build.sh` passes.
   newer G77 drivers are MediaTek builds (Edge 40 r49p1), which need the r49p1 kbase and MediaTek library stubs.
 - Mali driver update parked for the 6.18 kernel (owner, 25/12): the r49p1 path of the Edge 40 is done on the shared
   6.18 kernel, not on 4.19 (`docs/mali-driver-update.md`).
+- macOS compatibility notes (25/12, owner's request; nothing tested): `docs/macos.md` and a README section. Native macOS
+  is not supported (GNU/Linux Bash, apt, Linux x86_64 NDK/Clang/build-tools/ExtremeKRNL tools, e2fsprogs/erofs/f2fs and
+  FUSE); what would work: GitHub Actions through `gh`, a Linux VM or container (Apple Silicon: Rosetta for Linux or arm64
+  replacements for the x86_64-only tools), adb/fastboot/Heimdall natively.

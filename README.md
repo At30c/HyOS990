@@ -61,6 +61,14 @@ bash scripts/wsl_image.sh    # out/wsl/<version>/: HyOS990-<version>.wsl and HyO
 `hyos` user, no password and passwordless sudo. It then opens a window running `hyos990-setup`,
 which installs the packages, clones the repository, runs `./build.sh deps` and opens VS Code.
 
+## macOS (not tested)
+
+The builder does not run natively on macOS: it needs GNU/Linux tools, Linux x86_64 binaries (NDK,
+Android Clang, build-tools) and Linux file system tools. The builds already run on GitHub Actions,
+which a Mac can start with `gh`; for local work, a Linux VM or container would run the builder
+unchanged (on Apple Silicon the x86_64-only tools need Rosetta for Linux or arm64 replacements). adb,
+fastboot and Heimdall run natively. Details in [docs/macos.md](docs/macos.md).
+
 ## Output directory `out/`
 
 The installation images include HyperOS `system_dlkm` (ext4) and `vendor_dlkm` (EROFS). The
