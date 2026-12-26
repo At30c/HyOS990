@@ -17,6 +17,7 @@ info() { printf '%s\n' "$*" >&2; }
 source "$ROOT/scripts/dependencies.sh"
 source "$ROOT/scripts/device.sh"
 source "$ROOT/scripts/progress.sh"
+source "$ROOT/scripts/windows_share.sh"
 
 help() {
     cat <<'EOF'
@@ -76,6 +77,8 @@ mapfile -t SHARED < <(cut -d'|' -f1,3 --output-delimiter=' ' <<< "$HYOS_DEV_SHAR
 model=$(hyos_shared_models | paste -sd'/')
 dev_names=$(cut -d'|' -f2 <<< "$HYOS_DEV_SHARED_TABLE" | paste -sd'/' | sed 's,/, / ,g')
 pkg_name=$(hyos_package_name)
+# Installation ZIPs made by this run, copied to the Windows folder at the end (under WSL only).
+made=()
 # First-stage fstab of the vendor (platform.conf VENDOR_FSTAB, fstab.exynos990 on the Exynos 990).
 vendor_fstab=$HYOS_PLAT_VENDOR_FSTAB
 case $format in all|odin|odin-direct|zip|kernel) ;; *) fail "--format must be all, odin, odin-direct, zip or kernel." ;; esac
@@ -477,6 +480,7 @@ build_zip() {
     rm -f -- "$output/$name"
     (cd -- "$z" && zip -q -0 -r "$output/$name" META-INF dynamic_partitions_op_list ./*.transfer.list ./*.patch.dat ./*.new.dat.br $(ls *.img 2>/dev/null) $(ls hyos_build_info.txt 2>/dev/null) $(ls hyos_up_param splash_logo.jpg 2>/dev/null))
     info "- Recovery zip: $output/$name"
+    made+=("$output/$name")
     recovery_zip="$output/$name"
 }
 # Kernel-only zip: boot and the DTBO of the model (one or several, see SHARED).
@@ -498,6 +502,7 @@ build_kernel_zip() {
     rm -f -- "$output/$name"
     (cd -- "$z" && zip -q -r "$output/$name" META-INF ./*.img)
     info "- Kernel zip: $output/$name"
+    made+=("$output/$name")
 }
 
 if [[ $format == kernel ]]; then
@@ -515,6 +520,10 @@ if [[ $format == kernel ]]; then
     (cd -- "$output" && sha256sum -- HyOS990_kernel_*.zip > SHA256SUMS-kernel)
 else
     ( cd -- "$output" && sha256sum -- *.tar.md5 *.zip 2>/dev/null > SHA256SUMS || true )
+fi
+# Under WSL the installation ZIPs also go to the Windows folder (scripts/windows_share.sh, docs/windows-wsl2.md).
+if (( ${#made[@]} )); then
+    hyos_windows_publish "packages/$device" "${made[@]}" || info "Warning: the ZIPs were not copied to the Windows folder."
 fi
 rm -rf -- "$work"
 info "Packages in $output"

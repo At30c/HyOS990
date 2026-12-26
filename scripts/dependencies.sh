@@ -429,6 +429,10 @@ hyos_dependencies_for() {
         # .github/workflows/blobs.yml (gh CLI, authenticated).
         blobs) HYOS_REQUIRED=(tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl aria2c yq cut sed find mktemp flock) ;;
         blobs-remote) HYOS_REQUIRED=(gh jq sha256sum mktemp flock) ;;
+        # windows-share: scripts/windows_share.sh under WSL (the Windows folder for packages and artifacts);
+        # actions-artifact: scripts/actions_artifact.sh (an Actions artifact, aria2c on the signed URL).
+        windows-share) HYOS_REQUIRED=(wslpath cmd.exe fsutil.exe tar.exe certutil.exe readlink mkdir cp mv mktemp awk sha256sum cut tr grep) ;;
+        actions-artifact) HYOS_REQUIRED=(git gh jq curl aria2c awk tr cut unzip tar sha256sum mktemp) ;;
         # blobs-samsung: a Samsung recipe (SOURCE=samsung): samloader -> firmware zip -> AP tar ->
         # super.img.lz4 -> lz4 -> simg2img -> lpunpack -> debugfs (ext4) or fsck.erofs, no FUSE.
         blobs-samsung) HYOS_REQUIRED=(samloader unzip tar lz4 od simg2img lpunpack debugfs fsck.erofs sha256sum cut sed find mktemp flock) ;;
@@ -916,6 +920,8 @@ hyos_group_tools() {
         wsl) printf '%s\n' tar gzip curl sha256sum go awk sed mktemp ;;
         blobs) printf '%s\n' tar gzip od simg2img lpunpack fsck.erofs sha256sum md5sum jq curl aria2c yq cut sed find mktemp flock ;;
         blobs-remote) printf '%s\n' gh jq sha256sum mktemp flock ;;
+        windows-share) printf '%s\n' wslpath cmd.exe fsutil.exe tar.exe certutil.exe readlink mkdir cp mv mktemp awk sha256sum cut tr grep ;;
+        actions-artifact) printf '%s\n' git gh jq curl aria2c awk tr cut unzip tar sha256sum mktemp ;;
         blobs-samsung) printf '%s\n' samloader unzip tar lz4 od simg2img lpunpack debugfs fsck.erofs sha256sum cut sed find mktemp flock ;;
         images) printf '%s\n' mkfs.erofs dump.erofs mke2fs debugfs find uuidgen du cut sort stat sha256sum cp "${HYOS_AVB[@]}" yq jq ;;
         all) for group in system hyperos extract tests kernel package apk avb audio graphics bootctl vibrator fingerprint-hal camera wfd images ota-updater ota-payload ota-base lpa-global blobs splash; do hyos_group_tools "$group"; done ;;
@@ -966,6 +972,12 @@ hyos_tool_ok() {
 }
 
 # Effective source: apt:<package>, local:<group>, source:<project> or manual:<package>.
+# Windows built-ins reached through WSL interop (scripts/windows_share.sh, scripts/actions_artifact.sh):
+# nothing to install; the windows-share group is only checked under WSL.
+declare -A HYOS_WINDOWS=(
+    [wslpath]="WSL (wslpath)" [cmd.exe]=Windows [fsutil.exe]=Windows [tar.exe]="Windows (1803 or later)" [certutil.exe]=Windows
+)
+
 hyos_tool_origin() {
     local tool=$1
     if [[ -n ${HYOS_APT[$tool]:-} ]] && hyos_apt_available; then
@@ -975,7 +987,7 @@ hyos_tool_origin() {
     elif [[ -n ${HYOS_LOCAL[$tool]:-} ]]; then
         printf 'local:%s' "${HYOS_LOCAL[$tool]}"
     else
-        printf 'manual:%s' "${HYOS_APT[$tool]:-?}"
+        printf 'manual:%s' "${HYOS_APT[$tool]:-${HYOS_WINDOWS[$tool]:-?}}"
     fi
 }
 

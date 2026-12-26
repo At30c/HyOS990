@@ -53,6 +53,11 @@ checkouts. The release keys and the base of the next incremental OTA must be cop
 machine. The phone reaches WSL through usbipd-win (adb and Heimdall). Setup, data to carry over
 and USB in [docs/windows-wsl2.md](docs/windows-wsl2.md).
 
+The work stays on the ext4 `out/`; finished files also go to a Windows folder (`%USERPROFILE%\HyOS990`,
+`HYOS_WINDOWS_DIR`): `package.sh` and `ota_payload.sh` copy their ZIPs there, and
+`bash scripts/actions_artifact.sh [RUN_ID]` downloads an Actions build artifact into it (section 6 of the
+guide).
+
 ```bash
 bash scripts/wsl_image.sh    # out/wsl/<version>/: HyOS990-<version>.wsl and HyOS990-WSL-Setup.exe
 ```

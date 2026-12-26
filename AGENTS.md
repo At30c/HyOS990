@@ -8976,3 +8976,10 @@ before, none after); `tests/test_build.sh` passes.
   new suite `tests/test_exec_modes.sh` (module files under bin/ must be 100755 in Git; in tests.yml, 20 suites).
   Checked: the new test passes and fails on the old mode; `bash -n scripts/ota_payload.sh`. The 0.4.4 OTA must be
   rebuilt before it is published.
+- Windows folder for finished files (26/12, owner's choice of the middle ground after the CRB question; the macOS move
+  was cancelled the same day): `scripts/windows_share.sh` (folder `%USERPROFILE%\HyOS990` or `HYOS_WINDOWS_DIR`, made
+  case sensitive with fsutil; publish with certutil SHA-256 checks and SHA256SUMS; extract with the Windows tar.exe on
+  NTFS), hooked into `scripts/package.sh` (installation ZIPs) and `scripts/ota_payload.sh` (OTA packages), no-op outside
+  WSL; `scripts/actions_artifact.sh` (Actions artifact through aria2c with 16 connections, unpacked and checked natively);
+  catalog groups `windows-share` (new `HYOS_WINDOWS` map of Windows built-ins) and `actions-artifact`; suite
+  `tests/test_windows_share.sh` (21 suites). NTFS measurements and why out/ stays on ext4: docs/windows-wsl2.md section 6.

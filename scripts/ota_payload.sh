@@ -34,6 +34,7 @@ set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
 source "$root/scripts/device.sh"
+source "$root/scripts/windows_share.sh"
 device=y2s images='' out_dir='' vabc=1 method=xz base_dir='' delta_only=0
 while (( $# )); do
     case $1 in
@@ -239,6 +240,8 @@ if (( delta_only )); then
     rm -f -- "$out_dir/HyOS990_${device}_${version}_from_${base_version}_ota.zip" "$out_dir/ota_info_from_${base_version}.txt"
     make_payload delta --delta --source-dir "$work/source"
     pack delta "HyOS990_${device}_${version}_from_${base_version}_ota.zip" "ota_info_from_${base_version}.txt" "$base_version"
+    hyos_windows_publish "ota/$device" "$out_dir/HyOS990_${device}_${version}_from_${base_version}_ota.zip" ||
+        echo "Warning: the OTA package was not copied to the Windows folder." >&2
     exit 0
 fi
 
@@ -258,3 +261,7 @@ fi
         "$base_dir" "$base_version" "$base_ts" "${delta_full[*]}"
     (cd -- "$images" && sha256sum -- "${parts[@]/%/.img}")
 } > "$out_dir/origin.txt"
+# Under WSL the OTA packages also go to the Windows folder (scripts/windows_share.sh, docs/windows-wsl2.md).
+published=("$out_dir/HyOS990_${device}_${version}_ota.zip")
+[[ -z $base_dir ]] || published+=("$out_dir/HyOS990_${device}_${version}_from_${base_version}_ota.zip")
+hyos_windows_publish "ota/$device" "${published[@]}" || echo "Warning: the OTA packages were not copied to the Windows folder." >&2

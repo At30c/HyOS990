@@ -193,6 +193,42 @@ per path. A clone at a different path (for example `/home/<user>/Git/HyOS990` wi
 name) starts with an empty memory, unless the memory folder is copied from
 `~/.claude/projects/-home-ats0c-Git-HyOS990/`.
 
+## 6. The Windows folder (NTFS)
+
+Since 26/12/2026 the builder's work stays on the ext4 `out/`, and the finished files also go to a
+folder on a Windows drive, where Windows tools (Explorer, 7-Zip, the Google Drive app) use them
+directly. The owner asked whether the whole `out/` could live on NTFS, as the CRB kitchen does;
+measured on the owner's PC first:
+
+| On the owner's PC | Time |
+|---|---|
+| 3000 small files, WSL2 on NTFS (`/mnt/c`, 9P) | 7.5 s |
+| 3000 small files, WSL ext4 | 0.05 s |
+| 1 GiB written, WSL2 on NTFS | 15.5 s |
+| ext4 image of 5000 files unpacked to NTFS: `debugfs` in WSL2 / Windows 7-Zip | 63 s / 13 s |
+
+NTFS works (case-sensitive folders, Unix modes through `metadata`, symlinks, hard links, `:` in
+names, FIFOs, `flock`), but it is far slower, and 7-Zip loses what the images need (symlinks,
+modes, owners, SELinux labels). So only finished files go there:
+
+- Folder: `%USERPROFILE%\HyOS990` by default; `HYOS_WINDOWS_DIR=/mnt/<drive>/...` picks another
+  one on a Windows drive, `HYOS_WINDOWS_DIR=none` turns it off. A new folder is made case sensitive
+  (`fsutil.exe file setCaseSensitiveInfo`, no administrator needed), which new subfolders inherit.
+- `scripts/package.sh` copies the installation ZIPs to `packages/<device>/`, `scripts/ota_payload.sh`
+  the OTA packages to `ota/<device>/`. Each copy is checked by SHA-256 (`certutil.exe`, native) and
+  listed in that folder's `SHA256SUMS`. Outside WSL (GitHub Actions, a Linux PC) nothing is copied.
+- `bash scripts/actions_artifact.sh [RUN_ID]` downloads a GitHub Actions build artifact (default the
+  newest successful `build.yml` run of the current branch) into `builds/<artifact>/`: aria2c with
+  16 connections on the signed URL (one connection gave ~0.4 MB/s on 25/12, 16 gave ~32 MB/s),
+  unpacked by the Windows `tar.exe`, checked against the artifact's `SHA256SUMS` by `certutil.exe`.
+- `bash scripts/windows_share.sh dir|publish|extract|sha256|check` does the same steps by hand.
+- Windows tools are taken from `%SystemRoot%\System32`, not the PATH: Git for Windows put its GNU
+  `tar.exe` first, which reads `C:\...` as a remote host. They also run without the WSL stdin: inside a
+  `while read` loop, `certutil.exe` read the rest of the `SHA256SUMS` it was checking.
+- Dependencies: catalog groups `windows-share` (the Windows tools, reached through WSL interop and
+  declared in `HYOS_WINDOWS`) and `actions-artifact`. Test: `tests/test_windows_share.sh` (stand-ins
+  for the Windows tools, runs on any Linux host).
+
 ## State
 
 - 06/12/2026: transition decided and recorded. `scripts/wsl_check.sh` and the `build.sh` check were
@@ -209,3 +245,8 @@ name) starts with an empty memory, unless the memory folder is copied from
 - Not yet tested on Windows. The first WSL session should run `scripts/wsl_check.sh`, then
   `./build.sh deps` and an incremental build, and should check adb and Heimdall through usbipd.
   Record what breaks here.
+- 26/12/2026: the Windows folder (section 6) added after the NTFS measurements; checked on the owner's PC: the folder
+  `C:\Users\Ats0c\HyOS990` was created case sensitive (`A` and `a` side by side) and the rebuilt 0.4.4 artifact was
+  downloaded into it by `scripts/actions_artifact.sh` (12.5 GB zip in ~9 min; unpacked by the Windows tar.exe and
+  its 8 files checked by certutil.exe in ~2 min). That first run found the two problems in section 6 (the PATH
+  tar.exe, certutil reading stdin), both fixed and covered by the test.
