@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Installs the Samsung face HAL of blobs/f41 (the stock F415FXXS3CXD1 service, its engine, the vendor camera NDK, the
-# HIDL interface libraries the LineageOS f41 vendor lacks), the Android 12 VNDK libraries it was built against
-# (libstagefright_foundation as libsecfr_foundation.so, libhidlmemory, android.hidl.memory.token@1.0) and the LineageOS
-# Samsung camera provider rebuilt for the secure face camera (scripts/camera_provider_build.sh).
+# Installs the Samsung face engine of blobs/f41 (libFaceService.so of F415FXXS3CXD1 with its libraries, the vendor
+# camera NDK, the HIDL interface libraries the LineageOS f41 vendor lacks), the Android 12 VNDK libraries it was built
+# against (libstagefright_foundation as libsecfr_foundation.so, libhidlmemory, android.hidl.memory.token@1.0), the
+# HyOS990 AIDL face HAL that drives it (scripts/face_hal_build.sh, linked against those files) and the LineageOS
+# Samsung camera provider rebuilt for the secure face camera (scripts/camera_provider_build.sh). The stock HIDL
+# service of the firmware is not installed.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 ROOT=${HYOS_ROOT_DIR:?}
 port=${HYOS_PORT_DIR%/fs}
 blobs=$(bash "$ROOT/scripts/blobs.sh" path f41 2>/dev/null) || fail 'blobs of f41 not fetched (scripts/blobs.sh fetch f41).'
 out="$HYOS_OUTPUT_DIR/vendor"
-mkdir -p "$out/bin/hw" "$out/lib64" "$out/etc/hyos_face"
+mkdir -p "$out/bin/hw" "$out/lib64" "$out/etc/hyos_face" "$out/etc/init" "$out/etc/vintf/manifest"
 new_lib() { # FILE [NAME]: a library the vendor must not have yet
     local name=${2:-${1##*/}}
     [[ ! -e $port/fs/vendor/lib64/$name ]] || fail "vendor/lib64/$name already exists in the vendor."
     install -m 0644 -- "$1" "$out/lib64/$name"
 }
-install -m 0755 -- "$blobs/vendor/bin/hw/vendor.samsung.hardware.biometrics.face@2.0-service" "$out/bin/hw/"
 for lib in libFaceService libsecfr_engine libsecfr_model vendor.samsung.hardware.biometrics.face@2.0 \
            android.hardware.biometrics.face@1.0 libcamera2ndk_vendor android.hidl.allocator@1.0; do
     new_lib "$blobs/vendor/lib64/$lib.so"
@@ -53,6 +54,17 @@ for f in libsecfr_foundation.so libFaceService.so libcamera2ndk_vendor.so; do
     grep -qa 'libstagefright_foundation\.so' "$out/lib64/$f" && fail "$f still names libstagefright_foundation.so."
 done
 
+# The HyOS990 face HAL (docs/face-hal.md), linked against the engine files installed above.
+bash "$ROOT/scripts/face_hal_build.sh" "$HYOS_DEVICE" --port-dir "$port" --extra-libs "$out/lib64" >&2
+hal="$HYOS_OUT_DIR/face-hal/$HYOS_DEVICE/current"
+install -m 0755 -- "$hal/vendor/bin/hw/android.hardware.biometrics.face-service.hyos" "$out/bin/hw/"
+install -m 0644 -- "$hal/vendor/etc/init/android.hardware.biometrics.face-service.hyos.rc" "$out/etc/init/"
+install -m 0644 -- "$hal/vendor/etc/vintf/manifest/android.hardware.biometrics.face-service.hyos.xml" \
+    "$out/etc/vintf/manifest/"
+for f in ORIGIN.txt NOTICE; do
+    [[ ! -f $hal/$f ]] || install -m 0644 -- "$hal/$f" "$out/etc/hyos_face/face-hal-$f"
+done
+
 # The LineageOS Samsung camera provider (one executable; the vendor camera.device-impl.samsung.so stays unused) with the
 # Samsung session keys in android.request.availableSessionKeys and
 # without CPU usage on the protected buffers of the secure face shot modes (docs/face-unlock.md, layers 4 and 6).
@@ -62,5 +74,5 @@ install -m 0755 -- "$provider/vendor/bin/hw/android.hardware.camera.provider-ser
 for f in ORIGIN.txt NOTICE; do
     [[ ! -f $provider/$f ]] || install -m 0644 -- "$provider/$f" "$out/etc/hyos_face/camera-provider-$f"
 done
-printf -- '- Face unlock: Samsung face HAL (%s) and the rebuilt camera provider installed.\n' \
+printf -- '- Face unlock: HyOS990 face HAL over the Samsung engine (%s) and the rebuilt camera provider installed.\n' \
     "$(sed -n 's/^VERSION=//p' "$blobs/device-blob.conf")" >&2

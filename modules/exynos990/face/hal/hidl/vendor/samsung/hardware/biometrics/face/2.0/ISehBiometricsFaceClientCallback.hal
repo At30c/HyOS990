@@ -1,0 +1,21 @@
+/*
+ * HyOS990: the Samsung face HAL client callback, reconstructed for the C++ headers of the HyOS990 face HAL
+ * (modules/exynos990/face/hal). Method order and signatures read from the exported symbols of the vendor
+ * vendor.samsung.hardware.biometrics.face@2.0.so (BpHwSehBiometricsFaceClientCallback) and the transaction
+ * codes of the stock Samsung services.jar (8, 9, 10); the same order gives the same C++ vtable, which
+ * libFaceService.so calls. The interface itself is Samsung's; the class comes from the vendor library.
+ * This file only describes it. GPL-3.0-or-later for this description (At30c).
+ */
+package vendor.samsung.hardware.biometrics.face@2.0;
+
+import android.hardware.biometrics.face@1.0::IBiometricsFaceClientCallback;
+
+interface ISehBiometricsFaceClientCallback extends IBiometricsFaceClientCallback {
+    sehOnPreviewUpdated(vec<uint8_t> data, int32_t width, int32_t height, int32_t format,
+            uint32_t orientation);
+
+    oneway sehOnAuthenticated(uint64_t deviceId, uint32_t faceId, int32_t userId, vec<uint8_t> token,
+            vec<uint8_t> extra);
+
+    sehOnPreviewFrame(memory data, int32_t width, int32_t height, int32_t format, uint32_t orientation);
+};
