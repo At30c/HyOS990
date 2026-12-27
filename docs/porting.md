@@ -53,9 +53,9 @@ The port modules have three layers: **base** (`port/`), **platform**
 - `REQUIRES=<KEY>=<value>` (several pairs separated by spaces, alternatives with `|`) turns a module
   on only for devices whose `device.conf` has that value: a platform module that needs a given chip
   (`REQUIRES=NFC_CHIP=slsi`, `HAPTICS=cs40l25`, `FOD_SENSOR=qbt2000`, `ESIM_SLOT=2`, `AB=virtual`)
+  stays off on a phone of the platform without it.
   `REQUIRES=DONOR=<codename>` matches the platform's HyperOS donor (`DEVICE` of `HYPEROS_CONFIG`), for a module made
   for one donor ROM (`REQUIRES=DONOR=mist` on the Exynos 9611 since rodin became its donor, 27/12/2026).
-  stays off on a phone of the platform without it.
 - With `INHERITS=<device>`, the order is base, platform, inherited device, device. Variants of one
   phone (y2s and y2slte) share `devices/y2s/port/`.
 - Module scripts find the repository with `HYOS_ROOT_DIR` (exported by `scripts/device.sh`), since
