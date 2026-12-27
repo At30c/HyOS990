@@ -598,3 +598,26 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   and degas, emerald, obsidian 118 (older Android 14 dumps), rodin 163 (dump) and 584 in the OS4 first-stage init,
   with tens of ldapr: built inline for ARMv8.2. leedsa (MT6768, Lite, EEA/Global) has no system binary in its dump; 16
   MediaTek devices have no dump. No CN, non-Lite MediaTek donor runs on the Exynos 9611.
+- 27/12/2026 (night) — **New donor amethyst: the M21s boots HyperOS 4 again** (owner: option C, another Qualcomm CN
+  donor that is not Lite; then build locally until it boots, flash freely). Payload manifests read by HTTP range
+  (scratch Perl reader of the Recovery zip's payload.bin): every Qualcomm CN candidate has the same system 0.98 GB and
+  system_ext 0.82 GB and a 4.81-4.96 GB product, so none is lighter than mist; the dumps show the Lite tiers: spring,
+  kunzite and iolite carry ro.config.low_ram.middle.threshold_gb=99, mist the full Lite 2, amethyst and flourite none.
+  amethyst (Redmi Note 14 Pro+ China, Snapdragon 7s Gen 3, OS4.0.1.0.XOPCNXM Recovery) was chosen: not Lite, smallest
+  payload; its system and first-stage init have only the runtime-dispatched LSE helpers (ldrb of the LSE flag, cbz to
+  the LL/SC path) and no ldapr; its first-stage init is byte for byte the mist one (e9cf9a7e…).
+  - Module side: `hyperos-amethyst.conf` (and `hyperos-spring.conf`, kept as the middle-tier alternative);
+    `features-amethyst.txt` (60 Hz only, 6000 mAh, no NFC/IR/back IR/Hall/heart rate/LED/AON/dual GNSS/LHDC offload, no
+    XiaoAi, AOD modes); TeleService on the Samsung RIL and No Qualcomm servicetracker accept amethyst and spring; the
+    ODM identity is already the China one (Redmi Note 14 Pro+, 24115RA8EC): no DONOR_ODM_SKU. The MIUI Lite modules stay
+    mist only. Local port: 68 modules, 14 apps; images 4.6 GB in the 6.54 GB group (product 2.6, system 0.92, system_ext
+    0.76, vendor 0.17, mi_ext 0.11).
+  - Two builder bugs found on the way (root AGENTS): the mi_product check of `scripts/hyperos_ramdisk.sh` (8 bytes in a
+    row since the rodin change; the movk is 16 bytes after the mov in the mist/amethyst init) and the image identity of
+    `scripts/images.sh` (no donor: the first amethyst install booted with the rodin vendor and odm images, model
+    24129RT7CC "REDMI Turbo 4").
+  - Device (local kernel with Millet, local ZIP 4,030,162,710 bytes, SHA-256 daadc536…; Format Data, ZIP pushed to /data,
+    OrangeFox install): boot completed at ~270 s on both installs; model 24115RA8EC / Redmi Note 14 Pro+; SELinux
+    enforcing; 1080x2340 at 60 Hz; Wi-Fi on; no crash in the crash buffer; **GreezeManager "Receive millet loop once, gz
+    begin to work"**: the 4.14 Millet works. 1915 AVC denials on the first boot (missing service lookups, vendor props),
+    for a later sweep. SIM absent on the test unit (to check with a SIM).

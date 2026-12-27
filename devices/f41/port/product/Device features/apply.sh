@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Replaces values in the donor device_features (<donor>.xml, the only file of etc/device_features) with the ones in
-# features-<donor>.txt (mist since 21/12/2026, rodin since 27/12/2026), so HyperOS
+# features-<donor>.txt (mist since 21/12/2026, rodin and amethyst since 27/12/2026), so HyperOS
 # does not offer hardware the Galaxy M21s/F41 lacks (120 Hz, NFC, IR...). FeatureParser reads this file
 # in Settings, SystemUI and the framework. Only existing entries are changed: a missing name fails the
 # build, so a donor update cannot drop a change silently; "-name" removes an entry (absent is fine, so

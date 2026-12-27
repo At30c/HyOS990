@@ -9045,3 +9045,10 @@ before, none after); `tests/test_build.sh` passes.
   ARMv8.2) has LSE atomics and LDAPR in init, libc++ and the rest, so on the Exynos 9611 (ARMv8.0) init died with SIGILL
   (devices/f41/AGENTS.md). The Xiaomi Qualcomm system (missi: nezha, mist) runs on ARMv8.0. Before choosing a donor
   for an ARMv8.0 platform, check its init and libc for ARMv8.1+ instructions (objdump: cas*, ldadd*, swp*, ldapr*).
+- Same day: **two builder fixes found with the amethyst donor.** `scripts/hyperos_ramdisk.sh`: the 8-byte check added
+  for rodin assumed the movk right after the mov; in the mist/amethyst init (e9cf9a7e…) it is 16 bytes later
+  (0x1530b8), so the package stage refused it. Each known init now has its mov and movk offsets; nezha keeps the
+  mov-only check (its binary was not available to read the movk). `scripts/images.sh`: the content identity of a
+  partition had the base, the modules and their hashes but not the donor, so after a donor change the LineageOS vendor
+  and odm (base unchanged) were kept although modules that read the donor had rewritten them; the donor extraction
+  (path and extract.done hash) is now part of every partition's identity. Every image is rebuilt once.

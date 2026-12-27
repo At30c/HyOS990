@@ -1,0 +1,28 @@
+# Values replaced in product/etc/device_features/amethyst.xml (donor amethyst, Redmi Note 14 Pro+ China, since
+# 27/12/2026). Same format as features-mist.txt; every name must exist in amethyst.xml (read from OS4.0.1.0.XOPCNXM).
+# 60 Hz Super AMOLED panel: one refresh rate and no smart fps, so Settings has no refresh rate option (amethyst: 120 and
+# 60, smart fps 120).
+fpsList=[60]
+support_smart_fps=false
+-smart_fps_value
+# 6000 mAh battery (charge_full_design 6000000 on the device; amethyst declares 5000).
+battery_capacity_typ=6000
+# No NFC/secure element, IR blaster (amethyst also has the back IR transmit flag), Hall sensor, heart rate sensor or
+# notification LED.
+support_nfc=false
+support_se_route=false
+support_ir=false
+support_back_ir_transmit=false
+support_hall_sensor=false
+support_heartbeat_rate=false
+support_led_color=false
+# Single-band (L1) GNSS.
+support_dual_gps=false
+# The Samsung Bluetooth stack has no LHDC codec.
+support_lhdc_offload=false
+# No AON sensor (the always-on low-power camera of amethyst).
+config_aon_screen_off_available=false
+# AOD with the modes the Samsung AMOLED keeps (see features-mist.txt).
+-is_only_support_keycode_goto
+# The Xiaomi AI apps are removed (No Xiaomi AI): XiaoAi is not the main assistant.
+support_main_xiaoai=false

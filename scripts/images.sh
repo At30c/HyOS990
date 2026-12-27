@@ -117,13 +117,17 @@ level='lz4hc,9'; $fast && level=lz4
 # AVB signature identity (key and process version) in the stamps.
 AVB_ID="avb1 $("$ROOT/scripts/avb.sh" key-id)" || fail 'AVB key unavailable (scripts/avb.sh key).'
 : > "$output/images.txt.tmp"
-# Content identity of a partition (base, modules, fs_config/file_context, AVB).
+# Donor identity: modules that read the donor (vendor/Samsung stock identification, odm/HyperOS ODM properties, the
+# Virtual A-B props...) write into the LineageOS vendor and odm too, whose base does not change with the donor; without
+# it the f41 vendor and odm images of the rodin build were kept for the amethyst one (27/12/2026).
+donor_id="${donor#"$HYOS_OUT_DIR"/} $(sha256sum < "$donor/.stamps/extract.done" 2>/dev/null | cut -c1-64)"
+# Content identity of a partition (base, modules, donor, fs_config/file_context, AVB).
 calc_id() { # calc_id PARTITION -> id
     local part=$1 fstype=erofs mods model
     [[ $part != system_dlkm ]] || fstype=ext4
     mods=$(touched_by "$part")
     model=$(avb_model "$part") || fail "AVB metadata of $part missing in ${SRC[${BASE[$part]}]}/config/avb/ (redo the ${BASE[$part]} extraction)."
-    { printf '%s\n' "${fstype}1" "$level" "$mods" "$AVB_ID"; cat "$state/base/$part.id"; sha256sum -- "$port/config/fs_config-$part" "$port/config/file_context-$part" "$model"; } | sha256sum | cut -c1-64
+    { printf '%s\n' "${fstype}1" "$level" "$mods" "$AVB_ID" "donor $donor_id"; cat "$state/base/$part.id"; sha256sum -- "$port/config/fs_config-$part" "$port/config/file_context-$part" "$model"; } | sha256sum | cut -c1-64
 }
 # ROM stamp (ro.hyos.version and ro.hyos.timestamp, scripts/stamp_rom.sh; modeled on
 # stamp_build_info.sh from ShitStockMod). The timestamp is the base of the OTAs: it only changes

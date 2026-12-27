@@ -71,15 +71,20 @@ if [[ ! -f $out/.ready || $(cat -- "$out/.layout" 2>/dev/null) != "$LAYOUT" ]]; 
     # (wait, slotselect, nofail, avb, logical, first_stage_mount; FsMgrFlags of AOSP 15) built by
     # "mov w19, #0xd401; movk w19, #4, lsl #16" at file offset 0x1530a8 (0x3530a8) of this exact
     # binary; the immediate becomes 0x9401, which only drops avb (bit 14). HyOS990 change (At30c).
-    # Checked builds: nezha OS4.0.5.0 and mist OS4.0.7.0 (same instruction, same offset), and rodin OS4.0.5.0 (the
+    # Checked builds: nezha OS4.0.5.0, mist OS4.0.7.0 and amethyst OS4.0.1.0 (the same init as mist; mov at 0x1530a8, its movk
+    # 16 bytes later), and rodin OS4.0.5.0 (the
     # MediaTek init, 27/12/2026: the same instruction at 0x16b178, building the /mnt/vendor/mi_product ext4 entry with
     # "ro,barrier=1,discard" and avb=vbmeta, then orr into its flags).
     case $(sha256sum < "$tmp/rd/init" | cut -c1-64) in
-        909fde50583983d7298133d1d2259406fe2061ffc61b9f308df74be708fbe4fc | e9cf9a7e7cd920107f264a24fb27716f1bc8ac2b1ce02defd6eb37e3c0960629) at=$((0x1530a8)) ;;
-        019f3cd918366f59cbba10ec929cdeb144334d1e1c1300fbf18a5c8026eff26c) at=$((0x16b178)) ;;
+        # at: the mov; movk: its movk w19, #4, lsl #16 (16 bytes later in the mist/amethyst init, the next instruction in
+        # rodin; not checked for nezha, whose binary was only checked for the mov).
+        909fde50583983d7298133d1d2259406fe2061ffc61b9f308df74be708fbe4fc) at=$((0x1530a8)) movk= ;;
+        e9cf9a7e7cd920107f264a24fb27716f1bc8ac2b1ce02defd6eb37e3c0960629) at=$((0x1530a8)) movk=$((0x1530b8)) ;;
+        019f3cd918366f59cbba10ec929cdeb144334d1e1c1300fbf18a5c8026eff26c) at=$((0x16b178)) movk=$((0x16b17c)) ;;
         *) fail 'unknown HyperOS first-stage init; the mi_product avb patch was made for another binary.' ;;
     esac
-    [[ $(od -An -tx1 -j "$at" -N8 "$tmp/rd/init" | tr -d ' ') == 33809a529300a072 ]] ||
+    [[ $(od -An -tx1 -j "$at" -N4 "$tmp/rd/init" | tr -d ' ') == 33809a52 &&
+       ( -z $movk || $(od -An -tx1 -j "$movk" -N4 "$tmp/rd/init" | tr -d ' ') == 9300a072 ) ]] ||
         fail 'unexpected instruction at the mi_product flags of the HyperOS init.'
     printf '\x33\x80\x92\x52' | dd of="$tmp/rd/init" bs=1 seek="$at" conv=notrunc status=none
     # Everything but the ramdisk build.prop (Xiaomi bootimage identity).
