@@ -725,3 +725,10 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   `HyperOS SELinux access on Exynos 9611` gives appdomain, SurfaceFlinger, audioserver and bootanim vendor_default_prop,
   and its resolver accepts the unversioned types of the HyperOS system_ext policy (vendor_frc_prop,
   vendor_turbosched_prop, vendor_wfd_sys_debug_prop), whose grants had been skipped since 20/12.
+- 27/12/2026 — **Face unlock survey** (owner): everything the hardware side needs is on the phone (SEC_FR TA 2.1.1.3
+  from F415FXXS2CVK1, secure camera memory, TEEGRIS, `CONFIG_SECURE_CAMERA_USE`, `hal_face_default`, the secure front
+  camera `internal/4` of the LineageOS Samsung AIDL provider). Missing: the F415F face HAL files (Samsung server:
+  F415FXXS3CXD1 INS / F415FUBS3CWK2 ZTO), the session key and protected buffer patches in a rebuilt 9611 camera
+  provider (camera 4 has empty android.request.availableSessionKeys, like the S20+), the services.jar face fixes
+  (today only in the Exynos 990 SehLights module), the face sensor entry and the stock face policy.
+  `docs/face-unlock.md`, "M21s survey".

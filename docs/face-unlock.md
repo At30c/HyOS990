@@ -476,3 +476,38 @@ appears; the owner finished the enrollment from it. The HAL still reads a few pr
 (`system_prop`, `vendor_hwc_prop`, `vendor_frc_prop`, `persist_debug_prop`), without effect.
 
 Open: a build with the system and vendor changes (0.4.4); the M21s.
+
+## M21s survey (27/12/2026, amethyst donor, owner's request)
+
+What the M21s/F41 already has, read on the phone (LineageOS 24.0 9611 vendor, blobs of F415FXXS2CVK1, Android 12):
+the SEC_FR trusted app (`/vendor/tee/00000000-0000-0000-0000-5345435f4652`, 8,315,237 bytes, `//SEC_TA_VERSION:2.1.1.3//`),
+`/dev/s5p-smem` (`secmem_device`) and `/dev/tzdev` (`tz_user_device`), `CONFIG_SECURE_CAMERA_USE=y`, the `hal_face_default`
+domain in the vendor policy, and the secure front camera: the LineageOS Samsung AIDL provider
+(`android.hardware.camera.provider-service.samsung`, `ICameraProvider/internal/0`, no MIVI adapter on this platform)
+lists five devices, `device@1.1/internal/4` front, `SECURE_IMAGE_DATA` only, 3264x2448; cameraserver shows apps four.
+The fingerprint is the AIDL `IFingerprint/default` (sensor 0, strength 15). No face HAL, no face feature, no face service.
+
+Missing, by the layers of the S20+ (sections above):
+- **Files**: the Samsung face HAL of the F415F firmware (service, `libFaceService.so`, `libsecfr_engine.so`,
+  `libsecfr_model.so`, `vendor.samsung.hardware.biometrics.face@2.0.so`, `libcamera2ndk_vendor.so`, the HIDL face 1.0
+  and cameraservice 2.0/2.1 libraries, the VNDK `libstagefright_foundation` of that Android version). The Samsung
+  server only serves the last builds, F415FXXS3CXD1 (INS, Android 12) and F415FUBS3CWK2 (ZTO); the vendor's TA is from
+  CVK1, so the recipe should take the TA of the same firmware as the HAL when its version differs from 2.1.1.3. A
+  `blobs/f41` recipe (`SOURCE=samsung`, fetched by the GitHub runner) like `blobs/y2s`.
+- **Camera (layers 4 and 6)**: on this vendor the face HAL talks to the LineageOS provider itself, and camera 4 has the
+  same gaps as the S20+ secure camera: `android.request.availableSessionKeys` is empty (the Samsung session keys would
+  be dropped by cameraserver, patch `0004`), and the protected buffers of the secure shot modes would be CPU-mapped
+  (patch `0003`). Both patches are in the LineageOS `hardware/samsung` provider code our secure provider comes from,
+  so the 9611 provider (`android.hardware.camera.provider-service.samsung` and `camera.device-impl.samsung.so`) would
+  be rebuilt from that source with them, instead of a second provider (no MIVI service to host it here). Layer 5
+  (AIDL V1/V2 mix) does not apply without the MIVI libraries.
+- **Face configuration (layer 7)**: `ro.product.vendor.device` is `mivendor` here too; the F415F `libsecfr_model.so`
+  has to be read for its own device list and chipset path (the M21s front camera has no 2PD, so an RGB
+  configuration is expected); same property patch as the S20+ if it checks the name.
+- **Framework (layers 1, 2, 8, the revoke fix, `HyosSehFace`)**: all in `services.jar` through
+  `platforms/exynos990/port/system/Samsung SehLights compatibility`, which the 9611 does not take; to be split into a
+  module for both platforms (`REQUIRES=FACE_UNLOCK=samsung`).
+- **Platform**: `FACE_UNLOCK=samsung` in `devices/f41/device.conf`, `config_biometric_sensors` `1:8:255` next to the
+  fingerprint `0:2:15` in the f41 overlay, the face feature, the HAL rc/VINTF and the `hal_face_default` grants from the
+  stock F415F policy. `/sys/class/camera/secure/secure_sensorid`, which the S20+ HAL reads, does not exist on this
+  kernel; to see whether the F415F HAL needs it.
