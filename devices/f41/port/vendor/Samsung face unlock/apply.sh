@@ -11,7 +11,9 @@
 #   the HIDL token manager, the graphics mapper, the graphics allocator (halclientdomain +
 #   hal_graphics_allocator_client) and the HIDL memory allocator of the preview frames (hal_allocator_client);
 # - the enrollment preview: the HAL draws into the Surface of the Settings screen (binder calls and fds of the
-#   system and platform apps, whose buffer queue it is);
+#   system and platform apps, whose buffer queue it is, and the release fences that queue hands back with the next
+#   buffer, which SurfaceFlinger or the composer created: without them dequeueBuffer failed after the first frame
+#   and the preview froze);
 # - the face data directory, the camera properties and ro.hardware.chipname (props.txt; vendor_default_prop).
 # The camera provider keeps its LineageOS domain and service (compile.sh only rebuilds it).
 set -Eeuo pipefail
@@ -21,14 +23,14 @@ cil=$sel/vendor_sepolicy.cil fc=$sel/vendor_file_contexts
 [[ -f $cil && -f $fc ]] || fail 'vendor policy or contexts missing.'
 grep -q 'HYOS990-FACE' "$cil" && fail 'face unlock rules already present (applied twice?)'
 v=$(tr -d '[:space:]' < "$sel/plat_sepolicy_vers.txt"); v=${v//./_}
-for t in system_app platform_app cameraserver fwk_camera_hwservice hidl_token_hwservice hal_graphics_mapper_hwservice tee_device \
+for t in system_app platform_app surfaceflinger cameraserver fwk_camera_hwservice hidl_token_hwservice hal_graphics_mapper_hwservice tee_device \
          face_vendor_data_file exported_camera_prop camera_config_prop dmabuf_system_heap_device vendor_default_prop; do
     grep -q "[( ]${t}_$v[) ]" "$sel/plat_pub_versioned.cil" || fail "platform type missing: ${t}_$v"
 done
 for a in halclientdomain hal_graphics_allocator_client hal_allocator_client; do
     grep -q "(typeattribute $a)" "$sel/plat_pub_versioned.cil" || fail "platform attribute missing: $a"
 done
-for t in hal_face_default hal_face_default_exec tz_user_device secmem_device tee_efs_file vendor_tzdaemon_prop; do
+for t in hal_face_default hal_face_default_exec hal_graphics_composer_default tz_user_device secmem_device tee_efs_file vendor_tzdaemon_prop; do
     grep -Eq "\(type $t\)" "$cil" || fail "vendor type missing: $t"
 done
 sed "s/@V@/$v/g" >> "$cil" <<'CIL'
@@ -54,6 +56,8 @@ sed "s/@V@/$v/g" >> "$cil" <<'CIL'
 (allow hal_face_default system_app_@V@ (fd (use)))
 (allow hal_face_default platform_app_@V@ (binder (call transfer)))
 (allow hal_face_default platform_app_@V@ (fd (use)))
+(allow hal_face_default surfaceflinger_@V@ (fd (use)))
+(allow hal_face_default hal_graphics_composer_default (fd (use)))
 (allow hal_face_default face_vendor_data_file_@V@ (dir (ioctl read write create getattr setattr lock rename open add_name remove_name reparent search rmdir)))
 (allow hal_face_default face_vendor_data_file_@V@ (file (ioctl read write create getattr setattr lock append map unlink rename open)))
 (allow hal_face_default exported_camera_prop_@V@ (file (read getattr map open)))

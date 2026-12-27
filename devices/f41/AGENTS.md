@@ -742,7 +742,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   `scripts/camera_provider_build.sh` (`modules/exynos9611/camera_provider`) and `FACE_UNLOCK=samsung` with the face sensor
   in `Panel calibration`. The rebuilt camera provider ran on the phone from a bind mount: same 5 HAL devices, camera 4
   with the Samsung session keys. Enrollment and unlock need an image (`docs/face-unlock.md`, "M21s implementation").
-- 28/12/2026 — **Xiaomi Share does not find the M21s over Bluetooth; it works on the same Wi-Fi** (owner report: the
+- 27/12/2026 — **Xiaomi Share does not find the M21s over Bluetooth; it works on the same Wi-Fi** (owner report: the
   S20+ did not list the M21s). The Xiaomi connection service (`mi_connect_service`, Lyra, 6.0.456 here) only enables its
   BLE medium when the phone supports LE extended advertising: `DiscoveryPowerPolicy`/`AdvertisingPowerPolicy` log
   `not allow, medium_type=2, support=0` because `AdvertisingPlatformBle`/`DiscoveryPlatformBle::GetAbilityState` need
@@ -758,13 +758,25 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   owner sent a file from the S20+ to the M21s. Xiaomi Share on the M21s needs both phones on the same network; a
   Bluetooth-only path is not possible with this controller. Lyra verbose logs: Settings.System
   `com.xiaomi.continuity.log` = `verbose` (removed after the test on both phones).
-- 28/12/2026 — Face unlock image installed (local build of 2edf431, OrangeFox, over the system): boot in about 2
+- 27/12/2026 — Face unlock image installed (local build of 2edf431, OrangeFox, over the system): boot in about 2
   minutes, enforcing. `vendor.face_hal` runs as `hal_face_default` and registers `IBiometricsFace@1.0` and
   `ISehBiometricsFace@2.0`; the feature `android.hardware.biometrics.face` is declared and BiometricService lists
   sensor 1 with modality 8 (FaceProvider/defaultHIDL, no HAL deaths); the rebuilt camera provider gives the apps 4
   cameras and keeps the secure camera 4 internal; no new SELinux denials. Enrollment and unlock: owner test pending.
-- 28/12/2026 — **Face unlock works on the M21s** (owner test). The first enrollment showed the success screen but
+- 27/12/2026 — **Face unlock works on the M21s** (owner test). The first enrollment showed the success screen but
   stored nothing: HyperOS Settings takes any enrollment progress as the end and cancels, and the Samsung HAL reports
   the remaining percentage several times. `HyosSehFace` (`port/system/Samsung face unlock in the framework`) now passes
   on only the final result; with that `services.jar` bound live, the owner enrolled a face and unlocked with it
   (`dumpsys face`: count 1, accept 1). Not in an image yet (the bind mount is gone after a reboot).
+- 27/12/2026 — **HyOS990 AIDL face HAL on the M21s** (owner: our own driver instead of the Samsung HIDL service and
+  the `services.jar` changes). `FACE_UNLOCK=hyos`: `vendor/Samsung face unlock` builds and installs
+  `android.hardware.biometrics.face-service.hyos` (`scripts/face_hal_build.sh`, `modules/exynos990/face/hal`) over the
+  F415F `libFaceService.so`; the Samsung service, its hwservice contexts, the face sensor entry of `Panel calibration`
+  and the framework module are not installed. Image of `8685784` (OrangeFox): boot in about 2 minutes, enforcing, the
+  HAL registers `IFace/default`, BiometricService lists sensor 1 (FaceProvider/default, AIDL). At the first boot the
+  framework removed the face enrolled through the HIDL service (the AIDL list is a separate file); the owner enrolled
+  again and unlocked from the lock screen (3 accepted). The enrollment preview showed upright and mirrored but froze
+  after the first frame: `dequeueBuffer` failed with `EPERM` because the HAL could not use the release fences of
+  SurfaceFlinger and the composer; with `fd use` of both allowed live, the preview ran and the enrollment ended (owner
+  test), and both rules are in the module's `apply.sh` (not in an image yet). The engine's per-frame hints and what
+  HyperOS shows for them are in `docs/face-hal.md` ("M21s test").

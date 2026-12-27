@@ -1,6 +1,6 @@
-# HyOS990 face HAL (AIDL) — design (28/12/2026)
+# HyOS990 face HAL (AIDL) — design (27/12/2026)
 
-Owner's decision (28/12/2026): replace the Samsung HIDL face service and the `services.jar` changes it needs with our
+Owner's decision (27/12/2026): replace the Samsung HIDL face service and the `services.jar` changes it needs with our
 own AIDL face HAL, so the HyperOS framework drives face unlock the way it drives Xiaomi's (`IFace/default`, like
 `mifaced` on the donors). The state before this (Samsung HIDL service plus framework edits) is in `docs/face-unlock.md`.
 
@@ -48,35 +48,70 @@ library, as `libFaceService` uses it.
 
 ## AIDL side
 
-`android.hardware.biometrics.face-service.hyos`, `IFace/default`, AIDL version of the donors' framework (V3 on amethyst,
-V4 on nezha; the framework takes both). Sensor: one RGB sensor, strength WEAK (Samsung's face unlock was weak),
-`halControlsPreview` true. Session mapping:
+`android.hardware.biometrics.face-service.hyos`, `IFace/default`, AIDL V4 (nezha's version; amethyst's `mifaced` is
+V3 and the framework takes both). Sensor 1: one RGB sensor, strength WEAK (Samsung's face unlock was weak), one
+enrollment per user, `halControlsPreview` true. Session mapping:
 
 | `ISession` | `FaceService` / callback |
 |---|---|
 | `generateChallenge` / `revokeChallenge` | same; `onChallengeGenerated` / `onChallengeRevoked` |
-| `enroll(hat, type, features, previewSurface)` | `enroll(hat, 75, features)`; preview frames written to the surface; Xiaomi acquired code 19 at the first face in frame; `onEnrollmentProgress` only with nothing remaining (HyperOS takes any progress as the end) |
-| `authenticate(opId)` | `authenticate(opId, 0, {})`; `onAuthenticationSucceeded` with the HAL token, or a zero token for operation 0 |
-| `enumerateEnrollments` / `removeEnrollments` | `enumerate` / `remove` per id |
-| `getFeatures` / `setFeature` | `getFeature` / `setFeature` |
+| `enroll`, `enrollWithContext`, `enrollWithOptions` | `enroll(hat, 75, features)` (AIDL features turned into the HIDL ones); preview frames written to the `surfacePreview` of `enrollWithOptions`; Xiaomi acquired code 19 before the first result; `onEnrollmentProgress` only with nothing remaining (HyperOS takes any progress as the end) |
+| `authenticate(opId)` | `authenticate(opId, 2, {})`; `onAuthenticationSucceeded` with the HAL token, or a zero token for operation 0; the engine's "no match" (faceId 0) becomes `onAuthenticationFailed` |
+| `enumerateEnrollments` / `removeEnrollments` | `enumerate` (face id 0 dropped) / `remove` per id |
+| `getFeatures` / `setFeature` | none reported / acknowledged without a call |
 | `getAuthenticatorId`, `resetLockout`, `close` | same; `close` cancels and clears the callback |
-| `detectInteraction`, `invalidateAuthenticatorId` | not supported / new random id |
+| `detectInteraction`, `invalidateAuthenticatorId` | not supported / the same id (a weak sensor binds no keys) |
 
-`createSession(sensorId, userId)` runs `setActiveUser(userId, /data/vendor_de/<user>/facedata)`.
+`createSession(sensorId, userId)` creates `/data/vendor_de/<user>/facedata` and runs `setActiveUser(userId, <that path>)`.
+Acquired codes: the engine's HIDL `FaceAcquiredInfo` plus one is the AIDL `AcquiredInfo`; vendor codes pass unchanged.
 
-Preview: the framework turns the `Surface` into a native handle holding a HIDL token of a bufferqueue@1.0
-`IGraphicBufferProducer` (`SurfaceToNativeHandleConverter` in `libandroid_servers`: `B2HGraphicBufferProducer`,
-`createHalToken`). The HAL gets the producer back through `android.hidl.token@1.0::ITokenManager`, dequeues RGBA
-buffers, imports them with `AHardwareBuffer_createFromHandle`, writes the NV21 frames the TA makes (640x480,
-orientation 270) and queues them with the buffer transform (rotation and mirror), the way `mifaced` lets the camera
-service fill that surface.
+Preview: HyperOS's framework (`FaceEnrollClient`, `supportsFaceEnrollOptions`) calls `enrollWithOptions` with the
+Settings `SurfaceView` as `FaceEnrollOptions.surfacePreview` (`android.view.Surface`, an `ANativeWindow` in the NDK
+backend; the older `nativeHandlePreview` HIDL token path is not used). On the first frame the HAL sets the buffer
+geometry (640x480 RGBA_8888) and transform (`FLIP_H | ROT_90` for orientation 270, the mirror the Java bridge drew;
+`debug.hyos.face_preview.transform` overrides it), then converts each NV21 frame the TA makes (BT.601) into a locked
+buffer and posts it. The engine calls `sehOnPreviewFrame` synchronously: on the M21s a frame costs 7 ms on average
+(16 ms at most) of its 40–60 ms period.
 
 ## Steps
 
-1. Build: `scripts/face_hal_build.sh`, NDK and AIDL compiler as the fingerprint HAL; frozen face/common/keymaster/common
-   AIDL; `hidl-gen` C++ headers for face@1.0, the reconstructed Samsung callback, bufferqueue@1.0, token@1.0 and
-   memory@1.0; links the vendor `libFaceService.so` and the Samsung interface library.
-2. HAL code (`modules/samsung/face`): service, `Face`, `Session`, callback bridge, preview writer.
-3. Port: the vendor module installs the HAL instead of the Samsung service (VINTF AIDL fragment, rc in
-   `hal_face_default`, `hal_face_service` binder context); the framework module and the face sensor entry go.
-4. Tests on the M21s, then the S20+ (2PD configuration through the same engine).
+1. Build (done): `scripts/face_hal_build.sh`, catalog group `face-hal` (NDK r25c, the build-tools 37 AIDL compiler
+   `android-aidl37` for `android.view.Surface`, frozen face V4/common V4/keymaster V4/hardware.common V2 AIDL, the
+   frameworks/native binder NDK headers); `hidl-gen` C++ headers for hidl.base/manager/memory, face@1.0 and the
+   reconstructed Samsung callback; links the vendor `libFaceService.so` and the Samsung interface library.
+2. HAL code (done): `modules/exynos990/face/hal` (service, `Engine`, `Face`, `Session`, `Preview`).
+3. Port, M21s (done): `devices/f41/port/vendor/Samsung face unlock` with `FACE_UNLOCK=hyos` installs the HAL instead of
+   the Samsung service (VINTF AIDL fragment, rc in `hal_face_default`); no framework module, no face sensor entry.
+4. Tests on the M21s (done, below), then the S20+ (2PD configuration through the same engine; `FACE_UNLOCK=hyos` in
+   the y2s module and the SELinux of the preview), then `port/system/Samsung face unlock in the framework` goes.
+
+## M21s test (27/12/2026)
+
+Image of `8685784` (local build, OrangeFox). Boot in about 2 minutes, enforcing; `vendor.face-hyos` runs in
+`hal_face_default`, registers `IFace/default`, and BiometricService lists sensor 1 (modality 8) with no HAL death. The
+engine loads in the HAL process: TEEGRIS SEC_FR TA 2.1.1.3 opened, security level 2, secure camera 4 found.
+
+- The framework keeps the AIDL enrollments in its own list (`settings_face_1.xml`, not the HIDL `settings_face.xml`), so
+  at the first boot its cleanup removed the face enrolled through the HIDL service (`FaceInternalCleanupClient` →
+  `remove(1)`): moving a phone from the HIDL service to this HAL means enrolling again.
+- Enrollment stored the face; unlock from the lock screen worked (3 accepted). The 5 rejections counted are the
+  engine's "no match in 5 frames" reports, which it sends while it keeps trying, as with the HIDL service.
+- The preview froze after the first frame: the second `dequeueBuffer` came back `BR_FAILED_REPLY` (`EPERM`). The reply
+  carries the release fence of the previous buffer, which SurfaceFlinger or the composer created, and
+  `hal_face_default` could not use those fds. The denial itself was lost: the kernel audit is limited to 5 messages a
+  second (`audit_lost` over 1200 a few minutes after boot). With `fd use` of `surfaceflinger` and
+  `hal_graphics_composer_default` allowed live (`ksud sepolicy patch`), the preview ran (335 frames in 21 s, no failure)
+  and the enrollment ended; both rules are now in the module's `apply.sh` (policy compiled with `secilc`).
+- With one face stored, HyperOS Settings can still open the enrollment; the framework refuses it before the HAL
+  ("Reached enrollment limit", no camera). The owner deleted the face and enrolled again.
+- Hints during enrollment come from the engine's per-frame status, converted by `FaceRecognizer::convertAcquireEvent`
+  in `libFaceService.so`: 2 → NOT_DETECTED, 3 → INSUFFICIENT (HyperOS shows "can't see the face clearly"), 4 → vendor
+  1005, 5 → TOO_CLOSE, 6 → TOO_FAR, 8 → TOO_DARK (vendor 1015 in one engine mode), 12 → POOR_GAZE, 14 → vendor 1017;
+  status 7 becomes a position code 1006–1014 in the engine first (`to event`, `newRange`), of which 1007 → TOO_HIGH,
+  1009 → TOO_LEFT, 1011 → TOO_RIGHT, 1013 → TOO_LOW and 1006/1008/1010/1012/1014 stay vendor codes HyperOS does not
+  know (likely the corners and the centre of a 3x3 grid). The first enrollment of the day went from status 7 to 0 in
+  5.5 s; the second, with the owner moving, gave 97 frames of status 7 (82 as vendor 1012) and 35 of status 3 over
+  21 s. The HAL does not touch the images (the engine reads the secure camera in the TA; the preview is the TA's copy).
+- Harmless: the HyperOS system libraries in the HAL process read `persist.sys.*` and `vendor.display.*`/`vendor.gpp.*`
+  properties and look up `vendor.perfservice` (denied, defaults used); libbinder warns that the thread pool was not
+  started before `addService`.

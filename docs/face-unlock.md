@@ -554,7 +554,7 @@ The four pieces of the survey, built and checked off the phone; a face test need
 4. `FACE_UNLOCK=samsung` in `devices/f41/device.conf` and `config_biometric_sensors` `1:8:255` in the f41
    `AospFrameworkResOverlay` (`product/Panel calibration`).
 
-### M21s test (28/12/2026)
+### M21s test (27/12/2026)
 
 The image of the four pieces booted (enforcing): `vendor.face_hal` runs as `hal_face_default`, BiometricService lists
 sensor 1 (modality 8, FaceProvider/defaultHIDL) and the apps still see four cameras. The first enrollment ended on the

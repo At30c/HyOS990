@@ -9099,7 +9099,7 @@ before, none after); `tests/test_build.sh` passes.
   9611 vendor (`HYOS_CAMERA_PROVIDER_AIDL`: the V1 interfaces; same sources as the secure provider); `blobs/f41`, the second
   Samsung recipe (F415FXXS3CXD1, 20 files). `tests/test_port.sh` and `tests/test_build.sh` pass.
 
-## 28/12/2026 — Face enrollment: only the final progress reaches HyperOS Settings
+## 27/12/2026 — Face enrollment: only the final progress reaches HyperOS Settings
 
 HyperOS Settings (`NewMultiFaceEnrollFragment$9.onEnrollmentProgress`) treats any enrollment progress as the end of
 the enrollment (last step, success flag, success screen, then it cancels), because the Xiaomi HAL reports progress
@@ -9109,3 +9109,17 @@ once. The Samsung face HAL reports the remaining percentage many times, so on th
 remaining, and sends the code 19 before the first result of any kind; `java/build.sh` regenerated the smali. Tested on
 the M21s with the rebuilt `services.jar` bound live: face enrolled and unlock accepted. Not built into an image yet.
 Details in `docs/face-unlock.md` ("M21s test").
+
+## 27/12/2026 — HyOS990 AIDL face HAL
+
+Owner's decision: our own face HAL instead of the Samsung HIDL face service and the `services.jar` changes it needs,
+so HyperOS drives face unlock as it drives Xiaomi's `mifaced`. `modules/exynos990/face/hal` is an AIDL V4
+`IFace/default` service that links the Samsung `libFaceService.so` and drives its `android::FaceService` singleton in
+process (exported methods, the reconstructed `ISehBiometricsFaceClientCallback` for the callbacks and the preview
+frames); it writes the preview into the Surface HyperOS passes to `enrollWithOptions` and speaks HyperOS's enrollment
+codes itself. `scripts/face_hal_build.sh` builds it (catalog group `face-hal`: pinned hardware/interfaces,
+system/libbase and LineageOS frameworks/native directories, frozen AIDL hashes, and the new `android-aidl37` tool, the
+build-tools 37 AIDL compiler, which knows `android.view.Surface`). Devices choose it with `FACE_UNLOCK=hyos`; the M21s
+uses it (`devices/f41/port/vendor/Samsung face unlock`), the S20+ stays on `samsung` until tested. Tested on the M21s:
+enrollment, unlock, removal and the start-up cleanup through the HAL; the preview needed `fd use` of the SurfaceFlinger
+and composer release fences (in the module's SELinux). Design, session mapping and the test in `docs/face-hal.md`.
