@@ -742,3 +742,19 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   `scripts/camera_provider_build.sh` (`modules/exynos9611/camera_provider`) and `FACE_UNLOCK=samsung` with the face sensor
   in `Panel calibration`. The rebuilt camera provider ran on the phone from a bind mount: same 5 HAL devices, camera 4
   with the Samsung session keys. Enrollment and unlock need an image (`docs/face-unlock.md`, "M21s implementation").
+- 28/12/2026 — **Xiaomi Share does not find the M21s over Bluetooth; it works on the same Wi-Fi** (owner report: the
+  S20+ did not list the M21s). The Xiaomi connection service (`mi_connect_service`, Lyra, 6.0.456 here) only enables its
+  BLE medium when the phone supports LE extended advertising: `DiscoveryPowerPolicy`/`AdvertisingPowerPolicy` log
+  `not allow, medium_type=2, support=0` because `AdvertisingPlatformBle`/`DiscoveryPlatformBle::GetAbilityState` need
+  the BleGovernor flag that `DoInit` fills from `isLeExtendedAdvertisingSupported()` (read from the live process: 0).
+  The M21s Bluetooth controller (Samsung; LE features 0x080041ff, no LE Extended Advertising, one advertising set)
+  cannot send or receive extended advertising, and the S20+ Lyra advertises only with it (`isLegacy = false`, up to
+  1024 bytes). With the two checks patched in the process memory (`tbz` at 0x57ba68 and 0x5a0680 of
+  `libmicontinuity.so`) the M21s advertised the 24-byte legacy packet (FCC0 service data) and the S20+ received it, but
+  without the extended part that carries the service data it did not list the device, and the M21s never received
+  the S20+. Not put in the build. Over Wi-Fi Lyra uses mDNS (`_lyra-mdns._udp`): on the owner's router the M21s
+  (2.4 GHz) and the S20+ (5 GHz, same SSID) cannot reach each other (ping and ARP fail both ways, the PC reaches both),
+  so neither heard the other. With the S20+ on the M21s hotspot, Lyra found it through mDNS and connected, and the
+  owner sent a file from the S20+ to the M21s. Xiaomi Share on the M21s needs both phones on the same network; a
+  Bluetooth-only path is not possible with this controller. Lyra verbose logs: Settings.System
+  `com.xiaomi.continuity.log` = `verbose` (removed after the test on both phones).
