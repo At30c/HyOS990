@@ -476,3 +476,16 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     check framework value constraints before a live overlay test.
   - Open: half-size 16-bit task snapshots with a valid pair (for example high 0.6, low 0.3) to shorten the snapshot
     capture under the WindowManager lock; not retested.
+- 26/12/2026 — **Base rework: MediaTek donor survey** (owner: rework the M21s starting from the base, test a MediaTek
+  donor to see how free of Qualcomm it gets; list every model that is not MIUI Lite). Read-only research, data in
+  `out/analysis/base-mtk/` (catalog `latest.tsv`, dump props, package heads).
+  - 90 devices have HyperOS 4 (Android 17) in the MIUI Updates Tracker catalog. SoC from the public dumps
+    (dumps.tadiphone.dev, vendor `ro.vendor.mediatek.*` / `ro.soc.manufacturer` / platform) or, without a dump, from
+    the start of the ROM package (Fastboot tgz entry names such as `download_agent`, `preloader_*`, `*_Android_scatter`;
+    the payload manifest of the Recovery zip, long partition names only): 30 MediaTek, 47 Qualcomm, 4 XRING, 2 Unisoc.
+  - Lite from the dump's `product/etc/build.prop` (older HyperOS builds; recheck in the chosen OS4 ROM): mist
+    (Qualcomm, current donor) and leedsa (Redmi 17, MT6768) and steppe (Qualcomm) carry `ro.config.low_ram.threshold_gb=99`
+    `version=2`; beryl and charoite carry the middle tier `ro.config.low_ram.middle.threshold_gb=99`; corot, dali,
+    degas, duchamp, emerald, goya, klimt, obsidian, rodin, rothko and turner carry no Lite property. 16 MediaTek devices
+    have no public dump (Lite not verified): canberra, chagall, dash, dew, klee, koto, lapis, malachite, prague, spinel,
+    taiko, tanzanite, tornado, warhol, yili, zadar.
