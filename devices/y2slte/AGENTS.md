@@ -1140,3 +1140,10 @@ newest last.
   intervals at 8-9 ms. `reboot -f` brought back HyOS990 0.4.4 (failures 0). The
   owner's view of the FHD+ picture and its brightness (still the 60 Hz tables) is pending. Logs and raw captures in
   `out/diagnostics/kernel-6.18-test/fhd1/live/`; record in HyAndSSM `docs/data/display-618-fhd1-20261226.txt`.
+- 27/12/2026 — **60 Hz ignored at FHD+** (owner's report on 0.4.4: always 120 Hz). Cause: the LineageOS HWC3 reports every
+  mode in config group 0 and the HyperOS SurfaceFlinger proposed the 1440x3200 60 Hz mode ("Preferred mode 0 is
+  disallowed"), so the 60 Hz policy was dropped. New module `vendor/HWC config groups per resolution` (one group per
+  resolution in `libexynosdisplay.so`, `docs/refresh-rate-120hz.md`). Tested with a KernelSU test module
+  (`/data/adb/modules/hyos_hwcgroup_test`, a bind mount of the patched library; it skips itself once the vendor library
+  is the patched one) and a reboot: 60/120 Hz and FHD+/QHD+ switch the panel modes. The test module stays on the phone
+  until an image carries the fix; delete it then.

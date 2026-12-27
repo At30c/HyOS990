@@ -92,3 +92,27 @@ first boot showed:
 `scripts/device_check.sh` reported 36 PASS, 3 WARN and 0 FAIL
 (`out/device-check/20261129T061549Z`). Still to check: choosing 60 Hz at FHD+, which earlier gave
 `Preferred mode 0 is disallowed`.
+
+## 60 Hz ignored at FHD+ (27/12/2026)
+
+Owner's report on 0.4.4: the panel stays at 120 Hz with 60 Hz chosen in Settings. This was the check left pending above.
+
+- HyperOS writes 60 to `miui_refresh_rate`, `user_refresh_rate` and `peak_refresh_rate`, and `DisplayModeDirectorImpl`
+  (miui-services.jar, `updateMiuiRefreshRateSettingLocked`) turns it into `PRIORITY_MIUI_REFRESH_RATE` as a render
+  vote (`Vote.forRenderFrameRates(0, 60)`). The policy reached SurfaceFlinger as default mode 3, physical 0–inf,
+  render 0–60, and its selector kept only mode 3 (1080x2400 60 Hz) as a primary frame rate.
+- Each time, SurfaceFlinger logged `applyRefreshRateSelectorPolicy: Preferred mode 0 is disallowed` and kept
+  1080x2400 at 120 Hz. Mode 0 is 1440x3200 60 Hz.
+- The modes come from the LineageOS HWC3 (`android.hardware.composer.hwc3-service.slsi`), not from our Composer3 bridge
+  (that one wrapped the Samsung HWC2 module, which the LineageOS vendor does not have). The HWC3 puts all four modes in
+  group 0. The HyperOS SurfaceFlinger tells resolutions apart by group, as on Xiaomi's Qualcomm phones, so with one
+  group its scheduler proposed the 1440x3200 60 Hz mode for a 60 Hz FHD+ policy.
+- Fix: `platforms/exynos990/port/vendor/HWC config groups per resolution` patches the CONFIG_GROUP case of
+  `ExynosDisplay::getDisplayAttribute` in `libexynosdisplay.so` (vaddr 0x65658; the struct holds the vsync period at +32,
+  width +36, height +40, DPI +44/+48, groupId +52) to return the width >> 8: 4 for 1080x2400, 5 for 1440x3200, below
+  256 because the Xiaomi filter reads the group as one byte. The HWC keeps its own groupId for its mode changes. The
+  module checks the SHA-256 of the library before (`ae60ade3…`) and after (`f0aafe00…`). The same idea was in our
+  Composer3 bridge (`display_config_groups.h`).
+- Tested on the S20+ (27/12, KernelSU test module binding the patched library before the HWC starts, then a reboot):
+  SurfaceFlinger lists group 4 and 5; 120 → 60 → 120 → 60 at FHD+ sets modes 1, 3, 1, 3; QHD+ sets mode 0 and FHD+
+  mode 3 again; no refused policy.

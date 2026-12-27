@@ -9034,3 +9034,10 @@ before, none after); `tests/test_build.sh` passes.
   and the full OTA (3.74 GB payload, 16 min), then failed in Collect: the step copied the ShitBootloader `loader.img` and
   `boot_slot.img`, which only the S20+ package has, so nothing was uploaded. Collect now copies them only when
   `kernel-slot/` exists. The next run carries Millet too.
+- Same day: **`platforms/exynos990/port/vendor/HWC config groups per resolution`** (LineageOS base). The LineageOS HWC3
+  reports every mode in config group 0; the HyperOS SurfaceFlinger separates resolutions by group, so 60 Hz at FHD+ was
+  refused ("Preferred mode 0 is disallowed") and the S20+ stayed at 120 Hz. The module patches the CONFIG_GROUP case of
+  `ExynosDisplay::getDisplayAttribute` in `libexynosdisplay.so` to return width >> 8 (4 and 5), with SHA-256 checks
+  before and after; refuses a second application. Tested on the S20+ with a bind mount (devices/y2slte/AGENTS.md,
+  `docs/refresh-rate-120hz.md`). Our Composer3 bridge is not used on this base: it wraps the Samsung HWC2 module,
+  which the LineageOS vendor does not have. `tests/test_port.sh` passed.
