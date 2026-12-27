@@ -732,3 +732,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   provider (camera 4 has empty android.request.availableSessionKeys, like the S20+), the services.jar face fixes
   (today only in the Exynos 990 SehLights module), the face sensor entry and the stock face policy.
   `docs/face-unlock.md`, "M21s survey".
+- 27/12/2026 — Read grants installed (local build of aa9861f, over the system): boot in 81 s; at 3.7 min, 137 denied
+  property reads (505 before), the rest Samsung names (ro.csc.*, persist.sys.omc_etcpath, mdc.*) read by vendor
+  services and two Xiaomi ones read by native processes; no HAL lookup denial; aptX HD 5001 and the five HyOS990
+  HALs registered. The remaining AVCs are mostly SecurityCenter/PowerKeeper reading /proc of other processes and the
+  early-boot linkerconfig/aconfigd reads. Same state sent to GitHub Actions (run 52126372270).
