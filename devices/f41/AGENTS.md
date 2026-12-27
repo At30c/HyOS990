@@ -530,3 +530,9 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     (default "0"), e.g. RadioConfig loading MtkRadioConfig. New module `platforms/exynos9611/port/system/MediaTek telephony
     add-on off` (REQUIRES=DONOR=rodin) sets 1. `port/system/TeleService on the Samsung RIL` (Qualcomm eSIM hook in the AOSP
     TeleService) is now REQUIRES=DONOR=nezha|mist: rodin has no AOSP TeleService and the M21s has no eSIM.
+- 27/12/2026 — **First f41 build with rodin**: Actions run 52039534812 downloaded and extracted rodin (2 + 4.5 min) and
+  stopped in patches (fstab.mt6899 not looked up). Fixed with three more rodin cases found by reading the modules
+  that use the donor (split MediaTek build.prop, Qualcomm servicetracker); details in the root AGENTS. A local port
+  run (base, patches, apps; tools reinstalled with `./build.sh f41 deps`) passed: 65 modules, 12 apps. Raw sizes
+  before EROFS: product 4.21 GB, system_ext 1.53, system 1.40, vendor 0.31, mi_ext 0.13, odm 1 MB (7.58 GB; super
+  6.54 GB): the fit depends on the lz4hc compression, checked next with a local images stage.

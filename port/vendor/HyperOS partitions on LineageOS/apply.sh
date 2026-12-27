@@ -32,9 +32,11 @@ awk -v OFS='\t' -v last="$last" -v has_odm="$has_odm" '
         print "system_dlkm", "/system_dlkm", "ext4", "ro", "wait,logical,first_stage_mount,nofail"
         print "vendor_dlkm", "/vendor_dlkm", "erofs", "ro", "wait,logical,first_stage_mount,nofail"
     }' "$f" > "$tmp"
-# fstab.qcom on nezha, fstab.default on the Snapdragon Redmi phones (mist).
+# fstab.qcom on nezha, fstab.default on the Snapdragon Redmi phones (mist), fstab.mt<soc> on the
+# MediaTek ones (rodin: fstab.mt6899, same mi_ext entries).
 source_file=''
-for n in fstab.qcom fstab.default; do
+for n in fstab.qcom fstab.default "$HYOS_EXTRACT_HYPEROS"/fs/vendor/etc/fstab.mt[0-9]*; do
+    n=${n##*/}
     [[ ! -f $HYOS_EXTRACT_HYPEROS/fs/vendor/etc/$n ]] || { source_file="$HYOS_EXTRACT_HYPEROS/fs/vendor/etc/$n"; break; }
 done
 [[ -f $source_file ]] || { echo "Error: donor fstab missing: $source_file" >&2; rm -f "$tmp"; exit 1; }

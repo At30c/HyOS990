@@ -9004,3 +9004,13 @@ before, none after); `tests/test_build.sh` passes.
   nezha from its blob recipe and any other platform donor from `scripts/downloader.sh` with the platform's
   HYPEROS_CONFIG (pinned VERSION); the vendor copy step follows the device's VENDOR_CATALOG/VENDOR_CODENAME; the rodin
   camera blobs are fetched only when an enabled module of the device has BLOBS=rodin. y2slte keeps the same steps.
+- Same day: the first f41 build on Actions with rodin (run 52039534812) stopped in patches at `vendor/HyperOS partitions
+  on LineageOS`: the donor fstab was looked up as fstab.qcom or fstab.default only, and the rodin one is
+  `fstab.mt6899` (same mi_ext entries; 21 overlays kept). Now `fstab.mt[0-9]*` is accepted too. A static check of the
+  modules that read the donor found three more for rodin: a MediaTek split build writes its vendor and odm build.prop
+  in two blocks (the HAL image, "alps"/mgvi_64_64only_armv82, then the device), so `vendor/Samsung stock
+  identification` (it refused a repeated key), `odm/HyperOS ODM properties` and `vendor/Virtual A-B` now keep the
+  last value of a repeated key, the one init keeps; nezha and mist have one block, same result. `system_ext/No
+  Qualcomm servicetracker` is REQUIRES=DONOR=nezha|mist (the rodin miui-services.jar has no ServicetrackerQcom).
+  A local run of base, patches and apps for f41 (the owner asked for it to stop paying ~12 min of Actions per
+  failure) passed: 65 modules, 12 apps; `tests/test_port.sh` passed.

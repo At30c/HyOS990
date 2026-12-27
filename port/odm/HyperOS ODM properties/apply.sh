@@ -34,7 +34,10 @@ awk -F= '
     key ~ /(dolby_vision|dolbyvision|dolby_capture|_dvs_|\.dvs\.)/ { next }
     key ~ /^(ro\.vendor\.kernel\.build$|ro\.gms\.dck\.|vendor\.wv\.oemcrypto\.|debug\.sf\.|ro\.vendor\.(camera|dynamiccamera|miface)\.|persist\.(vendor\.camera|sys\.miui\.camera))/ { next }
     { print }
-' "$source_file" > "$temporary"
+' "$source_file" |
+    # A MediaTek split build (rodin) repeats the identity in two blocks (HAL image, then device): keep the last
+    # value of each key, the one init keeps.
+    tac | awk -F= '/^[[:space:]]*(#|$)/ || !seen[$1]++' | tac > "$temporary"
 grep -q '^ro\.odm\.build\.fingerprint=' "$temporary"
 # A donor whose ODM imports its identity per SKU (mist: import /odm/etc/${ro.boot.project_name}_build.prop,
 # a property the Xiaomi bootloader sets and S-Boot does not) is left with placeholders ("Redmi", "mist").

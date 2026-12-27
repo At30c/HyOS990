@@ -35,7 +35,8 @@ echo "Virtual A/B: $logical logical fstab entries with slotselect."
 # Props: the A/B keys of the HyperOS donor vendor, as they are (the system is HyperOS).
 donor="${HYOS_EXTRACT_HYPEROS:-}/fs/vendor/build.prop"
 [[ -n ${HYOS_EXTRACT_HYPEROS:-} && -f $donor ]] || { echo "Error: HyperOS vendor build.prop missing: $donor" >&2; exit 1; }
-mapfile -t ab_props < <(grep -E '^ro\.(build\.ab_update|virtual_ab\.[A-Za-z0-9_.]+)=' "$donor")
+# Last value of a repeated key (a MediaTek split build such as rodin lists them twice).
+mapfile -t ab_props < <(grep -E '^ro\.(build\.ab_update|virtual_ab\.[A-Za-z0-9_.]+)=' "$donor" | tac | awk -F= '!seen[$1]++' | tac)
 (( ${#ab_props[@]} > 0 )) || { echo 'Error: no A/B props in the HyperOS vendor.' >&2; exit 1; }
 # The HyOS990 kernels (LineageOS 4.19 and 4.14) have no io_uring: snapuserd must not ask for it (the nezha vendor already
 # says false, the mist one true; 21/12/2026).

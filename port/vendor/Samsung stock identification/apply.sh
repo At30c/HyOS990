@@ -3,6 +3,9 @@
 set -Eeuo pipefail
 
 source_file="$HYOS_EXTRACT_HYPEROS/fs/vendor/build.prop"
+# A MediaTek split build (rodin) has two blocks in its vendor and odm build.prop: the HAL image ("alps",
+# mgvi_64_64only_armv82) and then the device; init keeps the last value of a repeated key, so the last one is
+# taken here too.
 [[ -f $source_file ]] || { echo "HyperOS vendor identification missing: $source_file" >&2; exit 1; }
 fields=(brand device manufacturer model name)
 declare -A values
@@ -10,11 +13,11 @@ for field in "${fields[@]}"; do
     mapfile -t found < <(awk -v key="ro.product.vendor.$field=" '
         index($0, key) == 1 { sub(/\r$/, ""); print substr($0, length(key)+1) }
     ' "$source_file")
-    [[ ${#found[@]} == 1 && -n ${found[0]} ]] || {
-        echo "HyperOS identification missing or duplicated: $field" >&2
+    (( ${#found[@]} )) && [[ -n ${found[-1]} ]] || {
+        echo "HyperOS identification missing: $field" >&2
         exit 1
     }
-    values[$field]=${found[0]}
+    values[$field]=${found[-1]}
 done
 
 # The LineageOS 24.0 vendor base has no odm partition.
@@ -31,11 +34,11 @@ for partition in "${identity_parts[@]}"; do
     mapfile -t found < <(awk -v key="$key" '
         index($0, key) == 1 { sub(/\r$/, ""); print substr($0, length(key)+1) }
     ' "$prop")
-    [[ ${#found[@]} == 1 && -n ${found[0]} ]] || {
-        printf 'HyperOS fingerprint missing or duplicated: %s\n' "$key" >&2
+    (( ${#found[@]} )) && [[ -n ${found[-1]} ]] || {
+        printf 'HyperOS fingerprint missing: %s\n' "$key" >&2
         exit 1
     }
-    fingerprints[$partition]=${found[0]}
+    fingerprints[$partition]=${found[-1]}
 done
 
 for partition in "${identity_parts[@]}"; do
