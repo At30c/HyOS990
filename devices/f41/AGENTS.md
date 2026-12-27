@@ -758,3 +758,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   owner sent a file from the S20+ to the M21s. Xiaomi Share on the M21s needs both phones on the same network; a
   Bluetooth-only path is not possible with this controller. Lyra verbose logs: Settings.System
   `com.xiaomi.continuity.log` = `verbose` (removed after the test on both phones).
+- 28/12/2026 — Face unlock image installed (local build of 2edf431, OrangeFox, over the system): boot in about 2
+  minutes, enforcing. `vendor.face_hal` runs as `hal_face_default` and registers `IBiometricsFace@1.0` and
+  `ISehBiometricsFace@2.0`; the feature `android.hardware.biometrics.face` is declared and BiometricService lists
+  sensor 1 with modality 8 (FaceProvider/defaultHIDL, no HAL deaths); the rebuilt camera provider gives the apps 4
+  cameras and keeps the secure camera 4 internal; no new SELinux denials. Enrollment and unlock: owner test pending.
