@@ -536,3 +536,6 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   run (base, patches, apps; tools reinstalled with `./build.sh f41 deps`) passed: 65 modules, 12 apps. Raw sizes
   before EROFS: product 4.21 GB, system_ext 1.53, system 1.40, vendor 0.31, mi_ext 0.13, odm 1 MB (7.58 GB; super
   6.54 GB): the fit depends on the lz4hc compression, checked next with a local images stage.
+  - Local images stage (lz4hc,9, the Actions compression): product 3.07 GB, system 0.95, system_ext 0.91, vendor 0.17,
+    mi_ext 0.13, system_dlkm 8.6 MB, odm 0.4 MB: 5.25 GB in all, 1.29 GB free in the 6.54 GB group (one slot: the
+    other one is a virtual A/B snapshot on data).
