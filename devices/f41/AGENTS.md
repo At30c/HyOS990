@@ -621,3 +621,10 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     enforcing; 1080x2340 at 60 Hz; Wi-Fi on; no crash in the crash buffer; **GreezeManager "Receive millet loop once, gz
     begin to work"**: the 4.14 Millet works. 1915 AVC denials on the first boot (missing service lookups, vendor props),
     for a later sweep. SIM absent on the test unit (to check with a SIM).
+  - First memory reading (8 min after the second boot, setup wizard, apps still being optimized, load 17): MemAvailable
+    1.40 GB of 3.49 GB; slab 368 MB (SUnreclaim 244), KernelStack 42 MB (2652 threads, 4198 on mist 0.4.3), PageTables
+    77 MB; zram 77 MB for 254 MB swapped; system_server 523 MB RSS, SystemUI 343 MB. Not comparable with the mist reading
+    of 2 days of use; the real comparison (Millet on, then persist.sys.powmillet.enable=false) after the owner's setup.
+    No root yet: Format Data removed ksud (KernelSU manager to reinstall). ZIP on the owner's Drive folder replaces the
+    rodin one of the same name. Next: Actions build of this state (owner: back to Actions once it boots), SELinux sweep,
+    SIM test, the 4 GB tuning.
