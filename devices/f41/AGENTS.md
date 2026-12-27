@@ -590,3 +590,11 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   casal, swp; ARMv8.3 ldapr), /system/bin/init 457, libc++ 8. The Exynos 9611 (Cortex-A73/A53) is ARMv8.0. The
   Xiaomi Qualcomm "missi" system (mist) ran, so it is built for plain ARMv8.0; the MediaTek system is not. The M21s
   needs a Qualcomm donor; the S20+ (ARMv8.2) is not affected. The phone is in OrangeFox with the rodin install.
+- 27/12/2026 — **ISA check of the MediaTek donors** (owner: stay on MediaTek with a SoC of the same instructions). The
+  system /bin/init of each public dump (dumps.tadiphone.dev, cgit `plain/system/system/bin/init`; binaries in
+  out/analysis/base-mtk/isa/) disassembled for ARMv8.1+ instructions (LSE cas*/ldadd*/swp*/ld{clr,set,eor}*, RCpc
+  ldapr*, dot product): Qualcomm mist 4 and nezha 14, each in two functions and no ldapr (the runtime-dispatched
+  atomics), so they run on ARMv8.0; MediaTek beryl, charoite, corot, dali, duchamp, goya, klimt, rothko, turner 161-169
+  and degas, emerald, obsidian 118 (older Android 14 dumps), rodin 163 (dump) and 584 in the OS4 first-stage init,
+  with tens of ldapr: built inline for ARMv8.2. leedsa (MT6768, Lite, EEA/Global) has no system binary in its dump; 16
+  MediaTek devices have no dump. No CN, non-Lite MediaTek donor runs on the Exynos 9611.
