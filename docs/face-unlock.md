@@ -511,3 +511,21 @@ Missing, by the layers of the S20+ (sections above):
   fingerprint `0:2:15` in the f41 overlay, the face feature, the HAL rc/VINTF and the `hal_face_default` grants from the
   stock F415F policy. `/sys/class/camera/secure/secure_sensorid`, which the S20+ HAL reads, does not exist on this
   kernel; to see whether the F415F HAL needs it.
+
+### F415FXXS3CXD1 files (27/12/2026)
+
+`blobs/f41` (Samsung recipe, SM-F415F INS F415FXXS3CXD1, Android 12; scan run 52128359400, 5,843 files; fetch run
+52129437128, 19 files) gives the face HAL of the M21s/F41:
+- Its SEC_FR trusted app is byte-identical to the LineageOS f41 vendor's (SHA-256 `414e8e20…`, TA 2.1.1.3), so the
+  HAL and the TA match without touching `/vendor/tee`.
+- The stock rc is the S20+ one (`vendor.face_hal`, `late_start`, user system, groups system input uhid) and the stock
+  manifest declares `ISehBiometricsFace/default` and `IBiometricsFace/default`; this vendor carries its own
+  `android.hardware.biometrics.face@1.0.so`.
+- Libraries the HAL needs that the LineageOS f41 vendor lacks: `libhidlmemory`, `android.hidl.allocator@1.0`,
+  `libcamera_metadata` and `libmediandk` (system only), the HIDL cameraservice ones (in the recipe), and the Android
+  12 `libstagefright_foundation` ABI (VNDK APEX in the recipe), as on the S20+ (layer 3).
+- `libsecfr_model.so`: the device name comes from `ro.product.vendor.device` (default `f41` when empty) and only
+  x1s, y2s, c1s, c2s, o1s and t2s get the 2PD configuration, so any other name, `mivendor` here, gets the secure RGB
+  one the M21s needs: no library patch. The chipset comes from `ro.hardware.chipname`, else `ro.soc.model`, compared
+  with names like `exynos9611`; on HyOS990 the first is empty and the second is `Exynos 9611`, so the module has to
+  set `ro.hardware.chipname=exynos9611`.
