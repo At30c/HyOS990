@@ -763,3 +763,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   `ISehBiometricsFace@2.0`; the feature `android.hardware.biometrics.face` is declared and BiometricService lists
   sensor 1 with modality 8 (FaceProvider/defaultHIDL, no HAL deaths); the rebuilt camera provider gives the apps 4
   cameras and keeps the secure camera 4 internal; no new SELinux denials. Enrollment and unlock: owner test pending.
+- 28/12/2026 — **Face unlock works on the M21s** (owner test). The first enrollment showed the success screen but
+  stored nothing: HyperOS Settings takes any enrollment progress as the end and cancels, and the Samsung HAL reports
+  the remaining percentage several times. `HyosSehFace` (`port/system/Samsung face unlock in the framework`) now passes
+  on only the final result; with that `services.jar` bound live, the owner enrolled a face and unlocked with it
+  (`dumpsys face`: count 1, accept 1). Not in an image yet (the bind mount is gone after a reboot).

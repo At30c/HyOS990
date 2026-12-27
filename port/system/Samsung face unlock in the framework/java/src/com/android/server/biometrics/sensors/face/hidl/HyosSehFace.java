@@ -19,6 +19,10 @@
  * segment has no end listener, so progress that arrives before code 19 leaves the ring stuck and the success screen
  * never comes. The Samsung HAL has no such code, so the first enrollment result of each enrollment is preceded here
  * by a vendor acquired code 19 (FaceManager turns it into help 1019, which HyperOS reads as code 19).
+ * That screen also takes any onEnrollmentProgress as the end of the enrollment (it sets its last step and its
+ * success flag, plays the success screen and cancels), as the Xiaomi HAL reports progress only once, at the end.
+ * The Samsung HAL reports the remaining percentage many times (85, 70, ... 0), so only the result with nothing
+ * remaining is passed on; the earlier ones made the screen cancel an unfinished enrollment.
  *
  * The transaction codes and parcel layouts are those of the Samsung interface (read from the stock SM-G986B
  * services.jar, G986BXXSDEVB1); everything else is HyOS990 code.
@@ -268,11 +272,14 @@ public final class HyosSehFace {
                     int userId = request.readInt32();
                     int remaining = request.readInt32();
                     IBiometricsFaceClientCallback base = (IBiometricsFaceClientCallback) mBase;
-                    if (!sInFrameSent && remaining > 0) {
+                    if (!sInFrameSent) {
                         sInFrameSent = true;
                         base.onAcquired(deviceId, userId, FACE_ACQUIRED_VENDOR, MI_FACE_IN_FRAME);
                     }
-                    if (remaining == 0) sInFrameSent = false;
+                    // HyperOS takes any enrollment progress as the end of the enrollment: it fills its ring, shows
+                    // the success screen and cancels the enrollment. Only the last result goes through.
+                    if (remaining > 0) return;
+                    sInFrameSent = false;
                     base.onEnrollResult(deviceId, faceId, userId, remaining);
                     return;
                 }

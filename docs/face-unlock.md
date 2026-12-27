@@ -553,3 +553,16 @@ The four pieces of the survey, built and checked off the phone; a face test need
    cameraserver 8 cameras, so only 4 is kept. The camera app was not opened (phone locked).
 4. `FACE_UNLOCK=samsung` in `devices/f41/device.conf` and `config_biometric_sensors` `1:8:255` in the f41
    `AospFrameworkResOverlay` (`product/Panel calibration`).
+
+### M21s test (28/12/2026)
+
+The image of the four pieces booted (enforcing): `vendor.face_hal` runs as `hal_face_default`, BiometricService lists
+sensor 1 (modality 8, FaceProvider/defaultHIDL) and the apps still see four cameras. The first enrollment ended on the
+success screen but nothing was stored: the SEC_FR TA accepted the frames (remaining 85, 70, 50, 40, 35, 30, 20), and
+5.6 s in the screen cancelled the enrollment. HyperOS's `NewMultiFaceEnrollFragment$9.onEnrollmentProgress` ignores
+the remaining value: any progress sets its last step (`FACE_INPUT_MULTI_STEP`, 5) and its success flag, its ring runs
+to the success screen and the screen stops the enrollment (the Xiaomi HAL reports progress once, at the end). On the
+S20+ the HAL finished within the ring's animation, so it was not seen there. `HyosSehFace`'s callback now passes on
+only the result with nothing remaining (code 19 still goes first, now also when that is the first result). Tested on
+the M21s with the rebuilt `services.jar` bound over the system one (system_server restarted): one face enrolled,
+unlock accepted (`dumpsys face`: count 1, accept 1, reject 0).

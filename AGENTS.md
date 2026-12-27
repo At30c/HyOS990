@@ -9098,3 +9098,14 @@ before, none after); `tests/test_build.sh` passes.
   `configs/camera-provider/` and `modules/exynos9611/camera_provider/` rebuild the LineageOS Samsung camera provider of the
   9611 vendor (`HYOS_CAMERA_PROVIDER_AIDL`: the V1 interfaces; same sources as the secure provider); `blobs/f41`, the second
   Samsung recipe (F415FXXS3CXD1, 20 files). `tests/test_port.sh` and `tests/test_build.sh` pass.
+
+## 28/12/2026 — Face enrollment: only the final progress reaches HyperOS Settings
+
+HyperOS Settings (`NewMultiFaceEnrollFragment$9.onEnrollmentProgress`) treats any enrollment progress as the end of
+the enrollment (last step, success flag, success screen, then it cancels), because the Xiaomi HAL reports progress
+once. The Samsung face HAL reports the remaining percentage many times, so on the M21s the enrollment was cancelled at
+20 % remaining and nothing was stored (on the S20+ the HAL had finished before the ring animation ended).
+`port/system/Samsung face unlock in the framework/java/src/.../HyosSehFace.java` passes on only the result with nothing
+remaining, and sends the code 19 before the first result of any kind; `java/build.sh` regenerated the smali. Tested on
+the M21s with the rebuilt `services.jar` bound live: face enrolled and unlock accepted. Not built into an image yet.
+Details in `docs/face-unlock.md` ("M21s test").

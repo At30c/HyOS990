@@ -111,7 +111,7 @@
 .method static constructor <clinit>()V
     .locals 1
 
-    .line 70
+    .line 74
     new-instance v0, Ljava/lang/Object;
 
     invoke-direct {v0}, Ljava/lang/Object;-><init>()V
@@ -124,7 +124,7 @@
 .method private constructor <init>()V
     .locals 0
 
-    .line 77
+    .line 81
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
     return-void
@@ -168,17 +168,17 @@
 
     move/from16 v5, p5
 
-    .line 144
+    .line 148
     sget-boolean v6, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sFormatLogged:Z
 
     const/4 v7, 0x1
 
     if-nez v6, :cond_0
 
-    .line 145
+    .line 149
     sput-boolean v7, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sFormatLogged:Z
 
-    .line 146
+    .line 150
     array-length v6, v0
 
     new-instance v8, Ljava/lang/StringBuilder;
@@ -248,19 +248,19 @@
 
     const/4 v8, 0x0
 
-    .line 149
+    .line 153
     invoke-static {v6, v8}, Landroid/os/SystemProperties;->getBoolean(Ljava/lang/String;Z)Z
 
     move-result v6
 
-    .line 150
+    .line 154
     invoke-static {v0, v2, v3, v4, v6}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->toArgb([BIIIZ)[I
 
     move-result-object v0
 
     if-eqz v0, :cond_8
 
-    .line 151
+    .line 155
     invoke-virtual/range {p0 .. p0}, Landroid/view/Surface;->isValid()Z
 
     move-result v4
@@ -269,7 +269,7 @@
 
     goto/16 :goto_4
 
-    .line 152
+    .line 156
     :cond_1
     sget-object v4, Landroid/graphics/Bitmap$Config;->ARGB_8888:Landroid/graphics/Bitmap$Config;
 
@@ -279,14 +279,14 @@
 
     const-string v0, "debug.hyos.face_preview.rotation"
 
-    .line 153
+    .line 157
     invoke-static {v0, v5}, Landroid/os/SystemProperties;->getInt(Ljava/lang/String;I)I
 
     move-result v0
 
     const-string v5, "debug.hyos.face_preview.mirror"
 
-    .line 154
+    .line 158
     invoke-static {v5, v7}, Landroid/os/SystemProperties;->getBoolean(Ljava/lang/String;Z)Z
 
     move-result v5
@@ -295,32 +295,32 @@
 
     const-string v9, "debug.hyos.face_preview.circle"
 
-    .line 158
+    .line 162
     invoke-static {v9, v6}, Landroid/os/SystemProperties;->getInt(Ljava/lang/String;I)I
 
     move-result v6
 
     const/4 v9, 0x0
 
-    .line 159
+    .line 163
     invoke-virtual {v1, v9}, Landroid/view/Surface;->lockCanvas(Landroid/graphics/Rect;)Landroid/graphics/Canvas;
 
     move-result-object v9
 
     const/high16 v10, -0x1000000
 
-    .line 161
+    .line 165
     :try_start_0
     invoke-virtual {v9, v10}, Landroid/graphics/Canvas;->drawColor(I)V
 
-    .line 162
+    .line 166
     invoke-virtual {v9}, Landroid/graphics/Canvas;->getWidth()I
 
     move-result v10
 
     int-to-float v10, v10
 
-    .line 163
+    .line 167
     invoke-virtual {v9}, Landroid/graphics/Canvas;->getHeight()I
 
     move-result v11
@@ -333,7 +333,7 @@
 
     const-string v12, "debug.hyos.face_preview.portrait"
 
-    .line 168
+    .line 172
     invoke-static {v12, v7}, Landroid/os/SystemProperties;->getBoolean(Ljava/lang/String;Z)Z
 
     move-result v12
@@ -344,7 +344,7 @@
 
     div-float v13, v11, v10
 
-    .line 169
+    .line 173
     invoke-virtual {v9, v12, v13}, Landroid/graphics/Canvas;->scale(FF)V
 
     move/from16 v17, v11
@@ -358,7 +358,7 @@
 
     if-lez v6, :cond_3
 
-    .line 175
+    .line 179
     new-instance v13, Landroid/graphics/Path;
 
     invoke-direct {v13}, Landroid/graphics/Path;-><init>()V
@@ -367,7 +367,7 @@
 
     div-float v15, v11, v12
 
-    .line 176
+    .line 180
     invoke-static {v10, v11}, Ljava/lang/Math;->min(FF)F
 
     move-result v16
@@ -384,10 +384,10 @@
 
     invoke-virtual {v13, v14, v15, v6, v7}, Landroid/graphics/Path;->addCircle(FFFLandroid/graphics/Path$Direction;)V
 
-    .line 177
+    .line 181
     invoke-virtual {v9, v13}, Landroid/graphics/Canvas;->clipPath(Landroid/graphics/Path;)Z
 
-    .line 179
+    .line 183
     :cond_3
     rem-int/lit16 v6, v0, 0xb4
 
@@ -425,12 +425,12 @@
 
     div-float v7, v11, v7
 
-    .line 182
+    .line 186
     invoke-static {v6, v7}, Ljava/lang/Math;->max(FF)F
 
     move-result v6
 
-    .line 183
+    .line 187
     new-instance v7, Landroid/graphics/Matrix;
 
     invoke-direct {v7}, Landroid/graphics/Matrix;-><init>()V
@@ -447,12 +447,12 @@
 
     div-float/2addr v3, v12
 
-    .line 184
+    .line 188
     invoke-virtual {v7, v2, v3}, Landroid/graphics/Matrix;->postTranslate(FF)Z
 
     int-to-float v0, v0
 
-    .line 185
+    .line 189
     invoke-virtual {v7, v0}, Landroid/graphics/Matrix;->postRotate(F)Z
 
     if-eqz v5, :cond_7
@@ -464,7 +464,7 @@
     :cond_7
     move v0, v6
 
-    .line 186
+    .line 190
     :goto_3
     invoke-virtual {v7, v0, v6}, Landroid/graphics/Matrix;->postScale(FF)Z
 
@@ -472,10 +472,10 @@
 
     div-float/2addr v11, v12
 
-    .line 187
+    .line 191
     invoke-virtual {v7, v10, v11}, Landroid/graphics/Matrix;->postTranslate(FF)Z
 
-    .line 188
+    .line 192
     new-instance v0, Landroid/graphics/Paint;
 
     const/4 v2, 0x2
@@ -486,10 +486,10 @@
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
-    .line 190
+    .line 194
     invoke-virtual {v1, v9}, Landroid/view/Surface;->unlockCanvasAndPost(Landroid/graphics/Canvas;)V
 
-    .line 191
+    .line 195
     invoke-virtual {v4}, Landroid/graphics/Bitmap;->recycle()V
 
     return-void
@@ -497,13 +497,13 @@
     :catchall_0
     move-exception v0
 
-    .line 190
+    .line 194
     invoke-virtual {v1, v9}, Landroid/view/Surface;->unlockCanvasAndPost(Landroid/graphics/Canvas;)V
 
-    .line 191
+    .line 195
     invoke-virtual {v4}, Landroid/graphics/Bitmap;->recycle()V
 
-    .line 192
+    .line 196
     throw v0
 
     :cond_8
@@ -514,7 +514,7 @@
 .method static onPreview([BIIII)V
     .locals 9
 
-    .line 116
+    .line 120
     sget-object v1, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sSurface:Landroid/view/Surface;
 
     if-eqz v1, :cond_3
@@ -527,13 +527,13 @@
 
     goto :goto_0
 
-    .line 118
+    .line 122
     :cond_0
     sget-object v0, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sLock:Ljava/lang/Object;
 
     monitor-enter v0
 
-    .line 119
+    .line 123
     :try_start_0
     sget-boolean v2, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sBusy:Z
 
@@ -546,25 +546,25 @@
     :cond_1
     const/4 v2, 0x1
 
-    .line 120
+    .line 124
     sput-boolean v2, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sBusy:Z
 
-    .line 121
+    .line 125
     sget-object v2, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sHandler:Landroid/os/Handler;
 
     if-nez v2, :cond_2
 
-    .line 122
+    .line 126
     new-instance v2, Landroid/os/HandlerThread;
 
     const-string v3, "HyosFacePreview"
 
     invoke-direct {v2, v3}, Landroid/os/HandlerThread;-><init>(Ljava/lang/String;)V
 
-    .line 123
+    .line 127
     invoke-virtual {v2}, Landroid/os/HandlerThread;->start()V
 
-    .line 124
+    .line 128
     new-instance v3, Landroid/os/Handler;
 
     invoke-virtual {v2}, Landroid/os/HandlerThread;->getLooper()Landroid/os/Looper;
@@ -575,13 +575,13 @@
 
     sput-object v3, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sHandler:Landroid/os/Handler;
 
-    .line 126
+    .line 130
     :cond_2
     monitor-exit v0
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
-    .line 127
+    .line 131
     sget-object v7, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sHandler:Landroid/os/Handler;
 
     new-instance v8, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace$1;
@@ -607,7 +607,7 @@
     :catchall_0
     move-exception p0
 
-    .line 126
+    .line 130
     :try_start_1
     monitor-exit v0
     :try_end_1
@@ -630,17 +630,17 @@
 
     const-string v0, "HyosSehFace"
 
-    .line 83
+    .line 87
     instance-of v1, p1, Landroid/os/HwBinder;
 
     if-eqz v1, :cond_0
 
-    .line 84
+    .line 88
     new-instance v1, Landroid/os/HwParcel;
 
     invoke-direct {v1}, Landroid/os/HwParcel;-><init>()V
 
-    .line 86
+    .line 90
     :try_start_0
     new-instance v2, Landroid/os/HwParcel;
 
@@ -648,10 +648,10 @@
 
     const-string v3, "vendor.samsung.hardware.biometrics.face@2.0::ISehBiometricsFace"
 
-    .line 87
+    .line 91
     invoke-virtual {v2, v3}, Landroid/os/HwParcel;->writeInterfaceToken(Ljava/lang/String;)V
 
-    .line 88
+    .line 92
     new-instance v3, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace$Callback;
 
     move-object v4, p1
@@ -662,7 +662,7 @@
 
     invoke-virtual {v2, v3}, Landroid/os/HwParcel;->writeStrongBinder(Landroid/os/IHwBinder;)V
 
-    .line 89
+    .line 93
     invoke-interface {p0}, Landroid/hardware/biometrics/face/V1_0/IBiometricsFace;->asBinder()Landroid/os/IHwBinder;
 
     move-result-object v3
@@ -673,28 +673,28 @@
 
     invoke-interface {v3, v4, v2, v1, v5}, Landroid/os/IHwBinder;->transact(ILandroid/os/HwParcel;Landroid/os/HwParcel;I)V
 
-    .line 90
+    .line 94
     invoke-virtual {v1}, Landroid/os/HwParcel;->verifySuccess()V
 
-    .line 91
+    .line 95
     invoke-virtual {v2}, Landroid/os/HwParcel;->releaseTemporaryStorage()V
 
-    .line 92
+    .line 96
     new-instance v2, Landroid/hardware/biometrics/face/V1_0/OptionalUint64;
 
     invoke-direct {v2}, Landroid/hardware/biometrics/face/V1_0/OptionalUint64;-><init>()V
 
-    .line 93
+    .line 97
     invoke-virtual {v2, v1}, Landroid/hardware/biometrics/face/V1_0/OptionalUint64;->readFromParcel(Landroid/os/HwParcel;)V
 
     const-string v3, "Samsung face callback registered (enrollment preview on)"
 
-    .line 94
+    .line 98
     invoke-static {v0, v3}, Landroid/util/Slog;->i(Ljava/lang/String;Ljava/lang/String;)I
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
-    .line 99
+    .line 103
     invoke-virtual {v1}, Landroid/os/HwParcel;->release()V
 
     return-object v2
@@ -705,12 +705,12 @@
     :try_start_1
     const-string v3, "sehSetCallback failed, using setCallback"
 
-    .line 97
+    .line 101
     invoke-static {v0, v3, v2}, Landroid/util/Slog;->w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
     :try_end_1
     .catchall {:try_start_1 .. :try_end_1} :catchall_1
 
-    .line 99
+    .line 103
     invoke-virtual {v1}, Landroid/os/HwParcel;->release()V
 
     goto :goto_0
@@ -720,10 +720,10 @@
 
     invoke-virtual {v1}, Landroid/os/HwParcel;->release()V
 
-    .line 100
+    .line 104
     throw p0
 
-    .line 102
+    .line 106
     :cond_0
     :goto_0
     invoke-interface {p0, p1}, Landroid/hardware/biometrics/face/V1_0/IBiometricsFace;->setCallback(Landroid/hardware/biometrics/face/V1_0/IBiometricsFaceClientCallback;)Landroid/hardware/biometrics/face/V1_0/OptionalUint64;
@@ -736,21 +736,21 @@
 .method public static setPreviewSurface(Landroid/view/Surface;)V
     .locals 1
 
-    .line 107
+    .line 111
     sput-object p0, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sSurface:Landroid/view/Surface;
 
     if-eqz p0, :cond_0
 
     const/4 p0, 0x0
 
-    .line 109
+    .line 113
     sput-boolean p0, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->sInFrameSent:Z
 
     const-string p0, "HyosSehFace"
 
     const-string v0, "Enrollment preview surface set"
 
-    .line 110
+    .line 114
     invoke-static {p0, v0}, Landroid/util/Slog;->i(Ljava/lang/String;Ljava/lang/String;)I
 
     :cond_0
@@ -770,10 +770,10 @@
 
     mul-int v4, v1, v2
 
-    .line 200
+    .line 204
     new-array v5, v4, [I
 
-    .line 201
+    .line 205
     array-length v6, v0
 
     mul-int/lit8 v7, v4, 0x3
@@ -817,7 +817,7 @@
 
     add-int/2addr v11, v10
 
-    .line 205
+    .line 209
     aget-byte v12, v0, v11
 
     and-int/lit16 v12, v12, 0xff
@@ -835,7 +835,7 @@
 
     add-int v14, v13, p4
 
-    .line 208
+    .line 212
     aget-byte v14, v0, v14
 
     and-int/lit16 v14, v14, 0xff
@@ -844,7 +844,7 @@
 
     add-int/2addr v13, v3
 
-    .line 209
+    .line 213
     aget-byte v13, v0, v13
 
     and-int/lit16 v13, v13, 0xff
@@ -857,7 +857,7 @@
 
     add-int/2addr v15, v12
 
-    .line 211
+    .line 215
     invoke-static {v15}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->clamp(I)I
 
     move-result v15
@@ -870,7 +870,7 @@
 
     sub-int/2addr v14, v9
 
-    .line 212
+    .line 216
     invoke-static {v14}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->clamp(I)I
 
     move-result v9
@@ -879,7 +879,7 @@
 
     add-int/2addr v12, v13
 
-    .line 213
+    .line 217
     invoke-static {v12}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->clamp(I)I
 
     move-result v12
@@ -894,7 +894,7 @@
 
     or-int/2addr v9, v12
 
-    .line 214
+    .line 218
     aput v9, v5, v11
 
     add-int/lit8 v10, v10, 0x1
@@ -909,7 +909,7 @@
     :cond_3
     return-object v5
 
-    .line 219
+    .line 223
     :cond_4
     array-length v1, v0
 
@@ -924,7 +924,7 @@
     :goto_2
     if-ge v9, v4, :cond_5
 
-    .line 221
+    .line 225
     aget-byte v1, v0, v9
 
     and-int/lit16 v1, v1, 0xff
@@ -939,7 +939,7 @@
 
     or-int/2addr v1, v2
 
-    .line 222
+    .line 226
     aput v1, v5, v9
 
     add-int/lit8 v9, v9, 0x1
@@ -949,7 +949,7 @@
     :cond_5
     return-object v5
 
-    .line 226
+    .line 230
     :cond_6
     array-length v1, v0
 
@@ -964,7 +964,7 @@
 
     mul-int/lit8 v1, v9, 0x4
 
-    .line 229
+    .line 233
     aget-byte v2, v0, v1
 
     and-int/lit16 v2, v2, 0xff
@@ -1023,7 +1023,7 @@
 
     return-object p0
 
-    .line 243
+    .line 247
     :cond_0
     invoke-virtual {p0}, Ljava/util/ArrayList;->size()I
 
@@ -1036,7 +1036,7 @@
     :goto_0
     if-ge v2, v0, :cond_1
 
-    .line 244
+    .line 248
     invoke-virtual {p0, v2}, Ljava/util/ArrayList;->get(I)Ljava/lang/Object;
 
     move-result-object v3

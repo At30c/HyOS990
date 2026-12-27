@@ -40,7 +40,7 @@
         }
     .end annotation
 
-    .line 127
+    .line 131
     iput-object p1, p0, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace$1;->val$surface:Landroid/view/Surface;
 
     iput-object p2, p0, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace$1;->val$data:[B
@@ -65,7 +65,7 @@
 
     const/4 v0, 0x0
 
-    .line 131
+    .line 135
     :try_start_0
     iget-object v1, p0, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace$1;->val$surface:Landroid/view/Surface;
 
@@ -83,18 +83,18 @@
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_1
 
-    .line 135
+    .line 139
     invoke-static {}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->-$$Nest$sfgetsLock()Ljava/lang/Object;
 
     move-result-object p0
 
     monitor-enter p0
 
-    .line 136
+    .line 140
     :try_start_1
     invoke-static {v0}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->-$$Nest$sfputsBusy(Z)V
 
-    .line 137
+    .line 141
     monitor-exit p0
 
     goto :goto_0
@@ -116,23 +116,23 @@
 
     const-string v2, "Preview frame not drawn"
 
-    .line 133
+    .line 137
     invoke-static {v1, v2, p0}, Landroid/util/Slog;->w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
     :try_end_2
     .catchall {:try_start_2 .. :try_end_2} :catchall_3
 
-    .line 135
+    .line 139
     invoke-static {}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->-$$Nest$sfgetsLock()Ljava/lang/Object;
 
     move-result-object p0
 
     monitor-enter p0
 
-    .line 136
+    .line 140
     :try_start_3
     invoke-static {v0}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->-$$Nest$sfputsBusy(Z)V
 
-    .line 137
+    .line 141
     monitor-exit p0
 
     :goto_0
@@ -150,29 +150,29 @@
     :catchall_3
     move-exception p0
 
-    .line 135
+    .line 139
     invoke-static {}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->-$$Nest$sfgetsLock()Ljava/lang/Object;
 
     move-result-object v1
 
     monitor-enter v1
 
-    .line 136
+    .line 140
     :try_start_4
     invoke-static {v0}, Lcom/android/server/biometrics/sensors/face/hidl/HyosSehFace;->-$$Nest$sfputsBusy(Z)V
 
-    .line 137
+    .line 141
     monitor-exit v1
     :try_end_4
     .catchall {:try_start_4 .. :try_end_4} :catchall_4
 
-    .line 138
+    .line 142
     throw p0
 
     :catchall_4
     move-exception p0
 
-    .line 137
+    .line 141
     :try_start_5
     monitor-exit v1
     :try_end_5
