@@ -1128,3 +1128,6 @@ newest last.
   and game mode and read them back, but the rate stayed at 60 Hz: the touch follows the panel, which runs at 60 Hz on
   the 6.18 kernel. Restored before rebooting; HyOS990 0.4.4 came back (failures 0). Raw captures in
   `out/diagnostics/kernel-6.18-test/touch2/live/`.
+- 26/12/2026 — Touch rate on HyOS990 0.4.4 with the display at FHD+ 120 Hz (owner switched the resolution): the 4.19
+  `sec_touchscreen` reported at 8-9 ms (61 of 64 intervals, 117 Hz mean, short swipe), against 16-17 ms with the
+  6.18 panel at 60 Hz: the touch follows the panel rate. Capture in `out/diagnostics/kernel-6.18-test/touch2/live/`.
