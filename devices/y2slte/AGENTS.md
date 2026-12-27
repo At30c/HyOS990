@@ -1136,6 +1136,7 @@ newest last.
   driver switched panel, DSIM and DECON to 1080x2400 at 120 Hz at boot; the DECON frame counter ran at 120.9 frames/s.
   The touch stayed at 60 Hz until the panel's TSP_HSYNC packet (`B9 01 C0 81 09 …`, from the Samsung panel init, which
   the bootloader does not send) was written by hand through the DSIM FIFO: then 120 Hz (8-9 ms). HyAndSSM `149213dca`
-  sends it from the panel driver; built, not booted yet. `reboot -f` brought back HyOS990 0.4.4 (failures 0). The
+  sends it from the panel driver: test fhd2 the same day (`06af92cb…`, nothing by hand) gave 1,011 of 1,077 touch
+  intervals at 8-9 ms. `reboot -f` brought back HyOS990 0.4.4 (failures 0). The
   owner's view of the FHD+ picture and its brightness (still the 60 Hz tables) is pending. Logs and raw captures in
   `out/diagnostics/kernel-6.18-test/fhd1/live/`; record in HyAndSSM `docs/data/display-618-fhd1-20261226.txt`.
