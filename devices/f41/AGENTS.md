@@ -659,3 +659,14 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
 - 27/12/2026 — **Milink and Xiaomi interconnectivity kept** (owner: needed for interconnectivity and screen casting):
   app/mi_connect_service, app/MiLinkOS4CnLiteV2 and app/MiLinkOS4Cn out of `No Xiaomi background services`, and their
   packages out of hyos_xiaomi_cleanup. Back in the local port (product/app/MiLinkOS4Cn, mi_connect_service).
+- 27/12/2026 — **HyperOS island out of proportion** (owner): the phone values of MIUISystemUIPlugin (island_height and
+  small_island_width 34 dp, 93 px at 440 dpi) made the island taller than the 31 dp (85 px) status bar. New module
+  `devices/f41/port/product/HyperOS island` (HyosIslandOverlay, from the S20+ `Samsung dynamic island`): the Xiaomi
+  tablet "_pad" set, island_height 28 dp (77 px from the 8 px top margin: ends at the bottom of the status bar, covers
+  the 83 px waterdrop), small_island_width 46 dp (126 px, over the ~120 px round part of the drop), and the 28x28
+  charger_glow_icon. Tested without an image: the overlay alone (apktool + scripts/sign_apk.sh sign) in a KernelSU test
+  module that binds a copy of /product/overlay with the extra APK (`/data/adb/modules/hyos_overlay_test`, delete once
+  an image carries it); owner: height good now.
+- 27/12/2026 — Local build (patches apps images package, 423a5f6 state) installed over the system without Format Data:
+  boot in 73 s, com.milink.service and com.xiaomi.mi_connect_service back, advanced textures off by default
+  (persist.sys.background_blur_status_default=false), status bar 31 dp.

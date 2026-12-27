@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- HyOS990 (27/12/2026): island of MIUISystemUIPlugin for the Galaxy F41/M21s at 440 dpi (2.75 px/dp). The phone
+         values (34 dp, 93 px) made the island taller than the 31 dp (85 px) status bar (owner's report: out of
+         proportion). The waterdrop cutout is 194 x 83 px, its round part about 120 px wide. 28 dp (77 px) from the
+         8 px top margin ends the island at the bottom of the status bar and covers the drop's height; the content
+         shrinks with it (the Xiaomi tablet "_pad" set, as on the S20+). The compact width is 46 dp (126 px) so the
+         compact island covers the round part of the drop. -->
+    <dimen name="island_height">28.0dp</dimen>
+    <dimen name="small_island_width">46.0dp</dimen>
+    <dimen name="island_app_icon_size">16.0dp</dimen>
+    <dimen name="island_fix_icon_size">16.0dp</dimen>
+    <dimen name="island_big_icon_size">18.0dp</dimen>
+    <dimen name="island_flash_icon_size">26.0dp</dimen>
+    <dimen name="island_title_height">16.0dp</dimen>
+    <dimen name="island_title_size">12.0dp</dimen>
+    <dimen name="island_area_left_fixed_width">52.0dp</dimen>
+    <dimen name="island_fixed_width">28.0dp</dimen>
+    <dimen name="island_icon_margin">1.0dp</dimen>
+    <dimen name="island_text_content_margin">0.5dp</dimen>
+</resources>
