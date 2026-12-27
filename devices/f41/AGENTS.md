@@ -574,3 +574,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   then gives the RAM baseline without Millet; the next build carries it. To check on the phone: `cat
   /proc/millet/millet_stat`, `logcat -s GreezeManager millet`, `dumpsys greezer`, frozen apps in
   `/sys/fs/cgroup/apps/uid_*/cgroup.freeze`, and that a push or a binder call thaws them.
+- 27/12/2026 — **First complete f41 build with rodin** (Actions run 52054652403, commit ea154d4, Millet kernel `0044`
+  included): recovery ZIP `HyOS990_f41_20261227.zip` (4,283,799,830 bytes, SHA-256 d193c627…), full OTA
+  `HyOS990_f41_0.4.4_ota.zip` (4,015,322,978 bytes); hashes checked after the download, ZIP copied to the owner's Drive
+  folder. Not installed yet: needs Format Data in OrangeFox (new base, factory partition table) and the owner's OK.
