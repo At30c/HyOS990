@@ -560,3 +560,6 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   - Order: (1) the shared adapter, with preview, photo and video through MIVI on f41 (the S20+ milestone of 06/12);
     (2) the YUV post-processing, one plugin at a time, measuring memory on the phone; (3) the RAW plugins only once the
     S20+ Raw2Yuv is in the photo path (shared work). First the rodin build has to boot on f41.
+  - Same day, the owner chose our own plugins over the ArcSoft and MediaTek ones (root AGENTS,
+    docs/micam-adapter.md "Own plugins in place of the hardware-bound ones"): on f41 they take the place of the YUV
+    ArcSoft set above, in a fraction of its size; the order above stays (shared adapter first).

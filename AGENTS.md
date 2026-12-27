@@ -9014,3 +9014,10 @@ before, none after); `tests/test_build.sh` passes.
   Qualcomm servicetracker` is REQUIRES=DONOR=nezha|mist (the rodin miui-services.jar has no ServicetrackerQcom).
   A local run of base, patches and apps for f41 (the owner asked for it to stop paying ~12 min of Actions per
   failure) passed: 65 modules, 12 apps; `tests/test_port.sh` passed.
+- Same day: **camera plan, own plugins in place of the hardware-bound ones** (owner's decision). The MIVI plugins that
+  need the MediaTek APU/MDLA or ISP, the Qualcomm QNN or the large ArcSoft libraries are to be replaced by our own
+  plugins (CPU, Mali GPU, Exynos MSCL/SMFC/GDC) under the same names and interfaces, so the HyperOS camera app needs no
+  patch: ultra wide LDC on the GDC, beauty skin smoothing, portrait by person segmentation (MediaPipe), then depth
+  (Depth Anything V2 Small) and multi-frame super resolution; models through LiteRT's GPU delegate. Shared by the
+  Exynos 990 and 9611. Order and open points in docs/micam-adapter.md ("Own plugins in place of the hardware-bound
+  ones"); the LDC starts after the f41 rodin bring-up.

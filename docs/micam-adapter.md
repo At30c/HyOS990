@@ -2148,3 +2148,42 @@ pixel. The merge used to read each tile at a whole-pixel offset, so up to half a
 - **Pending:**
   - a handheld comparison on a detailed scene, with dumps of the same burst merged both ways;
   - lowering the CPU work: a coarse warp first would let the full-resolution search shrink from ±3 to ±1 px.
+
+## Own plugins in place of the hardware-bound ones (plan, 27/12/2026)
+
+Owner's decision: the MIVI plugins tied to hardware the Exynos phones lack (MediaTek APU/MDLA and ISP, Qualcomm QNN) or
+to the large ArcSoft libraries are replaced by our own plugins over the CPU, the Mali GPU and the Exynos blocks, under
+the same plugin names and interfaces, as `com.xiaomi.plugin.hwproc`, `libmialgoengine_custom.so` and
+`hyos_misys_service` already are.
+
+- **No app patch expected.** The app talks to the MIVI core (requests and vendor tags), never to a plugin. The core
+  loads each plugin by name (`com.xiaomi.plugin.<name>.so`) from the graph JSONs, and what the app offers comes from
+  the capabilities in `hyos_micam.conf`. An app patch is needed only if a feature checks the device model; so far
+  keeping `"Soc": "MTK"` in `mivisettings.json` was enough.
+- **Shared.** The plugins are SoC-neutral apart from the Exynos block clients (MSCL, SMFC, GDC). They serve the Exynos
+  990 and the 9611 (f41). On f41 they replace the ArcSoft set (481 MB in rodin's ODM, with 1.29 GB free in super;
+  `devices/f41/AGENTS.md`).
+
+| Feature | rodin plugins | Ours | Model |
+| --- | --- | --- | --- |
+| Ultra wide distortion correction | `ldc` (`libmtkcam_*`) | warp on the GDC (client already in `hwproc`) from the lens calibration | none |
+| Beauty, skin | `skinbeautifier`, `facebeautypreview` | edge-preserving smoothing on the GPU, guided by the HAL face rectangles | none; face reshaping (`beautydeformation`) needs landmarks (MediaPipe Face Landmarker) |
+| Portrait, people | `capdepth`, `capbokeh`, `midualbokehstream` (APU/MDLA) | person segmentation, blur on the GPU | MediaPipe Selfie Segmentation (Apache-2.0, ~1 MB) |
+| Portrait, any subject | same | monocular depth | Depth Anything V2 Small (Apache-2.0; Base and Large are CC-BY-NC, not usable); GPU, later the S20+ NPU |
+| Super resolution | `arcsoftsr` (RAW) | multi-frame super resolution from the MFNR burst (its sub-pixel alignment on the GDC exists) | none |
+| Deblur, enhance | `miaideblur`, `miaiie` (APU) | classic sharpening and denoise | none |
+
+Model runtime: LiteRT (TFLite) with the GPU delegate over the vendor OpenCL (Apache-2.0), which runs on the Mali-G77
+and the Mali-G72. Model licenses must allow redistribution; record author, source and license for each (AGENTS rule 12).
+
+Order: (1) LDC on the S20+ ultra wide, started after the f41 rodin bring-up; (2) beauty skin smoothing; (3) portrait
+by person segmentation; (4) depth and super resolution.
+
+Open points for the LDC:
+
+- where the ultra wide distortion comes from: `android.lens.distortion` (or the older `radialDistortion`) in the
+  Samsung HAL characteristics of camera 2 and camera 20, the Samsung calibration files in `vendor/firmware`, or a
+  calibration measured by us;
+- which rodin graphs hold the `ldc` node (preview, photo, video of the ultra wide), what it reads (the app's
+  distortion correction switch and its vendor tag) and whether the preview needs it per frame (GDC time: 15.7 ms for
+  4032x3024 with the camera open, so a preview frame is cheap).
