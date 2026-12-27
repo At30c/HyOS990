@@ -1123,3 +1123,8 @@ newest last.
   probed through upstream `s6sy761` (device id 0x4537, 4096x4096, 17 TX channels) with its S2DOS05 supplies on
   i2c-gpio; 25 s of the owner's touches: full X range, 80 touches, up to 3 fingers, 83 Hz, no errors. `reboot -f`
   brought back HyOS990 0.4.4 (failures 0). Logs and the raw events in `out/diagnostics/kernel-6.18-test/touch1/live/`.
+- 26/12/2026 — 6.18 touch report rate (owner holding the phone; touch1 image again): the controller reports at 60 Hz
+  (frame intervals 16-17 ms; the earlier "83 Hz" counted one SYN per finger). Samsung's scan rate command 0x94 took HS120
+  and game mode and read them back, but the rate stayed at 60 Hz: the touch follows the panel, which runs at 60 Hz on
+  the 6.18 kernel. Restored before rebooting; HyOS990 0.4.4 came back (failures 0). Raw captures in
+  `out/diagnostics/kernel-6.18-test/touch2/live/`.
