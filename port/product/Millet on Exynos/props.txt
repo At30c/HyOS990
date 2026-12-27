@@ -1,0 +1,5 @@
+# libmillet_comm.so opens NETLINK <ro.millet.netlink>; nezha asks 31, which on the Exynos 990 kernel belongs to
+# the HDCP DisplayPort driver and the Broadcom Wi-Fi driver, and rodin 30, NETLINK_LTE on the Exynos 9611 kernel.
+# Both millet ports (patches/kernel/lineage/0013, patches/kernel/lineage-universal9611/0044) listen on 29, the
+# original NETLINK_MILLET of Xiaomi.
+ro.millet.netlink=29

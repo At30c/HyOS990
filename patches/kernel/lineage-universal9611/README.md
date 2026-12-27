@@ -22,3 +22,6 @@ the version (33294, tag v3.4.0-legacy): the kernel built on GitHub Actions has n
 which every Manager refused. `0007` is ported to that version (no READ_ONCE in the rc_hooked block there).
 `0043` (26/12/2026) turns on `CONFIG_SLUB_DEBUG` for `/proc/slabinfo`: the M21s showed about 300 MB of unreclaimable slab
 that could not be split by cache. The debug checks stay off (no `slub_debug=` on the command line).
+`0044` (27/12/2026) ports Millet, the Xiaomi frozen framework HyperOS GreezeManager thaws frozen apps with, from the Exynos
+990 series (`0013`; Xiaomi sm8250 sources, GPL-2.0): same `drivers/xiaomi/millet`, hooks at the matching places of the 4.14
+binder, binder_alloc and signal code, netlink 29 (`docs/millet-exynos.md`).

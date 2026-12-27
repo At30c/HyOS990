@@ -569,3 +569,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   `HyperOS performance HAL`), the `xr_fbt` thread QoS (0033), LZ4 for zram (0030; check the f41 algorithm) and the
   vmstat name (0032), plus `vendor/Memory reclaim for zram`. f41 has `hypsys_netlink` (0002) and `thermal_message`
   (0003). Candidates in this order: Millet, zram LZ4, then `hyperos_perf` adapted to the 9611.
+- 27/12/2026 — **Millet ported to the f41 kernel** (owner: "fique à vontade"): patch `0044` and the two shared Millet
+  modules (root AGENTS, `docs/millet-exynos.md`). Not in the first rodin build (run 52047949788, started before), which
+  then gives the RAM baseline without Millet; the next build carries it. To check on the phone: `cat
+  /proc/millet/millet_stat`, `logcat -s GreezeManager millet`, `dumpsys greezer`, frozen apps in
+  `/sys/fs/cgroup/apps/uid_*/cgroup.freeze`, and that a push or a binder call thaws them.

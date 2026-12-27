@@ -9021,3 +9021,12 @@ before, none after); `tests/test_build.sh` passes.
   (Depth Anything V2 Small) and multi-frame super resolution; models through LiteRT's GPU delegate. Shared by the
   Exynos 990 and 9611. Order and open points in docs/micam-adapter.md ("Own plugins in place of the hardware-bound
   ones"); the LDC starts after the f41 rodin bring-up.
+- Same day: **Millet on the Exynos 9611 kernel**. The 9611 series (since 20/12) had only `hypsys_netlink` and
+  `thermal_message` of the Xiaomi patches, so GreezeManager froze nothing on the M21s (the owner was not told when the
+  series was made: a miss). `patches/kernel/lineage-universal9611/0044` ports the 4.19 Millet (`lineage/0013`): same
+  driver and headers, hooks at the 4.14 binder, binder_alloc and signal places, `CONFIG_MILLET_NETLINK=29` (27 KFREECESS,
+  30 LTE, 31 HDCP there). The tree already has the cgroup v2 freezer. Compile test with the f41 configuration: millet
+  objects, binder, binder_alloc and signal build without warnings; the series applies from the pinned commit.
+  `product/Millet on Exynos` and `system_ext/Millet on Exynos` moved from `platforms/exynos990/port` to `port/` with
+  `PLATFORMS=exynos990 exynos9611` (rodin has the same millet_monitor, policy and powmillet prop as nezha).
+  `docs/millet-exynos.md`. Not on a device yet.

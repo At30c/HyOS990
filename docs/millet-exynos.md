@@ -1,6 +1,6 @@
 # Millet (HyperOS app freezer) on the Exynos 990 LineageOS kernel
 
-Date: 27/11/2026. State: built, **not tested on the device**.
+Date: 27/11/2026. State: built, **not tested on the device**. Exynos 9611 (4.14) port: section at the end.
 
 ## Why
 
@@ -69,3 +69,23 @@ hands freezing back to the (here still unsupported) Google freezer path.
   `addFrozenStateChangeCallback returned -38` in AudioFlinger): only used by the Google freezer.
 - `/proc/sys/millet/freeze_pid` and `thaw_pid`: Greeze only uses them on XRING SoCs.
 - `mimd` memcg (`/dev/memcg/mimd/uid_*/memory.mctrl.name`): a Xiaomi memcg extension.
+
+## Exynos 9611 (4.14) port (27/12/2026)
+
+`patches/kernel/lineage-universal9611/0044`, for the Galaxy M21s/F41 (LineageOS universal9611, 4.14.357). Built, **not
+tested on the device**.
+
+- The 4.14 tree already has the cgroup v2 freezer (backported: `kernel/cgroup/freezer.c`, `cgroup_task_frozen`,
+  `JOBCTL_TRAP_FREEZE`), which GreezeManager freezes with, so only Millet was missing. Until this patch no M21s build had
+  it: Greeze froze nothing there.
+- `drivers/xiaomi/millet` and its headers come unchanged from the 4.19 port. The hooks sit at the same places of the
+  4.14 code: binder reply and transaction (this binder has no FREECESS reports), `binder_wait_for_work`, the async space
+  warning in `binder_alloc_new_buf_locked`, and `do_send_sig_info` after the Samsung `sig_report`.
+- Netlink 29: on this kernel 27 is `NETLINK_KFREECESS`, 30 `NETLINK_LTE` (rodin's `ro.millet.netlink`) and 31
+  `NETLINK_HDCP`.
+- Checked: the millet objects, `binder.o`, `binder_alloc.o` and `signal.o` build with the Android Clang of the series
+  and the f41 configuration (no warning; the protocol struct sizes are checked at build time); the series applies from
+  the pinned commit.
+- Userspace: the two modules moved to `port/` with `PLATFORMS=exynos990 exynos9611`. rodin has the same `millet_monitor`,
+  `libmillet_comm.so`, `millet` domain (only create/bind/read/write on its netlink socket) and
+  `persist.sys.powmillet.enable=true` as nezha.

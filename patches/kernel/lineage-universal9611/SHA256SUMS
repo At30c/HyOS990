@@ -27,3 +27,4 @@ ca81fd23433ef52584abf77a0a8b4bfa9bc8e9648d51ec570f11821c3f38a623  0040-configs-A
 838d26d7d68f5a1e2f882113fa893405eef95ed5b732987b3d066abd950b9f93  0041-dm-user-for-snapuserd.patch
 550af1580ba61008e94d95804f18ee44f0ae02a20e6c4dc331ec5778e89cab5a  0042-boot-timer-longer-deadline-for-an-unconfirmed-slot.patch
 a323006c922e92e5b54345d785d640692da5c7e2e1382820c134f3982c68c911  0043-configs-SLUB_DEBUG-for-proc-slabinfo.patch
+9b740a3e790147fc83a83829ed4a34c6dfa42513dd01b3937c1a64dc4fa02ae1  0044-millet-Xiaomi-frozen-framework-on-Exynos-9611.patch
