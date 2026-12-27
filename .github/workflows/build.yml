@@ -301,7 +301,8 @@ jobs:
           find "$ota" -maxdepth 1 -type f \( -name 'HyOS990_*_ota.zip' -o -name 'ota_info*.txt' -o -name origin.txt \) \
               -newer devices/$DEVICE/device.conf -exec cp -l -t out/artifact {} +
           ls out/artifact/*_ota.zip > /dev/null || { echo "::error::no OTA package in $ota"; exit 1; }
-          cp -t out/artifact "$pkg"/kernel-slot/loader.img "$pkg"/kernel-slot/boot_slot.img
+          # The ShitBootloader loader and slot kernel (S20+); a device without kernel slots (f41) has no kernel-slot/.
+          [[ ! -d $pkg/kernel-slot ]] || cp -t out/artifact "$pkg"/kernel-slot/loader.img "$pkg"/kernel-slot/boot_slot.img
           (cd out/artifact && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           version=$(sed -n 's/^VERSION=//p' configs/version.conf)
           echo "name=HyOS990-$DEVICE-$version-$(git rev-parse --short HEAD)${{ steps.keys.outputs.suffix }}" >> "$GITHUB_OUTPUT"

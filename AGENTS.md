@@ -9030,3 +9030,7 @@ before, none after); `tests/test_build.sh` passes.
   `product/Millet on Exynos` and `system_ext/Millet on Exynos` moved from `platforms/exynos990/port` to `port/` with
   `PLATFORMS=exynos990 exynos9611` (rodin has the same millet_monitor, policy and powmillet prop as nezha).
   `docs/millet-exynos.md`. Not on a device yet.
+- Same day: the second f41 Actions run (52047949788, rodin, commit 22c694a) built the kernel, the images, the recovery ZIP
+  and the full OTA (3.74 GB payload, 16 min), then failed in Collect: the step copied the ShitBootloader `loader.img` and
+  `boot_slot.img`, which only the S20+ package has, so nothing was uploaded. Collect now copies them only when
+  `kernel-slot/` exists. The next run carries Millet too.
