@@ -446,3 +446,33 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     `/data/local/tmp/hyos_ovl` (copy of /product/overlay, 86 MB) can go once the image has the overlay.
   - Kernel patch `0043` (series `patches/kernel/lineage-universal9611`): `CONFIG_SLUB_DEBUG=y` for /proc/slabinfo, debug
     checks off (`CONFIG_SLUB_DEBUG_ON` not set, no `slub_debug=`). Built on Actions (`kernel-9611.yml`); not flashed.
+- 26/12/2026 — **Delay when leaving heavy apps (TikTok) for the launcher** (owner: better in parts, but going home
+  from heavy apps takes long).
+  - The launcher (com.miui.home 8.01.03, Xiaomi store update in /data/app) is never killed while TikTok runs and gets
+    no trim (`trimMemoryLevel=0`, memory level normal), but it is pushed to zram: 66-96 MB of swap after long use, and
+    the first return then took 735 ms to its first frame with 14.5 MB swapped in (warm returns 180-230 ms). zram
+    writeback (Xiaomi extm, `CONFIG_ZRAM_LRU_WRITEBACK`) is minor: ~20 MB on the backing device, 58 MB read in 2 days.
+    kswapd ran at ~48 % CPU (71 min of CPU in 2.3 days) and TikTok kept ~26 % CPU and 663 MB in the background.
+  - The HyperOS 4 launcher is a Flutter app on `/system_ext/lib64/libhyper_os_flutter.so`, drawn by Impeller on Vulkan
+    (Mali-G72). `debug.flutter.renderer=impelleropengl` (string read from the engine code) forces Impeller OpenGL ES:
+    same return time (183-200 ms against 174-226 ms) and twice the graphics memory (134 MB against 63 MB): left at
+    the default.
+  - Perfetto traces of the return (am start HOME after TikTok; trace_processor v60 in out/tools/testes/perfetto):
+    ~390 ms from the intent to the launcher's first frame: TikTok pause ~110 ms, launcher relayoutWindow 128 ms (82 ms
+    waiting for the WindowManager lock), finishDrawing waiting 170-217 ms for the same lock. The lock holder was the
+    surface placement of the closing transition, whose `createSnapshot` (the recents screenshot of TikTok, captured
+    on the GPU under the lock, a new 1080x2340 RGBA buffer each time) took 26-189 ms (three runs: 189, 26, 26 ms).
+    Task-list polling queued on the same lock during the switch: com.xiaomi.xmsf getTasks 7-8 times in 6 s,
+    SystemUI getRootTaskInfoOnDisplay/getFocusedRootTaskInfo (up to ~200 ms waiting), the launcher getTasks,
+    securitycenter getAllRootTaskInfosOnDisplay.
+  - **Incident (my test): the M21s fell into recovery.** A test overlay with `config_highResTaskSnapshotScale` 0.5 and
+    `config_use16BitTaskSnapshotPixelFormat` true was bind-mounted and the framework restarted: WindowManagerService
+    throws when the high-res scale is not greater than `config_lowResTaskSnapshotScale` (0.5 here; message "High-res
+    scale must be greater than low-res scale" in services.jar), WindowManagerServiceImpl.init then hit a null WMS,
+    system_server crash-looped, and init aborted ("critical process 'zygote' exited 4 times in 10 minutes",
+    InitFatalReboot), which our kernel sends to recovery. Rebooted from OrangeFox to the system (the bind mount does not
+    survive a reboot): slot `_b` (misc 9f), boot timer confirmed, SBL boot_failures 0, location back on metoknlp, the
+    six disabled packages still disabled. Lesson: a system_server crash loop reaches init's fatal limit in ~20 s, so
+    check framework value constraints before a live overlay test.
+  - Open: half-size 16-bit task snapshots with a valid pair (for example high 0.6, low 0.3) to shorten the snapshot
+    capture under the WindowManager lock; not retested.
