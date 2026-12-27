@@ -1118,3 +1118,8 @@ newest last.
   `test_boot_usb3.img` (`7c8e365a…`) one-shot with slot `_b` confirmed: Windows bound "ADB Interface" by itself,
   `adb shell` as root, push/pull 64 MB at 32/39 MB/s with identical hashes, serial shell alive too; `reboot -f`
   through adb brought back HyOS990 0.4.4 (failures 0). Logs in `out/diagnostics/kernel-6.18-test/usb3/live/`.
+- 26/12/2026 — Touch tested on the 6.18 kernel (owner holding the phone; HyAndSSM `497a7691a`, Actions run 52007842305):
+  `test_boot_touch1.img` (`ba7e6e7d…`, with the adbd overlay) one-shot with slot `_b` confirmed. The Y79A controller
+  probed through upstream `s6sy761` (device id 0x4537, 4096x4096, 17 TX channels) with its S2DOS05 supplies on
+  i2c-gpio; 25 s of the owner's touches: full X range, 80 touches, up to 3 fingers, 83 Hz, no errors. `reboot -f`
+  brought back HyOS990 0.4.4 (failures 0). Logs and the raw events in `out/diagnostics/kernel-6.18-test/touch1/live/`.
