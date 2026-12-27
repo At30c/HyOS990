@@ -1,0 +1,12 @@
+# HyOS990: removes the Xiaomi store copies of the removed Xiaomi services an OTA leaves in /data/app
+# (platforms/exynos9611 product/No Xiaomi background services). shell, like hyos_ime_cleanup: pm uninstall needs
+# DELETE_PACKAGES, which shell has.
+service hyos_xiaomi_cleanup /system/bin/sh /product/bin/hyos_xiaomi_cleanup.sh
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+on property:sys.boot_completed=1
+    start hyos_xiaomi_cleanup

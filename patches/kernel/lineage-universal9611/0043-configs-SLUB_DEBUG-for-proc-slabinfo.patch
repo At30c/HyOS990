@@ -1,0 +1,22 @@
+From: At30c <At30c@users.noreply.github.com>
+Subject: [PATCH] configs: SLUB_DEBUG for /proc/slabinfo
+
+On the M21s (0.4.3, 2 days up) /proc/meminfo showed about 300 MB of unreclaimable slab, and without
+CONFIG_SLUB_DEBUG the kernel has neither /proc/slabinfo nor the per-cache counters in /sys/kernel/slab,
+so the owner of that memory could not be found. SLUB_DEBUG without slub_debug= on the command line keeps
+every debug check off; per-cache allocation tracking can be turned on for one diagnostic boot with
+slub_debug=U,<cache>.
+---
+diff --git a/arch/arm64/configs/hyos990.config b/arch/arm64/configs/hyos990.config
+index 1cc2c11..aab8d03 100644
+--- a/arch/arm64/configs/hyos990.config
++++ b/arch/arm64/configs/hyos990.config
+@@ -17,3 +17,8 @@ CONFIG_VIRTIO_MMIO=y
+ CONFIG_VIRTIO_VSOCKETS=y
+ # dm-user for the Android 17 snapuserd (compressed virtual A/B updates with userspace snapshots).
+ CONFIG_DM_USER=y
++# /proc/slabinfo (26/12/2026, M21s): about 300 MB of unreclaimable slab could not be split by cache. SLUB_DEBUG
++# only adds the per-cache counters, /proc/slabinfo and the sysfs files; the debug checks stay off unless slub_debug=
++# is on the command line.
++CONFIG_SLUB_DEBUG=y
++# CONFIG_SLUB_DEBUG_ON is not set

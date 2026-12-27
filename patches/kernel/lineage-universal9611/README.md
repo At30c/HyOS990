@@ -20,3 +20,5 @@ longer than 300 s and the timer rebooted it. A deadline set with `hyos.boot_time
 series (20/12/2026): the pair of the Manager v3.4.0 (33294), which gave root on the S20+ ExtremeKRNL kernel. Its Kbuild pins
 the version (33294, tag v3.4.0-legacy): the kernel built on GitHub Actions has no KernelSU git checkout and reported 30401,
 which every Manager refused. `0007` is ported to that version (no READ_ONCE in the rc_hooked block there).
+`0043` (26/12/2026) turns on `CONFIG_SLUB_DEBUG` for `/proc/slabinfo`: the M21s showed about 300 MB of unreclaimable slab
+that could not be split by cache. The debug checks stay off (no `slub_debug=` on the command line).

@@ -424,3 +424,25 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     base.
   - Options (none applied): remove the Xiaomi services with no use here (owner's choice), trim PinnerService to the odex and
     boot image (~87 MB back), a kernel with `/proc/slabinfo` to find the 298 MB of unreclaimable slab.
+- 26/12/2026 — **Xiaomi services out, PinnerService trimmed, location to Google, slabinfo kernel** (owner: remove all
+  seven services, prepare the PinnerService change and the kernel).
+  - Live: mi_connect_service, Milink, analytics, PowerInsight, App Vault and the Xiaomi search disabled as root
+    (`pm disable-user` from the shell is refused by HyperOS for system packages): no crash, launcher and SystemUI up,
+    available memory +130 MB at once. metoknlp cannot be disabled (HyperOS turns it back on at boot) and was the
+    network, fused and geocoder provider: removed for user 0 with the CN config, all three became null (a fabricated
+    overlay with the overlay flags did not reach system_server, which takes the zygote-preloaded static overlays).
+  - `platforms/exynos9611/port/product/No Xiaomi background services` and its system_ext part (remove.txt, plus
+    `hyos_xiaomi_cleanup`, once per device, for the Xiaomi store copies in /data/app: the store had updated the search).
+  - `platforms/exynos9611/port/product/Pinner and location providers` (RRO `HyosExynos9611Overlay`, priority 998):
+    `config_defaultPinnerServiceFiles` = core-oj, core-libart, surfaceflinger and the odrefresh services odex/vdex (no
+    framework.jar and services.jar dex; no prebuilt services odex exists in /system/framework/oat); the network, fused,
+    geocoder and geofence overlay flags on (the CN framework fixed metoknlp, and geofence on the MediaTek
+    `com.mediatek.location.lppe.main` of the mist donor).
+  - Tested before any image: the RRO built with apktool and signed (release platform key), bind-mounted over a copy
+    of /product/overlay in init's namespace, framework restarted twice: **pinned 184.7 -> 93.7 MB** (`Mlocked` 189 ->
+    98 MB); network and fused on Google Play services even with metoknlp present (version 2 against 1), and with metoknlp
+    removed for user 0 the system stayed bound to Google's network, fused and geocode services. metoknlp was given back
+    to user 0 afterwards, so a reboot (which drops the bind mount) leaves location working until the new image;
+    `/data/local/tmp/hyos_ovl` (copy of /product/overlay, 86 MB) can go once the image has the overlay.
+  - Kernel patch `0043` (series `patches/kernel/lineage-universal9611`): `CONFIG_SLUB_DEBUG=y` for /proc/slabinfo, debug
+    checks off (`CONFIG_SLUB_DEBUG_ON` not set, no `slub_debug=`). Built on Actions (`kernel-9611.yml`); not flashed.

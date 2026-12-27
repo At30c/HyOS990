@@ -1,0 +1,2 @@
+# Xiaomi battery diagnostics (com.miui.powerinsight, persistent, 22 MB). Its overlay goes in the product module.
+priv-app/PowerInsight

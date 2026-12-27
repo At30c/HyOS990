@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- HyOS990, Galaxy M21s (3.5 GB), 26/12/2026. The LineageOS f41 vendor overlay pins framework.jar, services.jar,
+         core-oj, core-libart, SystemUI.apk (absent here) and surfaceflinger; a jar also pins its odex and vdex. That
+         locked 185 MB for good: framework.jar 49 MB and services.jar 38 MB of dex next to their compiled code (the
+         boot image and the 79 MB services odex, compiled on the device by odrefresh). The dex is read only for what is
+         not compiled, so it is left to the page cache: the boot image (pinned through core-oj), core-libart,
+         surfaceflinger and the services odex and vdex stay locked, about 87 MB less. There is no prebuilt services
+         odex in /system/framework/oat on this port, so only the odrefresh path is listed. -->
+    <string-array name="config_defaultPinnerServiceFiles">
+        <item>/apex/com.android.art/javalib/core-oj.jar</item>
+        <item>/apex/com.android.art/javalib/core-libart.jar</item>
+        <item>/system/bin/surfaceflinger</item>
+        <item>/data/misc/apexdata/com.android.art/dalvik-cache/arm64/system@framework@services.jar@classes.odex</item>
+        <item>/data/misc/apexdata/com.android.art/dalvik-cache/arm64/system@framework@services.jar@classes.vdex</item>
+    </string-array>
+</resources>

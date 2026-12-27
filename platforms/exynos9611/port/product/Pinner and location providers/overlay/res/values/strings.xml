@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Used only when the matching overlay flag is off (bools.xml); kept consistent for code that reads them. -->
+    <string name="config_networkLocationProviderPackageName" translatable="false">com.google.android.gms</string>
+    <string name="config_fusedLocationProviderPackageName" translatable="false">com.android.location.fused</string>
+    <string name="config_geocoderProviderPackageName" translatable="false">com.google.android.gms</string>
+    <string name="config_geofenceProviderPackageName" translatable="false">com.google.android.gms</string>
+</resources>

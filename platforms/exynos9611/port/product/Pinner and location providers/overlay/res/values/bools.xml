@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- HyOS990, 26/12/2026. The HyperOS CN framework fixes the network, fused and geocoder providers to
+         com.xiaomi.metoknlp (removed by product/No Xiaomi background services) and the geofence provider to the
+         MediaTek com.mediatek.location.lppe.main of the mist donor, which does not exist here. With the overlay flags
+         on, LocationManagerService takes the best system app that offers each provider: Google Play services
+         (network, geocoder, geofence) and Google Play services or com.android.location.fused (fused). On the M21s,
+         with metoknlp removed for user 0 and these flags off, all three metoknlp providers became null. -->
+    <bool name="config_enableNetworkLocationOverlay">true</bool>
+    <bool name="config_enableFusedLocationOverlay">true</bool>
+    <bool name="config_enableGeocoderOverlay">true</bool>
+    <bool name="config_enableGeofenceOverlay">true</bool>
+</resources>
