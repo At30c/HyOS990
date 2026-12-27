@@ -6,7 +6,11 @@ persist.sys.computilityV2.cpulevel=2
 persist.sys.computilityV2.gpulevel=2
 persist.sys.computilityV2.devicelevel=2
 persist.sys.background_blur_supported=true
-persist.sys.background_blur_status_default=true
+# "Advanced textures" (Settings.Secure background_blur_enable, default from this prop) off by default (27/12/2026): with it
+# on, the control center and notification cards use the view-level blur, which draws nothing on the Exynos 9611 (the
+# amethyst SystemUI leaves them transparent, the mist one opaque); off, they are the regular translucent cards and the
+# background stays blurred (tested on the M21s). The switch stays in Settings (background_blur_supported).
+persist.sys.background_blur_status_default=false
 persist.sys.background_blur_version=2
 # SurfaceFlinger initBootProperties turns smooth corners and Mi shadows off when the old (V1) computility level is
 # 3 or lower (mist: cpu 2, gpu 1), but the control center material blur (hwui MiBlurBlend) always calls

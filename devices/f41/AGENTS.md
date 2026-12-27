@@ -645,3 +645,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     had a solid fallback; this one draws none). Test values reverted. hwui runs Skia OpenGL on the Mali-G72.
   - Next: compare with the S20+ (nezha) control center, then follow the view-level blur from hwui to the passBlur
     buffer of SystemUI.
+  - Same day, owner's hint: HyperOS "Texturas avançadas" (Advanced textures, Settings.Secure background_blur_enable) is
+    what switches the cards to the view-level blur. With it off the control center shows the regular translucent cards
+    (Wi-Fi, data, media, brightness/volume sliders, Smart Hub, round tiles) over the blurred background (screenshot on
+    the M21s). `HyperOS visual level` set its default on (persist.sys.background_blur_status_default=true); now false, the
+    switch stays in Settings. The view-level card blur itself stays an open item.
