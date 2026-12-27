@@ -9052,3 +9052,6 @@ before, none after); `tests/test_build.sh` passes.
   partition had the base, the modules and their hashes but not the donor, so after a donor change the LineageOS vendor
   and odm (base unchanged) were kept although modules that read the donor had rewritten them; the donor extraction
   (path and extract.done hash) is now part of every partition's identity. Every image is rebuilt once.
+- Same day: `vendor/HyperOS performance HAL` moved from platforms/exynos990/port to port/ with
+  `PLATFORMS=exynos990 exynos9611`: on the M21s (amethyst donor) the framework looked up IPerf/IUniperf about 6 times a
+  second; the HAL answers there without the hyperos_perf driver (devices/f41/AGENTS.md).

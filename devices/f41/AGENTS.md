@@ -671,3 +671,12 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   boot in 73 s, com.milink.service and com.xiaomi.mi_connect_service back, advanced textures off by default
   (persist.sys.background_blur_status_default=false), status bar 31 dp.
 - 27/12/2026 — Owner: Xiaomi Smart Hub and screen casting work with Milink and the interconnectivity service back.
+- 27/12/2026 — The view-level card blur of advanced textures is dropped for the M21s (owner: no hardware for it).
+- 27/12/2026 — **SELinux sweep, amethyst** (6 min after boot, 205 distinct denials; data in the scratch notes): the
+  only one with a real cost is the HyperOS framework looking up the Qualcomm/Xiaomi perf HALs (IPerf perf2 and HIDL,
+  IUniperf: about 2,500 lookups in 6 minutes from system_server, system_app, apps and vendor.perfservice, each a binder
+  call). `vendor/HyperOS performance HAL` (the S20+ IPerf/IUniperf HAL) moved to port/ for both platforms; on the 9611
+  it answers without the hyperos_perf driver (hints not applied until the driver is ported). The rest is harmless:
+  lookups of the touchfeature, micharge, displayfeature and otgswitch HALs (~40 each), property sets of Qualcomm wifi
+  and aptX keys, and reads of unset Qualcomm/Xiaomi display, audio and wifi keys (of the 24 most read, only
+  ro.vendor.touchfeature.type=183 from the amethyst ODM is set, for a touch HAL the M21s does not have).
