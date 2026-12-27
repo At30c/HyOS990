@@ -404,3 +404,23 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   boot.img, assert on `F415F`. Copied to the owner's public Drive folder with the S20+ ZIP (copy hash checked). Not
   installed from the recovery (the phone runs the same images by OTA); the last recovery ZIP install on this phone was
   20/12. `HyOS990_kernel_f41_20261224.zip` was rewritten under the same name (same kernel, same size).
+- 26/12/2026 — **Where the RAM stays** (owner: the Dalvik fix went well, but the system still seems to hold RAM). 0.4.3,
+  2 days 7 h up, read-only except a SystemUI and launcher restart. Data in the session scratchpad (`f41mem/`).
+  - 3.49 GB, 788 MB available, 10 cached app processes only (max_cached 16): the cache is not what holds the RAM.
+  - Kernel ~780 MB: slab 445 MB (**298 MB unreclaimable**), page tables 91 MB, kernel stacks 67 MB (4,198 threads),
+    vmalloc 76 MB, zram 224 MB for 1.15 GB swapped. No `/proc/slabinfo` (no SLUB_DEBUG), so the unreclaimable slab cannot
+    be split by cache on this kernel.
+  - PinnerService locks 185 MB (`Mlocked` 189 MB): `framework.jar` 49 MB, `services.jar` 38 MB and its odex 79 MB, boot
+    image and core jars; quota 10 % of RAM.
+  - Fixed processes: system_server 370 MB (Java 81 MB), SurfaceFlinger 242 MB (graphics 178 MB; 36 buffers, 117 MB, 11 of
+    them full screen), SystemUI 266 MB, launcher 189 MB (graphics 89 MB), Gboard 136 MB.
+  - Xiaomi services held at foreground/visible/perceptible priority (never killed by lmkd), about 450 MB:
+    mi_connect_service and :idm (FGS, 56 MB), milink crossdevice and audio (34 MB), analytics (19 MB, bound by the top
+    app), metoknlp (21 MB), powerinsight (22 MB, persistent), personalassistant (57 MB) and quicksearchbox (64 MB) bound by
+    the launcher, market (44 MB), xmsf x3 (82 MB).
+  - Restart test (SystemUI killed, launcher force-stopped, 2 min): available 811 -> 965 MB. SystemUI came back at about the
+    same size (276 MB; native heap 60 -> 33 MB, Java 54 -> 42 MB, AppContexts 65 -> 53); the launcher 189 -> 97 MB, nearly
+    all graphics (89 -> 22 MB, likely recents snapshots). Some growth over days, no large leak: the RAM is held by the fixed
+    base.
+  - Options (none applied): remove the Xiaomi services with no use here (owner's choice), trim PinnerService to the odex and
+    boot image (~87 MB back), a kernel with `/proc/slabinfo` to find the 298 MB of unreclaimable slab.
