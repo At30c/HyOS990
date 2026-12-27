@@ -1,0 +1,4 @@
+# libsecfr_model.so takes the chipset from ro.hardware.chipname, else ro.soc.model, and compares it with names such
+# as exynos9611 (its Exynos configuration factory); HyOS990 leaves the first empty and the kernel gives the second
+# as "Exynos 9611", which matches none (27/12/2026, F415FXXS3CXD1 library read).
+ro.hardware.chipname=exynos9611

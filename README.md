@@ -262,6 +262,19 @@ bash scripts/misound_test_kit.sh presenter-on       # HyperOS Franklin presenter
 `port/vendor/MiSound effect` builds `libmisoundfx_hyos.so`, our implementation of the effect behind the MiSound sound effects
 (the app's equalizer, scenarios, speaker effects, virtual surround, hearing test compensation and SoundID, with a pre-gain and a limiter), and points the `misoundfx` entry of `audio_effects.xml` to it. The
 kit does the same over a running phone (nothing written to the partitions; a reboot undoes it). See `docs/misound.md`.
+### Camera provider for the Samsung face unlock (Exynos 9611)
+
+```bash
+bash scripts/camera_provider_build.sh f41 --port-dir out/port/f41-lineage   # out/camera-provider/f41/current
+```
+
+Rebuilds the LineageOS Samsung AIDL camera provider of the Exynos 9611 vendor (`android.hardware.camera.provider-service.samsung`)
+as one executable with the patches of `modules/exynos9611/camera_provider`: the Samsung session keys in
+`android.request.availableSessionKeys` and no CPU usage on the protected buffers of the secure face shot modes. The
+board options of the device tree are in `flags-<device>.txt`. Used by `devices/f41/port/vendor/Samsung face unlock`;
+same sources, tools (`camera` group) and audio base sources as the secure camera provider of the S20+. See
+`docs/face-unlock.md`.
+
 ### Exynos adapter for the Xiaomi camera framework (MIVI)
 
 ```bash

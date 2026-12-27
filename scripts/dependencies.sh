@@ -256,6 +256,17 @@ HYOS_SECCAM_AIDL=(
     'android.hardware.camera.device|camera/device/aidl/aidl_api/android.hardware.camera.device/2|2|c03791dc9ced356c793cc487d0de3266dcb06ac9'
     'android.hardware.camera.provider|camera/provider/aidl/aidl_api/android.hardware.camera.provider/2|2|5c3de5da344a2cf7f68e1078a9ed9d6770e59136'
 )
+# The V1 interfaces of the LineageOS Samsung camera provider of the Exynos 9611 vendors (android.hardware.camera.*-V1-ndk),
+# for scripts/camera_provider_build.sh (the Samsung face unlock of the M21s/F41, 27/12/2026); same sources as above.
+HYOS_CAMERA_PROVIDER_AIDL=(
+    'android.hardware.common|common/aidl/aidl_api/android.hardware.common/2|2|c32ddfdeb69c6e4a8a45519e6f9a39c4b66fd99f'
+    'android.hardware.common.fmq|common/fmq/aidl/aidl_api/android.hardware.common.fmq/1|1|6a780550f6e6965d6969fd7964c3ca81b6b0ccdf'
+    'android.hardware.graphics.common|graphics/common/aidl/aidl_api/android.hardware.graphics.common/7|7|83e58c8276ecf8c32a567b3830cd4d1c0b43bfdb'
+    'android.hardware.camera.common|camera/common/aidl/aidl_api/android.hardware.camera.common/1|1|d1a423213d80e15de2b10e54d908ac5c29644fef'
+    'android.hardware.camera.metadata|camera/metadata/aidl/aidl_api/android.hardware.camera.metadata/1|1|070719d32c4dd88360ee5ccc25f70280374a0a89'
+    'android.hardware.camera.device|camera/device/aidl/aidl_api/android.hardware.camera.device/1|1|ef5889d8da1473ff5dfc481b9ce32a3f173ea048'
+    'android.hardware.camera.provider|camera/provider/aidl/aidl_api/android.hardware.camera.provider/1|1|5904a53ea55472ca9b45b731cb148c65d1090ba5'
+)
 # Group 19 — HyOS990 Wi-Fi Display source session (scripts/wfd_build.sh, modules/exynos990/wfd):
 # the vendor.qti.hardware.wifidisplaysession_aidl V1 service that the HyperOS wfdservice64 (Miracast
 # / "Cast") needs, written for the Exynos 990 (RTSP source, MFC H.264 through V4L2, MPEG-TS over

@@ -737,3 +737,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   services and two Xiaomi ones read by native processes; no HAL lookup denial; aptX HD 5001 and the five HyOS990
   HALs registered. The remaining AVCs are mostly SecurityCenter/PowerKeeper reading /proc of other processes and the
   early-boot linkerconfig/aconfigd reads. Same state sent to GitHub Actions (run 52126372270).
+- 27/12/2026 — **Face unlock built for the M21s** (owner: build the four pieces): `devices/f41/port/vendor/Samsung face
+  unlock`, `port/system/Samsung face unlock in the framework` (moved out of the S20+ SehLights module),
+  `scripts/camera_provider_build.sh` (`modules/exynos9611/camera_provider`) and `FACE_UNLOCK=samsung` with the face sensor
+  in `Panel calibration`. The rebuilt camera provider ran on the phone from a bind mount: same 5 HAL devices, camera 4
+  with the Samsung session keys. Enrollment and unlock need an image (`docs/face-unlock.md`, "M21s implementation").

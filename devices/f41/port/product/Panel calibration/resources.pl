@@ -75,6 +75,16 @@ if ($apk eq 'AospFrameworkResOverlay') {
     # MIUI_BRIGHTNESS_ON of BrightnessSynchronizer (mist: 4095, a 12-bit panel). brightnessFloatToInt maps the
     # brightness to 1..this value and the LineageOS light HAL takes 0..255: 8-bit like AOSP.
     replace("$folder/integers.xml", "config_screenBrightnessSettingMaximum_hyper", "255");
+    # With FACE_UNLOCK=samsung (vendor/Samsung face unlock, 27/12/2026) the Samsung face HAL, HIDL, which the framework
+    # drives only from this list: sensor 1, face (8), weak (255), as on the S20+. The fingerprint is the AIDL HAL,
+    # found by itself (sensor 0); port/system/Samsung face unlock in the framework keeps it out of the HIDL path.
+    if (($ENV{HYOS_DEV_FACE_UNLOCK} // "") eq "samsung") {
+        my $xml = read_file($arrays);
+        $xml =~ /name="config_biometric_sensors"/ and die "config_biometric_sensors already exists in the overlay\n";
+        $xml =~ s{</resources>}{    <string-array name="config_biometric_sensors">\n        <item>1:8:255</item>\n    </string-array>\n</resources>}
+            or die "$arrays: closing </resources> missing\n";
+        write_file($arrays, $xml);
+    }
 } elsif ($apk eq 'DevicesAndroidOverlay') {
     # Private framework interpolator, as on the S20+ (aapt2 refuses it otherwise).
     my $animation = "$folder/../anim/wallpaper_open_exit.xml";

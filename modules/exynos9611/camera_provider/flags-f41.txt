@@ -1,0 +1,8 @@
+# samsungCameraVars of the LineageOS Galaxy F41 build (Parbindar7 android_device_samsung_universal9611-common
+# BoardConfigCommon.mk: usage_64bit, needs_sec_reserved_field), as compile definitions. EXTRA_IDS: the device tree
+# lists 4,20,23,50,52 today (android_device_samsung_f41 BoardConfig.mk, 27/12/2026), but the provider of the vendor
+# build HyOS990 uses (24/10/2026) exposes HAL cameras 0-4 only; with all five the rebuilt provider listed 9 devices and
+# cameraserver 8 cameras (tested on the M21s), so only the secure face camera 4 is kept.
+CAMERA_64BIT_USAGE
+CAMERA_NEEDS_SEC_RESERVED_FIELD
+EXTRA_IDS=4

@@ -529,3 +529,27 @@ Missing, by the layers of the S20+ (sections above):
   one the M21s needs: no library patch. The chipset comes from `ro.hardware.chipname`, else `ro.soc.model`, compared
   with names like `exynos9611`; on HyOS990 the first is empty and the second is `Exynos 9611`, so the module has to
   set `ro.hardware.chipname=exynos9611`.
+
+### M21s implementation (27/12/2026, owner's request)
+
+The four pieces of the survey, built and checked off the phone; a face test needs an image:
+1. `port/system/Samsung face unlock in the framework` (both platforms, `REQUIRES=FACE_UNLOCK=samsung`, priority 21): the
+   services.jar edits of layers 1, 2 and 8, the revoke fix and `HyosSehFace` (its Java source, stubs and smali moved
+   too), taken out of `platforms/exynos990/port/system/Samsung SehLights compatibility` (which keeps lights, touch and the
+   fingerprint discovery). The S20+ runs both modules in order (20, 21). Run on the M21s services.jar (amethyst): every
+   pattern matched, the rebuilt jar has the three added classes.
+2. `devices/f41/port/vendor/Samsung face unlock` (`BLOBS=f41`): the F415F HAL, rc, VINTF fragment and feature; the HAL
+   libraries, `android.hidl.allocator@1.0` (recipe) and the HIDL cameraservice libraries; from the Android 12 VNDK APEX
+   `libstagefright_foundation` (as `libsecfr_foundation.so`, renamed in place as on the S20+), `libhidlmemory` and
+   `android.hidl.memory.token@1.0` (`libcamera_metadata` and `libmediandk` come from the system through the vendor
+   namespace links); `ro.hardware.chipname=exynos9611`; the `hal_face_default` grants of the stock F415F policy
+   (applied to a clean f41 vendor policy and compiled with secilc).
+3. `scripts/camera_provider_build.sh` and `modules/exynos9611/camera_provider`: the LineageOS provider rebuilt as one
+   executable with the session key merge (`0001`), no CPU usage in the secure face shot modes (`0002`) and the
+   HandleImporter include fix (`0003`), the f41 board options (`flags-f41.txt`: 64-bit usage, Samsung reserved fields,
+   `EXTRA_IDS=4`). Tested on the M21s with a bind mount (from a tmpfs: `/data` is nosuid, so init could not run it from
+   there): 4 public cameras and 5 HAL devices as with the vendor binary, and camera 4 now lists 10 session keys,
+   `cameraClient` and `shootingMode` among them. With the device tree's `4,20,23,50,52` it listed 9 devices and
+   cameraserver 8 cameras, so only 4 is kept. The camera app was not opened (phone locked).
+4. `FACE_UNLOCK=samsung` in `devices/f41/device.conf` and `config_biometric_sensors` `1:8:255` in the f41
+   `AospFrameworkResOverlay` (`product/Panel calibration`).

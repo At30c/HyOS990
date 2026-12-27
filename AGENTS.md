@@ -9091,3 +9091,10 @@ before, none after); `tests/test_build.sh` passes.
   unversioned types declared by the HyperOS system_ext policy (the device compiles it with the vendor policy), so the
   vendor_frc_prop and vendor_turbosched_prop grants of 20/12 apply. Applied to a clean f41 vendor policy and compiled
   with secilc.
+- Same day: **Samsung face unlock for the M21s/F41** (`docs/face-unlock.md`, "M21s implementation"). Base changes:
+  `port/system/Samsung face unlock in the framework` takes the face edits of services.jar out of
+  `platforms/exynos990/port/system/Samsung SehLights compatibility` (both platforms, `REQUIRES=FACE_UNLOCK=samsung`, priority
+  21 after SehLights 20; `java/` and the face smali moved, `java/build.sh` path updated); `scripts/camera_provider_build.sh`,
+  `configs/camera-provider/` and `modules/exynos9611/camera_provider/` rebuild the LineageOS Samsung camera provider of the
+  9611 vendor (`HYOS_CAMERA_PROVIDER_AIDL`: the V1 interfaces; same sources as the secure provider); `blobs/f41`, the second
+  Samsung recipe (F415FXXS3CXD1, 20 files). `tests/test_port.sh` and `tests/test_build.sh` pass.

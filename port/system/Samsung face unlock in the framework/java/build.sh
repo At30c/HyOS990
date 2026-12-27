@@ -4,7 +4,7 @@
 # apktool). Run it after editing src/; compile.sh only copies the smali.
 set -Eeuo pipefail
 here=$(cd "$(dirname "$0")" && pwd); mod=$(dirname "$here")
-ROOT=$(cd "$mod/../../../../.." && pwd)
+ROOT=$(cd "$mod/../../.." && pwd)
 source "$ROOT/scripts/dependencies.sh" >/dev/null
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 mapfile -d '' -t stubs < <(find "$here/stubs" -name '*.java' -print0)

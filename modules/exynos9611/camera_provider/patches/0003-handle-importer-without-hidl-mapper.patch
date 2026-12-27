@@ -1,0 +1,15 @@
+--- a/camera/common/default/HandleImporter.cpp	2026-12-27 14:38:39.708134616 -0300
++++ b/camera/common/default/HandleImporter.cpp	2026-12-27 14:38:39.714325966 -0300
+@@ -18,7 +18,11 @@
+ #include "HandleImporter.h"
+ 
+ #include <aidl/android/hardware/graphics/common/Smpte2086.h>
+-#include <gralloctypes/Gralloc4.h>
++// HyOS990 (modules/exynos9611/camera_provider, patch 0003; the include part of modules/exynos990/seccam 0002): the
++// AIDL types this file takes from gralloctypes/Gralloc4.h, without its HIDL mapper 4.0 headers.
++#include <aidl/android/hardware/graphics/common/PlaneLayout.h>
++#include <aidl/android/hardware/graphics/common/PlaneLayoutComponent.h>
++#include <aidl/android/hardware/graphics/common/PlaneLayoutComponentType.h>
+ #include <log/log.h>
+ #include <ui/GraphicBufferMapper.h>
+ 
