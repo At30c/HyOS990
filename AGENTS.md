@@ -9085,3 +9085,9 @@ before, none after); `tests/test_build.sh` passes.
   no LDAC encoder. Run on the amethyst extraction: the APK in the new APEX is byte-identical to the one tested on the
   M21s with a bind mount (aptX HD 5001, kept by the native codec init). Boot with the rebuilt APEX and a headset test
   pending; the nezha Bluetooth app (S20+) untested.
+- Same day: `HyperOS lookups without a vendor side` no longer labels vendor properties one by one (the HyperOS apps
+  read a few hundred, some set by the donor odm build.prop); `HyperOS SELinux access on Exynos 9611` grants appdomain,
+  SurfaceFlinger, audioserver and bootanim read on vendor_default_prop, and its type resolver now also accepts the
+  unversioned types declared by the HyperOS system_ext policy (the device compiles it with the vendor policy), so the
+  vendor_frc_prop and vendor_turbosched_prop grants of 20/12 apply. Applied to a clean f41 vendor policy and compiled
+  with secilc.

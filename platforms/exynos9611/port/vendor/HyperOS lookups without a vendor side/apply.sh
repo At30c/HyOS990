@@ -31,22 +31,20 @@ while read -r p d; do
 done < <(list set_properties.txt)
 for s in $(list services.txt); do taken "$s" "${scf[@]}" && fail "service already has a context: $s"; done
 for s in $(list hwservices.txt); do taken "$s" "${hcf[@]}" && fail "HIDL interface already has a context: $s"; done
-for p in $(list properties.txt) $(list set_properties.txt | awk '{print $1}'); do
+for p in $(list set_properties.txt | awk '{print $1}'); do
     taken "$p" "${pcf[@]}" && fail "property already has a context: $p"
 done
 grep -q "[( ]vendor_init_$v[) ]" "$pub" || fail "platform type missing: vendor_init_$v"
 {
     echo '; HYOS990-ABSENT-BEGIN (platforms/exynos9611/port/vendor/HyperOS lookups without a vendor side)'
-    for t in hyos_absent_service hyos_absent_hwservice hyos_absent_prop hyos_unused_prop; do
+    for t in hyos_absent_service hyos_absent_hwservice hyos_unused_prop; do
         printf '(type %s)\n(roletype object_r %s)\n' "$t" "$t"
     done
     echo '(typeattributeset service_manager_type (hyos_absent_service))'
     echo '(typeattributeset hwservice_manager_type (hyos_absent_hwservice))'
-    for t in hyos_absent_prop hyos_unused_prop; do
-        for a in property_type vendor_property_type vendor_public_property_type; do printf '(typeattributeset %s (%s))\n' "$a" "$t"; done
-        printf '(allow domain %s (file (read getattr map open)))\n' "$t"
-        printf '(allow vendor_init_%s %s (property_service (set)))\n' "$v" "$t"
-    done
+    for a in property_type vendor_property_type vendor_public_property_type; do printf '(typeattributeset %s (hyos_unused_prop))\n' "$a"; done
+    echo '(allow domain hyos_unused_prop (file (read getattr map open)))'
+    printf '(allow vendor_init_%s hyos_unused_prop (property_service (set)))\n' "$v"
     echo '(dontaudit domain hyos_absent_service (service_manager (find)))'
     echo '(dontaudit domain hyos_absent_hwservice (hwservice_manager (find)))'
     printf '%s\n' "${setters[@]}" | awk '{print $2}' | sort -u | while read -r d; do
@@ -58,8 +56,7 @@ for s in $(list services.txt); do printf '%s u:object_r:hyos_absent_service:s0\n
 for s in $(list hwservices.txt); do printf '%s u:object_r:hyos_absent_hwservice:s0\n' "$s"; done >> "$hc"
 {
     echo '# HyOS990: platforms/exynos9611/port/vendor/HyperOS lookups without a vendor side'
-    for p in $(list properties.txt); do printf '%s u:object_r:hyos_absent_prop:s0 exact string\n' "$p"; done
     for p in $(list set_properties.txt | awk '{print $1}'); do printf '%s u:object_r:hyos_unused_prop:s0 exact string\n' "$p"; done
 } >> "$pc"
-printf -- '- %d services, %d HIDL interfaces, %d read and %d written properties labeled\n' \
-    "$(list services.txt | wc -l)" "$(list hwservices.txt | wc -l)" "$(list properties.txt | wc -l)" "${#setters[@]}" >&2
+printf -- '- %d services, %d HIDL interfaces, %d written properties labeled\n' \
+    "$(list services.txt | wc -l)" "$(list hwservices.txt | wc -l)" "${#setters[@]}" >&2

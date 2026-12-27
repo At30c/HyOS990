@@ -707,3 +707,21 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   from build.prop files: vendor_dlkm's ro.product.vendor_dlkm.cert/marketname (the donor identity, 24115RA8EC /
   Redmi Note 14 Pro+) and the vendor's ro.apk_verity.mode and fs_mgr.overlayfs.prefer_cache_backing_storage; none is
   applied; the vendor_dlkm identity is to be cleaned. Device test pending (local build).
+- 27/12/2026 — **Local build with the perf driver, the Xiaomi HALs and aptX HD installed** (OrangeFox, over the
+  system, no Format Data; `hyos_overlay_test` deleted, the island now comes from the image): boot in 87 s, enforcing.
+  /dev/hyperos_perf (hyos_perf_device) receives the hints; a 2 s launch hint written by hand raised the A53 from 1053
+  to 1742 MHz, the A73 from 936 to 2080 MHz and the MIF from 845 to 1794 MHz, set the 683 MHz GPU floor and the global
+  boost, and everything fell back when it ended. IPerf, IUniperf, ITouchFeature, IMiCharge and IDisplayFeature are
+  registered by their hyos_* domains. Bluetooth runs from the rebuilt APEX with aptX HD 5001 (the patched APK passed
+  the PackageManager scan). The GPU minimum of 949 MHz seen in /sys/kernel/gpu/gpu_min_clock is the LineageOS power
+  HAL's EXPENSIVE_RENDERING request (powerhint.json), active while a blur screen (lock screen, notification shade) is
+  shown and dropped otherwise (5 requests, 8.4 s in 4 minutes): left as is.
+- 27/12/2026 — Denials after that boot (3.8 min): no IPerf/IUniperf/touch/charge/display lookups and no find denial
+  for the absent HALs. The property reads were still ~2 a second: the apps and SurfaceFlinger read ~300 Xiaomi
+  vendor properties (ro.vendor.mi_sf.*, ro.vendor.display.*, ro.vendor.audio.*...), not only the 70 of the first
+  6 minutes, and some have values from the amethyst odm build.prop (ro.vendor.touchfeature.type=183,
+  ro.vendor.fps.switch.default=true...; an earlier "unset" reading came from the shell user, which cannot read them
+  either). No vendor or odm program reads any of them. The per-name list was dropped for read grants:
+  `HyperOS SELinux access on Exynos 9611` gives appdomain, SurfaceFlinger, audioserver and bootanim vendor_default_prop,
+  and its resolver accepts the unversioned types of the HyperOS system_ext policy (vendor_frc_prop,
+  vendor_turbosched_prop, vendor_wfd_sys_debug_prop), whose grants had been skipped since 20/12.

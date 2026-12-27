@@ -17,3 +17,17 @@
 (allow system_server vendor_wfd_sys_prop (file (read getattr map open)))
 (allow hal_camera_default default_prop (file (read getattr map open)))
 (allow hal_gnss_default default_prop (file (read getattr map open)))
+; 27/12/2026 (amethyst donor, devices/f41/AGENTS.md): the HyperOS apps and display/audio services read a few hundred
+; Xiaomi vendor properties, mostly unset here (ro.vendor.mi_sf.*, ro.vendor.display.*, ro.vendor.audio.*...), and
+; those the amethyst odm build.prop sets; none is read or written by a vendor program of the f41.
+(allow appdomain vendor_default_prop (file (read getattr map open)))
+(allow surfaceflinger vendor_default_prop (file (read getattr map open)))
+(allow audioserver vendor_default_prop (file (read getattr map open)))
+(allow bootanim vendor_default_prop (file (read getattr map open)))
+(allow appdomain vendor_afp_prop (file (read getattr map open)))
+(allow bootanim vendor_frc_prop (file (read getattr map open)))
+(allow surfaceflinger vendor_frc_prop (file (read getattr map open)))
+(allow mediaserver vendor_turbosched_prop (file (read getattr map open)))
+(allow system_server persist_vendor_debug_wifi_prop (file (read getattr map open)))
+(allow hal_wifi_default persist_vendor_debug_wifi_prop (file (read getattr map open)))
+(allow system_server vendor_wfd_sys_debug_prop (file (read getattr map open)))
