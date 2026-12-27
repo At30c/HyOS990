@@ -697,7 +697,9 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   aptX and aptX HD software encoders. aptX is on (codec priority 4001 in dumpsys). aptX HD and LDAC are -1 at run time:
   A2dpCodecConfig.assignCodecConfigPriorities only takes their priorities (5001/6001 in Bluetooth.apk) when
   Vendor.isSplitA2DPSourceAPTXHD/LDAC (Qualcomm split A2DP) is true. aptX HD could be turned on with a smali change in
-  the APEX (the builder already rebuilds it); LDAC has no encoder in libbluetooth_jni.so. Waiting for the owner.
+  the APEX (the builder already rebuilds it); LDAC has no encoder in libbluetooth_jni.so. Owner: yes for aptX HD.
+  Tested live (bind mount of the patched Bluetooth.apk in the zygote namespace, com.android.bluetooth restarted):
+  aptX HD 5001, kept by the native codec init. In `system/Bluetooth APEX patches` for the next image.
 - 27/12/2026 — **Remaining SELinux sweep items** (owner: remove the unsupported HAL lookups, check the Wi-Fi/aptX keys
   and the rest, port the perf HAL for a real test): hyperos_perf kernel driver (`0045`); the Xiaomi charge (battery
   protection on batt_full_capacity), touch (sec_cmd) and display (mDNIe) HALs now built for the 9611 too; the rest

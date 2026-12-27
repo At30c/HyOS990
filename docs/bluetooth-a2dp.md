@@ -68,7 +68,8 @@ the path by `GetHalTransport()`:
 `end_session` and `ack_stream_suspended` cancel in both branches. The omission only affects
 HIDL, which the donor does not use.
 
-The module `system/A2DP timer in HIDL HAL` rewrites 24 bytes of the HIDL branch to call
+The module `system/Bluetooth APEX patches` (named `system/A2DP timer in HIDL HAL` until 27/12/2026; this part
+only on the Exynos 990) rewrites 24 bytes of the HIDL branch to call
 `btif_av_cancel_start_suspend_timer` (@ `0x6ba054`) before the HIDL ack, reusing the
 `cmp w8, #2` of the AIDL branch. The pattern must appear exactly once; another HyperOS
 version is rejected. The APEX is rebuilt without mounting and re-signed with the project
@@ -103,3 +104,25 @@ pending: with the screen off, absence of `no data` every 30 s.
 
 The Samsung fingerprint HAL (`bauth_FPBAuthService`) polls the sensor every 1 s with the
 screen off. This does not coincide with the dropouts and was only recorded.
+
+## aptX HD without Qualcomm split A2DP (27/12/2026)
+
+The owner asked for aptX on the builds. Survey on the M21s (amethyst donor, `com.android.bt` APEX, MiuiBluetooth):
+
+- The stack has the AOSP aptX and aptX HD software encoders (`a2dp_vendor_aptx_encoder.cc`,
+  `a2dp_vendor_aptx_hd_encoder.cc`, `aptxbtenc`/`aptxhdbtenc` in `libbluetooth_jni.so`); no LDAC encoder
+  (`a2dp_codec_config.cc: init: LDAC not supported, updated priority to -1`) and no aptX Adaptive without the
+  Qualcomm controller.
+- `codecConfigPriorities` in `dumpsys bluetooth_manager`: aptX 4001 (on), aptX HD -1, LDAC -1, aptX Adaptive -1,
+  although `Bluetooth.apk` declares 5001, 6001 and 9001. `A2dpCodecConfig.assignCodecConfigPriorities()` reads the
+  aptX HD and LDAC priorities only when `AdapterService.isSplitA2DPSourceAPTXHD()` / `isSplitA2DPSourceLDAC()` are
+  true: `Vendor.updateSocFeatureSupport()` sets them from the Qualcomm controller feature bytes (split A2DP).
+
+`system/Bluetooth APEX patches` (both platforms) replaces the `isSplitA2DPSourceAPTXHD()` call and its
+`move-result` in that method with `const/4 v3, 0x1` and three nops (`aptxhd_patch.pl`: the method is found by
+name in the dex tables, the call site must be unique). `classes.dex` is stored in the APK, so the file keeps its
+size; the dex checksum and SHA-1 and the zip CRC-32 are updated, the APK signing block is left as is, and only the
+changed 4 KiB blocks of the APK are written in the ext4 payload. Tested on the M21s with a bind mount of the
+patched APK in the zygote mount namespace and a restart of `com.android.bluetooth`: aptX HD 5001 in dumpsys, and
+the native codec init keeps it (it drops LDAC). Pending: a boot with the rebuilt APEX (PackageManager reads the
+certificates of preinstalled APKs without re-verifying them) and a headset with aptX HD.

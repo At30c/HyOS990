@@ -9078,3 +9078,10 @@ before, none after); `tests/test_build.sh` passes.
   the WebView then failed in every app ("Skip appending shared library asset paths ... assets are not up to date",
   "Package not found: com.google.android.webview") and the Xiaomi account login closed; disabling the module fixed it
   (devices/f41/AGENTS.md).
+- Same day: **aptX HD on both platforms** (owner's request). `platforms/exynos990/port/system/A2DP timer in HIDL HAL`
+  became `port/system/Bluetooth APEX patches` (both platforms): the timer change stays Exynos 990 only, and the
+  Bluetooth app gets aptX HD without the Qualcomm split A2DP check (`aptxhd_patch.pl`: in-place dex change, dex and
+  zip checksums fixed, APK size unchanged, only the changed payload blocks written). LDAC cannot follow: the stack has
+  no LDAC encoder. Run on the amethyst extraction: the APK in the new APEX is byte-identical to the one tested on the
+  M21s with a bind mount (aptX HD 5001, kept by the native codec init). Boot with the rebuilt APEX and a headset test
+  pending; the nezha Bluetooth app (S20+) untested.

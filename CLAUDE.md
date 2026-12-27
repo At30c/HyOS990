@@ -1,7 +1,7 @@
 # Instructions for Claude — HyOS990
 
 Bluetooth A2DP dropped 15 s after playback started. The HyperOS stack's `ack_stream_started`
-only cancels the start timer on the AIDL branch. The `system/A2DP timer in HIDL HAL` module fixes
+only cancels the start timer on the AIDL branch. The `system/Bluetooth APEX patches` module (formerly `system/A2DP timer in HIDL HAL`) fixes
 the HIDL branch in the `com.android.bt` APEX. The user confirmed the connection no longer drops.
 The 1 to 2 s cuts every 30 s came from the kernel log collector (`hyos-cachelog`). Patch `0014`
 limits the periodic copies to the period before the boot is confirmed. Device validation is

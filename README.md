@@ -991,9 +991,10 @@ touchscreen in `/sys/class/sec/tsp/enabled` (`2`/`1`) as the screen turns on or 
 The `product/Panel density` module sets `ro.sf.lcd_density=588` (about 392 dp on the 1440 px
 panel), instead of nezha's 480, which left the interface tiny.
 
-The `system/A2DP timer in HIDL HAL` module rebuilds the `com.android.bt` APEX so the Bluetooth
-stack also cancels the stream start timer with the S20+ HIDL HAL. Without it, the headset was
-disconnected 15 s after playback started.
+The `system/Bluetooth APEX patches` module rebuilds the `com.android.bt` APEX: on the S20+ the Bluetooth
+stack also cancels the stream start timer with the HIDL HAL (without it, the headset was
+disconnected 15 s after playback started), and on both platforms aptX HD is offered without the
+Qualcomm split A2DP (docs/bluetooth-a2dp.md).
 
 `scripts/fingerprint_seh.sh` (fingerprint diagnostics, reads the port only) sends `sehRequest`
 (`bridge` starts a test touch bridge in Java; requires `javac` and `android-d8` from the catalog)
