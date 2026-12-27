@@ -1,0 +1,2 @@
+# HyOS990: stock F415FXXS3CXD1 files for the Samsung face unlock of the M21s/F41, as "<sha256>  <image
+# path>" (sha256sum format). Empty until the first scan (scripts/blobs.sh scan f41 on GitHub Actions).
