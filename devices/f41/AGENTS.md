@@ -630,3 +630,18 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     SIM test, the 4 GB tuning.
   - Actions build of the amethyst state (run 52077966124, commit b8c789c): success in 48 min (build 17 min, full OTA
     16 min); artifact not downloaded (the local build of the same sources is the one installed).
+- 27/12/2026 — **amethyst: no card backgrounds in the control center and the notification shade** (owner's report with
+  screenshots: the background blur works, the cards and tiles draw nothing). Live, as root (KernelSU Manager v3.4.0
+  33294 reinstalled, shell allowed; zram already uses lz4; millet_stat shows the SIG and BINDER messages):
+  - the background is the SurfaceFlinger capture blur (SF-MICapture, radius 75) and works; the cards use view-level
+    blur: MiuiSystemUI MaterialStyleRepositoryImpl reads Settings.Secure material_style (1 Bionics, 0 Classic, unset the
+    default); the default logs "setMiViewMaterialType fail, not support bionic material" and "MiBackgroundStyle ... fail
+    to apply material : Disabled";
+  - persist.sys.bionic_material_supported and persist.sys.advanced_visual_release are set by no file of the ROM (only
+    the Xiaomi libsurfaceflinger and librust_maml_sdk name them); with them true/3 and material_style 0 (Classic) or 1
+    (Bionics, isBionicsEnabled=true, glass radius 110) the cards still draw nothing. SurfaceFlinger does create the
+    passBlur surfaces (passBlur-<pid> for SystemUI, wallpaper and launcher pass blur shaders; the launcher gets
+    on_pass_blur_texture_available_callback). Same open item as with mist on 20/12 (cards opaque there: the Lite SystemUI
+    had a solid fallback; this one draws none). Test values reverted. hwui runs Skia OpenGL on the Mali-G72.
+  - Next: compare with the S20+ (nezha) control center, then follow the view-level blur from hwui to the passBlur
+    buffer of SystemUI.
