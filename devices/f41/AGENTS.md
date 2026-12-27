@@ -628,3 +628,5 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     No root yet: Format Data removed ksud (KernelSU manager to reinstall). ZIP on the owner's Drive folder replaces the
     rodin one of the same name. Next: Actions build of this state (owner: back to Actions once it boots), SELinux sweep,
     SIM test, the 4 GB tuning.
+  - Actions build of the amethyst state (run 52077966124, commit b8c789c): success in 48 min (build 17 min, full OTA
+    16 min); artifact not downloaded (the local build of the same sources is the one installed).
