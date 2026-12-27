@@ -578,3 +578,15 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   included): recovery ZIP `HyOS990_f41_20261227.zip` (4,283,799,830 bytes, SHA-256 d193c627…), full OTA
   `HyOS990_f41_0.4.4_ota.zip` (4,015,322,978 bytes); hashes checked after the download, ZIP copied to the owner's Drive
   folder. Not installed yet: needs Format Data in OrangeFox (new base, factory partition table) and the owner's OK.
+- 27/12/2026 — **rodin installed and refused by the CPU: no MediaTek donor can run on the M21s.** Install in OrangeFox:
+  Format Data; the first push to /sdcard panicked the recovery (OOM: after Format Data /data/media does not exist and
+  /sdcard is a ramdisk folder, so the 4.28 GB went to RAM; push to /data instead); the ZIP then stopped in
+  update_dynamic_partitions because super still held the LP metadata of the old table (11,854,151,680 bytes): a fresh
+  header from lpmake (6,539,968,512 bytes, 3 slots, virtual_ab, group_basic_a/_b; old 1 MiB kept in
+  out/analysis/f41-super-header/) was written and the install passed. Boot: twice the ShitBootloader started
+  /init.android and it died at once with SIGILL ("trap before init(1) group exit, exit_code:4", "Attempted to kill
+  init"), then the SBL bootloop prompt sent it to recovery (logs in out/logs/f41-rodin-boot-20261227/). Cause: the
+  rodin system is built for Cortex-A55 (ARMv8.2): its first-stage init has 584 ARMv8.1+ instructions (LSE ldaddal,
+  casal, swp; ARMv8.3 ldapr), /system/bin/init 457, libc++ 8. The Exynos 9611 (Cortex-A73/A53) is ARMv8.0. The
+  Xiaomi Qualcomm "missi" system (mist) ran, so it is built for plain ARMv8.0; the MediaTek system is not. The M21s
+  needs a Qualcomm donor; the S20+ (ARMv8.2) is not affected. The phone is in OrangeFox with the rodin install.

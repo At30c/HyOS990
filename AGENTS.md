@@ -9041,3 +9041,7 @@ before, none after); `tests/test_build.sh` passes.
   before and after; refuses a second application. Tested on the S20+ with a bind mount (devices/y2slte/AGENTS.md,
   `docs/refresh-rate-120hz.md`). Our Composer3 bridge is not used on this base: it wraps the Samsung HWC2 module,
   which the LineageOS vendor does not have. `tests/test_port.sh` passed.
+- Same day: **a donor's system must run on the platform's CPU.** The rodin system (MediaTek, built for Cortex-A55,
+  ARMv8.2) has LSE atomics and LDAPR in init, libc++ and the rest, so on the Exynos 9611 (ARMv8.0) init died with SIGILL
+  (devices/f41/AGENTS.md). The Xiaomi Qualcomm system (missi: nezha, mist) runs on ARMv8.0. Before choosing a donor
+  for an ARMv8.0 platform, check its init and libc for ARMv8.1+ instructions (objdump: cas*, ldadd*, swp*, ldapr*).
