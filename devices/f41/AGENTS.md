@@ -650,3 +650,12 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     (Wi-Fi, data, media, brightness/volume sliders, Smart Hub, round tiles) over the blurred background (screenshot on
     the M21s). `HyperOS visual level` set its default on (persist.sys.background_blur_status_default=true); now false, the
     switch stays in Settings. The view-level card blur itself stays an open item.
+- 27/12/2026 — **Status bar at the donor height** (owner's report): the amethyst DevicesAndroidOverlay declares
+  status_bar_height_default/portrait (130 px) and rounded_corner_radius* in values/ and values-anydpi/, and
+  values-anydpi wins; `Panel calibration` only edited values/. It now writes them with set_dimen (every values* folder
+  that has them). Checked on the phone with a KernelSU bind mount of the rebuilt overlay (hyos_statusbar_test, to delete
+  once an image carries it): android:dimen/status_bar_height_portrait 31.0dip, rounded_corner_radius 40.0dip. The
+  paddings, cut_out_center_y and rounded_corner_content_padding (values-port, values-anydpi) were already right.
+- 27/12/2026 — **Milink and Xiaomi interconnectivity kept** (owner: needed for interconnectivity and screen casting):
+  app/mi_connect_service, app/MiLinkOS4CnLiteV2 and app/MiLinkOS4Cn out of `No Xiaomi background services`, and their
+  packages out of hyos_xiaomi_cleanup. Back in the local port (product/app/MiLinkOS4Cn, mi_connect_service).

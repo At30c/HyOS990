@@ -84,7 +84,9 @@ if ($apk eq 'AospFrameworkResOverlay') {
     my %d = (rounded_corner_radius => '40.0dp', rounded_corner_radius_top => '40.0dp', rounded_corner_radius_bottom => '40.0dp',
         # Status bar: the S20+ proportion (85 px on a 1080 px wide panel, 31 dp), taller than the 29.4 dp waterdrop.
         status_bar_height_default => '31.0dp', status_bar_height_portrait => '31.0dp');
-    replace("$folder/dimens.xml", $_, $d{$_}) for sort keys %d;
+    # Every values* folder that has them: amethyst (27/12/2026) also declares them in values-anydpi, which wins over
+    # values/, so the status bar stayed at the donor 130 px and the window corners at its radius.
+    set_dimen($folder, $_, $d{$_}) for sort keys %d;
     replace("$folder/strings.xml", "config_mainBuiltInDisplayCutout", cutout_px());
     # Display shape of the 1080x2340 panel (the mist one is 1080x2400), same 20 px corners.
     replace("$folder/strings.xml", "config_mainDisplayShape", "M20 0h1040s20 0 20 20v2300s0 20 -20 20h-1040s-20 0 -20 -20v-2300s0 -20 20 -20");

@@ -8,8 +8,7 @@
 marker=/data/local/tmp/.hyos_xiaomi_cleanup
 [ -e "$marker" ] && exit 0
 failed=0
-for pkg in com.xiaomi.mi_connect_service com.milink.service com.miui.analytics com.xiaomi.metoknlp \
-           com.miui.personalassistant com.android.quicksearchbox com.miui.powerinsight; do
+for pkg in com.miui.analytics com.xiaomi.metoknlp com.miui.personalassistant com.android.quicksearchbox com.miui.powerinsight; do
     path=$(pm path "$pkg" 2>/dev/null | head -n 1)
     case "$path" in
         package:/data/app/*) ;;
