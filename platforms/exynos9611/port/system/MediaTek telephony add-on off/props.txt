@@ -1,0 +1,1 @@
+ro.vendor.mtk_telephony_add_on_policy=1

@@ -516,3 +516,17 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     The first-stage init patch covers the rodin init (root AGENTS).
   - Next: an Actions build of f41 with rodin, then the boot test (owner's OK to flash); the owner is restoring the
     factory partition table, which shrinks super to 6.37 GiB (device.conf to update from lpdump).
+- 27/12/2026 — **Factory partition table restored by the owner** (for the storage). Read in OrangeFox: super 6,539,968,512
+  bytes (the LineageOS/OrangeFox BoardConfig says 6,836,715,520), userdata 56.1 GB; boot, recovery, dtbo, vbmeta,
+  cache 200 MB, prism 500 MB and metadata as usual. The old metadata (mist install) still sits in super with extents
+  past its end: that install is gone (its sizes: product 4.91 GB, system 1.02, system_ext 0.86, mi_ext 0.11, LineageOS
+  vendor 0.19, odm 0.5 MB; ~7.1 GB, mist would not fit either). `device.conf`: SUPER_SIZE 6539968512, group 6535774208.
+  - The f41 ODM comes from LineageOS (`odm=lineage` in scripts/port.conf), not the 1.2 GB MediaTek ODM of rodin. Estimate
+    with our lz4hc,9 EROFS after the removals: product ~3.0-3.2 GB, system ~1.0, system_ext ~1.0, mi_ext 0.12, vendor and
+    odm ~0.19: ~5.5 GB of 6.54.
+  - Telephony read from the code: MtkTeleService always injects MtkTelephonyComponentFactory (res/xml/telephony_injection:
+    GsmCdmaPhone, ServiceStateTracker, call tracker, SMS... from /system_ext/framework/mediatek-telephony-common.jar);
+    telephony-common (14 classes) and mediatek-telephony-common switch on `"0".equals(ro.vendor.mtk_telephony_add_on_policy)`
+    (default "0"), e.g. RadioConfig loading MtkRadioConfig. New module `platforms/exynos9611/port/system/MediaTek telephony
+    add-on off` (REQUIRES=DONOR=rodin) sets 1. `port/system/TeleService on the Samsung RIL` (Qualcomm eSIM hook in the AOSP
+    TeleService) is now REQUIRES=DONOR=nezha|mist: rodin has no AOSP TeleService and the M21s has no eSIM.
