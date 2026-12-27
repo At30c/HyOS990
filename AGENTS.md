@@ -9123,3 +9123,12 @@ build-tools 37 AIDL compiler, which knows `android.view.Surface`). Devices choos
 uses it (`devices/f41/port/vendor/Samsung face unlock`), the S20+ stays on `samsung` until tested. Tested on the M21s:
 enrollment, unlock, removal and the start-up cleanup through the HAL; the preview needed `fd use` of the SurfaceFlinger
 and composer release fences (in the module's SELinux). Design, session mapping and the test in `docs/face-hal.md`.
+
+## 27/12/2026 — Face HAL: hints and enrollment ring for HyperOS
+
+`modules/exynos990/face/hal` (`Session.cpp`): the Samsung engine's per-frame hints are filtered for HyperOS (no
+INSUFFICIENT while authenticating, vendor 1015 as TOO_DARK, INSUFFICIENT while enrolling only after 2 s without
+progress) and the Xiaomi code 19 is sent as the steps of the HyperOS Settings enrollment ring (5 segments, or 9 with
+`persist.vendor.miface.info.enroll_version` other than 1). The engine's positions already match Settings
+(`convertAndroidFaceCodeToMiFaceCode`/`updateFaceHelpInfo` read from its `NewMultiFaceEnrollFragment`). Tested on the
+M21s with the HAL bound live; details in `docs/face-hal.md`.

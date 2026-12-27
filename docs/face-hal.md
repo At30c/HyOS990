@@ -55,7 +55,7 @@ enrollment per user, `halControlsPreview` true. Session mapping:
 | `ISession` | `FaceService` / callback |
 |---|---|
 | `generateChallenge` / `revokeChallenge` | same; `onChallengeGenerated` / `onChallengeRevoked` |
-| `enroll`, `enrollWithContext`, `enrollWithOptions` | `enroll(hat, 75, features)` (AIDL features turned into the HIDL ones); preview frames written to the `surfacePreview` of `enrollWithOptions`; Xiaomi acquired code 19 before the first result; `onEnrollmentProgress` only with nothing remaining (HyperOS takes any progress as the end) |
+| `enroll`, `enrollWithContext`, `enrollWithOptions` | `enroll(hat, 75, features)` (AIDL features turned into the HIDL ones); preview frames written to the `surfacePreview` of `enrollWithOptions`; Xiaomi acquired code 19 as ring steps (below); `onEnrollmentProgress` only with nothing remaining (HyperOS takes any progress as the end) |
 | `authenticate(opId)` | `authenticate(opId, 2, {})`; `onAuthenticationSucceeded` with the HAL token, or a zero token for operation 0; the engine's "no match" (faceId 0) becomes `onAuthenticationFailed` |
 | `enumerateEnrollments` / `removeEnrollments` | `enumerate` (face id 0 dropped) / `remove` per id |
 | `getFeatures` / `setFeature` | none reported / acknowledged without a call |
@@ -63,7 +63,21 @@ enrollment per user, `halControlsPreview` true. Session mapping:
 | `detectInteraction`, `invalidateAuthenticatorId` | not supported / the same id (a weak sensor binds no keys) |
 
 `createSession(sensorId, userId)` creates `/data/vendor_de/<user>/facedata` and runs `setActiveUser(userId, <that path>)`.
-Acquired codes: the engine's HIDL `FaceAcquiredInfo` plus one is the AIDL `AcquiredInfo`; vendor codes pass unchanged.
+Acquired codes: the engine's HIDL `FaceAcquiredInfo` plus one is the AIDL `AcquiredInfo`; vendor codes pass unchanged,
+except: INSUFFICIENT while authenticating (the engine's "no match in this frame") is not passed on, vendor 1015 (the
+engine's TOO_DARK while authenticating) becomes TOO_DARK, and while enrolling INSUFFICIENT reaches HyperOS only after
+2 s without a result or another hint (the engine sends it in short runs while it settles on a frame). The engine's
+face positions already follow HyperOS Settings (1009 TOO_LEFT "move to the right", 1011 TOO_RIGHT "move to the left",
+1013 TOO_LOW "lower your phone a bit", 1007 TOO_HIGH "raise your phone a bit"; left, right and down checked on
+the device); the vendor
+codes HyperOS does not know (1006/1008/1010/1012/1014 near the frame edge, 1005, 1017) show its "keep your face inside
+the frame".
+
+Enrollment ring: HyperOS Settings draws it in `FACE_INPUT_MULTI_STEP` segments (5, or 9 when
+`persist.vendor.miface.info.enroll_version` is not 1), one per vendor code 19 (the first also ends the "face
+detected" animation), and the enrollment progress fills the rest and shows the success screen. The HAL sends the
+first step with the first result and one more at each quarter of the engine's progress (0, 25, 50, 75 %), the last
+with the end.
 
 Preview: HyperOS's framework (`FaceEnrollClient`, `supportsFaceEnrollOptions`) calls `enrollWithOptions` with the
 Settings `SurfaceView` as `FaceEnrollOptions.surfacePreview` (`android.view.Surface`, an `ANativeWindow` in the NDK
@@ -112,6 +126,13 @@ engine loads in the HAL process: TEEGRIS SEC_FR TA 2.1.1.3 opened, security leve
   know (likely the corners and the centre of a 3x3 grid). The first enrollment of the day went from status 7 to 0 in
   5.5 s; the second, with the owner moving, gave 97 frames of status 7 (82 as vendor 1012) and 35 of status 3 over
   21 s. The HAL does not touch the images (the engine reads the secure camera in the TA; the preview is the TA's copy).
+- Position test (owner moving the face around the preview): left gave 1009, right 1011, down 1013, each followed by
+  1012/1014 as the face left the frame and NOT_DETECTED; HyperOS Settings showed the right directions
+  (`convertAndroidFaceCodeToMiFaceCode` and `updateFaceHelpInfo` in its `NewMultiFaceEnrollFragment`). Status 3
+  came in runs of 7–10 frames just before the engine took a sample, so Settings kept showing "couldn't see your face
+  clearly"; with the 2 s rule it no longer did, and the lock screen no longer showed it during unlock (owner tests).
+- The ring only filled at the end (one progress, at the end); with the steps above it fills during the enrollment
+  (owner test).
 - Harmless: the HyperOS system libraries in the HAL process read `persist.sys.*` and `vendor.display.*`/`vendor.gpp.*`
   properties and look up `vendor.perfservice` (denied, defaults used); libbinder warns that the thread pool was not
   started before `addService`.

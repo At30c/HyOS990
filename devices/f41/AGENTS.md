@@ -780,3 +780,11 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   SurfaceFlinger and the composer; with `fd use` of both allowed live, the preview ran and the enrollment ended (owner
   test), and both rules are in the module's `apply.sh` (not in an image yet). The engine's per-frame hints and what
   HyperOS shows for them are in `docs/face-hal.md` ("M21s test").
+- 27/12/2026 — **Face enrollment hints and ring for HyperOS** (owner reports: "couldn't see your face clearly" while
+  the face was clearly in the preview; the ring filled only at the end). The face positions the Samsung engine reports
+  already match HyperOS Settings (position test: left 1009 "move to the right", right 1011, down 1013 "lower your phone
+  a bit"). The HAL now drops INSUFFICIENT while authenticating (the engine's per-frame "no match"), turns vendor 1015
+  into TOO_DARK, passes INSUFFICIENT while enrolling only after 2 s without progress (the engine sends it in runs of
+  7–10 frames just before it takes a sample), and sends Xiaomi code 19 as ring steps (first result, then each quarter
+  of the progress). Tested with the HAL bound over the installed one: unlock without the phrase, the ring fills during
+  the enrollment, the phrase gone from the enrollment (owner tests). Not in an image yet.

@@ -9,6 +9,7 @@
 #include <aidl/android/hardware/biometrics/face/BnSession.h>
 #include <aidl/android/hardware/biometrics/face/ISessionCallback.h>
 
+#include <chrono>
 #include <deque>
 #include <mutex>
 #include <vector>
@@ -87,7 +88,8 @@ class Session : public BnSession {
 
     std::mutex mLock;
     Operation mOperation = Operation::NONE;
-    bool mInFrameSent = false;
+    int mStepsSent = 0;  // Xiaomi ring steps (vendor code 19) sent in this enrollment
+    std::chrono::steady_clock::time_point mInsufficientSince{};  // start of a run of INSUFFICIENT frames
     int64_t mOperationId = 0;
     std::deque<uint32_t> mRemoveQueue;
     std::vector<int32_t> mRemoved;

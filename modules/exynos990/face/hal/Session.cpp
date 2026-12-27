@@ -10,6 +10,7 @@
 
 #include <aidl/android/hardware/biometrics/common/BnCancellationSignal.h>
 #include <android-base/logging.h>
+#include <android-base/properties.h>
 
 #include <endian.h>
 #include <sys/stat.h>
@@ -32,6 +33,13 @@ constexpr uint32_t kAuthenticateType = 2;
 // HyperOS enrollment screen: "face in the frame" (a vendor acquired code of Xiaomi's HAL). It moves the screen
 // from "position your face" to its input step and starts the progress ring.
 constexpr int32_t kMiFaceInFrame = 19;
+
+// HyperOS Settings draws the enrollment ring in FACE_INPUT_MULTI_STEP segments (5, or 9 with
+// persist.vendor.miface.info.enroll_version other than 1): each vendor code 19 adds one (the first also ends the
+// "face detected" animation) and the enrollment progress fills the rest and shows the success screen.
+int ringSteps() {
+    return ::android::base::GetIntProperty("persist.vendor.miface.info.enroll_version", 1) == 1 ? 5 : 9;
+}
 // HIDL FaceError values without an AIDL Error (android.hardware.biometrics.face@1.0 types.hal).
 constexpr int32_t kLegacyLockout = 7;
 constexpr int32_t kLegacyLockoutPermanent = 9;
@@ -89,6 +97,20 @@ AcquiredInfo toAcquiredInfo(int32_t legacy) {
     if (legacy < 0 || legacy > 22) return AcquiredInfo::VENDOR;
     return static_cast<AcquiredInfo>(legacy + 1);
 }
+
+// The engine's per-frame statuses, as libFaceService (FaceRecognizer::convertAcquireEvent) turns them into acquired
+// codes. Its face positions follow what HyperOS Settings expects (1009 TOO_LEFT "move to the right", 1011 TOO_RIGHT,
+// 1007 TOO_HIGH, 1013 TOO_LOW "lower your phone"), and the vendor codes it keeps (1006/1008/1010/1012/1014, 1005,
+// 1017) fall to Settings' "keep your face inside the frame", so those pass unchanged. Two need translating:
+// - INSUFFICIENT while authenticating is the engine's "no match in this frame" (it reports the rejection itself after
+//   five), which HyperOS would show as "couldn't see your face clearly";
+// - vendor 1015 is the engine's TOO_DARK while authenticating.
+// While enrolling, the engine also sends INSUFFICIENT in short runs on frames it is still settling on (about a second
+// before it takes the face, and before the last sample): only a run longer than kInsufficientHold reaches HyperOS.
+constexpr int32_t kLegacyInsufficient = 1;  // FaceAcquiredInfo::INSUFFICIENT
+constexpr int32_t kLegacyTooDark = 3;       // FaceAcquiredInfo::TOO_DARK
+constexpr int32_t kSamsungAuthTooDark = 1015;
+constexpr std::chrono::milliseconds kInsufficientHold{2000};
 
 std::string storePath(int32_t userId) {
     return "/data/vendor_de/" + std::to_string(userId) + "/facedata";
@@ -173,7 +195,8 @@ ndk::ScopedAStatus Session::startEnroll(const HardwareAuthToken& hat, const std:
     {
         std::lock_guard<std::mutex> lock(mLock);
         mOperation = Operation::ENROLL;
-        mInFrameSent = false;
+        mStepsSent = 0;
+        mInsufficientSince = {};
     }
     std::lock_guard<std::mutex> lock(Engine::get().callLock());
     int status = engine->enroll(&legacyHat, kEnrollTimeoutSec, legacyFeatures);
@@ -362,20 +385,28 @@ void Session::finish() {
     {
         std::lock_guard<std::mutex> lock(mLock);
         mOperation = Operation::NONE;
-        mInFrameSent = false;
+        mStepsSent = 0;
+        mInsufficientSince = {};
     }
     mPreview.setWindow(nullptr);
 }
 
 void Session::onEnrollResult(uint32_t faceId, uint32_t remaining) {
-    bool inFrame;
+    // The engine reports the remaining percentage. The first result sends the first ring step, then one more at
+    // each (steps - 1)th of the progress; the last segment is left to the final progress.
+    const int steps = ringSteps();
+    const int progress = 100 - static_cast<int>(std::min<uint32_t>(remaining, 100));
+    int target = 1 + progress * (steps - 1) / 100;
+    if (remaining > 0) target = std::min(target, steps - 1);
+    int send;
     {
         std::lock_guard<std::mutex> lock(mLock);
         if (mOperation != Operation::ENROLL) return;
-        inFrame = !mInFrameSent;
-        mInFrameSent = true;
+        send = std::max(0, target - mStepsSent);
+        mStepsSent += send;
+        mInsufficientSince = {};
     }
-    if (inFrame) {
+    for (int i = 0; i < send; ++i) {
         EnrollmentFrame frame;
         frame.data.acquiredInfo = AcquiredInfo::VENDOR;
         frame.data.vendorCode = kMiFaceInFrame;
@@ -409,6 +440,21 @@ void Session::onAcquired(int32_t acquiredInfo, int32_t vendorCode) {
     {
         std::lock_guard<std::mutex> lock(mLock);
         operation = mOperation;
+    }
+    if (operation == Operation::AUTHENTICATE && acquiredInfo == kLegacyInsufficient) return;
+    if (operation == Operation::ENROLL) {
+        const auto now = std::chrono::steady_clock::now();
+        std::lock_guard<std::mutex> lock(mLock);
+        if (acquiredInfo != kLegacyInsufficient) {
+            mInsufficientSince = {};
+        } else {
+            if (mInsufficientSince == std::chrono::steady_clock::time_point{}) mInsufficientSince = now;
+            if (now - mInsufficientSince < kInsufficientHold) return;
+        }
+    }
+    if (vendorCode == kSamsungAuthTooDark) {
+        acquiredInfo = kLegacyTooDark;
+        vendorCode = 0;
     }
     BaseFrame data;
     data.acquiredInfo = toAcquiredInfo(acquiredInfo);
