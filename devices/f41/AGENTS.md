@@ -680,3 +680,28 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   lookups of the touchfeature, micharge, displayfeature and otgswitch HALs (~40 each), property sets of Qualcomm wifi
   and aptX keys, and reads of unset Qualcomm/Xiaomi display, audio and wifi keys (of the 24 most read, only
   ro.vendor.touchfeature.type=183 from the amethyst ODM is set, for a touch HAL the M21s does not have).
+- 27/12/2026 — **Xiaomi account login closed the account app** (owner). The login page is a WebView, and the WebView
+  failed in every app since that boot: "ResourcesManager: Skip appending shared library asset paths for the Resources
+  as its assets are not up to date", then "RuntimeException: Package not found: com.google.android.webview"
+  (WebViewDelegate.getPackageId). Trigger: the overlay test module `hyos_overlay_test`, which bound a copy of
+  /product/overlay over the mi_ext overlayfs mount. Disabled (`disable` file; delete it once an image carries the
+  island), rebooted: the WebView loads and the owner logged in. The island is back to the donor size until the image.
+  Side finding, not the cause: the idmap of MiuiFrameworkResOverlay (target com.miui.rom) is rewritten after every
+  framework start ("bad fulfilled policies: idmap version 0x00000009, file system version 0x00000019"): zygote creates
+  it without the signature policy because `Panel calibration` re-signs that overlay with our key (config_backlightBit;
+  amethyst declares 14 bits) while com.miui.rom keeps the Xiaomi certificate, and system_server grants it. Harmless
+  with the module off; left as is.
+- 27/12/2026 — After the login the account app closed once more building its service cards: FindDeviceStatusManager
+  cannot bind the Find Device service (`MIUIFindDeviceCN` is in the shared debloat). Owner: leave it.
+- 27/12/2026 — **aptX** (owner asked): the HyperOS Bluetooth stack (com.android.bt APEX, MiuiBluetooth) has the AOSP
+  aptX and aptX HD software encoders. aptX is on (codec priority 4001 in dumpsys). aptX HD and LDAC are -1 at run time:
+  A2dpCodecConfig.assignCodecConfigPriorities only takes their priorities (5001/6001 in Bluetooth.apk) when
+  Vendor.isSplitA2DPSourceAPTXHD/LDAC (Qualcomm split A2DP) is true. aptX HD could be turned on with a smali change in
+  the APEX (the builder already rebuilds it); LDAC has no encoder in libbluetooth_jni.so. Waiting for the owner.
+- 27/12/2026 — **Remaining SELinux sweep items** (owner: remove the unsupported HAL lookups, check the Wi-Fi/aptX keys
+  and the rest, port the perf HAL for a real test): hyperos_perf kernel driver (`0045`); the Xiaomi charge (battery
+  protection on batt_full_capacity), touch (sec_cmd) and display (mDNIe) HALs now built for the 9611 too; the rest
+  labeled by `platforms/exynos9611/port/vendor/HyperOS lookups without a vendor side`. The vendor_init denials come
+  from build.prop files: vendor_dlkm's ro.product.vendor_dlkm.cert/marketname (the donor identity, 24115RA8EC /
+  Redmi Note 14 Pro+) and the vendor's ro.apk_verity.mode and fs_mgr.overlayfs.prefer_cache_backing_storage; none is
+  applied; the vendor_dlkm identity is to be cleaned. Device test pending (local build).

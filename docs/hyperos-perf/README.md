@@ -121,3 +121,11 @@ base with two patch series.
   scene counters in `stats`) and the uniperf hints `0x11A0`/`0x11C0`. The missing schedtune
   groups (`platforms/exynos990/port/system/EAS schedtune groups`) were the reason the EMS top-app tuning never
   applied; the freezer side is Millet (`docs/millet-exynos.md`). Survey in `mapping.md`.
+- 27/12/2026: **Exynos 9611 (Galaxy M21s/F41)**: the driver is ported to the 4.14 kernel as patch `0045` of
+  `patches/kernel/lineage-universal9611` and `port/vendor/HyperOS performance HAL` serves both platforms. Controls
+  there: PM QoS floors and caps of cluster 0 (Cortex-A53 403-1742 MHz) and cluster 1 (Cortex-A73 936-2314 MHz),
+  PM_QOS_BUS_THROUGHPUT for the MIF (419-2093 MHz), the Mali-G72 (260-1053 MHz) through the Exynos GPU platform
+  clock lock (PMQOS_LOCK slot; no GPU PM QoS class on the 9610 family) and the EMS global boost
+  (`gb_qos_update_request`; this EMS has no emstune). The class tunables are "cl0 cl1 gpu mif ems default_ms max_ms"
+  and `stats` also shows the GPU floor and boost in force. Motivation: with the amethyst donor the framework looked
+  up IPerf/IUniperf about 2,500 times in 6 minutes. Built (object compile, no warnings); device test pending.

@@ -25,9 +25,10 @@ done
 for t in sysfs_battery sysfs_battery_writable; do
     grep -Eq "\(type $t\)" "$cil" || fail "vendor type missing: $t"
 done
-# The battery device is /devices/platform/battery on the LineageOS kernel (the path of its
-# wc_tx_en label); the older samsung_mobile_device path is labeled too, as the vendor does.
-grep -q '"/devices/platform/battery/power_supply/battery/wc_tx_en"' "$cil" || fail 'Samsung battery genfs (wc_tx_en) missing: different battery path?'
+# The battery device is /devices/platform/battery on the LineageOS kernels: the Exynos 990 vendor labels its
+# wc_tx_en there, the Exynos 9611 one the whole power_supply directory (27/12/2026).
+grep -Eq '"/devices/platform/battery/power_supply(/battery/wc_tx_en)?"' "$cil" ||
+    fail 'Samsung battery genfs (/devices/platform/battery/power_supply) missing: different battery path?'
 sed "s/@V@/$v/g" >> "$cil" <<'CIL'
 ; HYOS990-MICHARGE-BEGIN (port/vendor/Xiaomi charge HAL)
 (type hyos_micharge)

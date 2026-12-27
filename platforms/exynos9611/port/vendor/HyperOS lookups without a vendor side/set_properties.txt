@@ -1,0 +1,9 @@
+# Property and the platform domain that writes it. Qualcomm WLAN/PCIe tunings of miui-wifi-service.jar and
+# miui-services.jar (system_server) and the aptX Adaptive LE switch of the HyperOS Bluetooth APEX: no vendor or odm
+# file of the M21s/F41 reads them (SLSI Wi-Fi, software A2DP).
+vendor.miui.wifi.p2phc system_server
+persist.vendor.wlan.disable.mlo system_server
+persist.vendor.pcie.l1_exit_timeout_guard system_server
+persist.vendor.enable.force.2chain.disable.dtim system_server
+persist.vendor.enable.disable.lp.fcs system_server
+persist.vendor.qcom.bluetooth.aptx_adaptive_le.enabled bluetooth

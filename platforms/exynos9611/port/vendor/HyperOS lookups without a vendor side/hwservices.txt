@@ -1,0 +1,15 @@
+# HIDL interfaces looked up the same way. The perf, touch and charge clients try these before or after the AIDL
+# instance that the HyOS990 HALs serve.
+vendor.display.config::IDisplayConfig
+vendor.qti.hardware.btconfigstore::IBTConfigStore
+vendor.qti.hardware.perf::IPerf
+vendor.qti.hardware.servicetracker::IServicetracker
+vendor.qti.sla.service::ISlaService
+vendor.xiaomi.hardware.campostproc::IMiPostProcService
+vendor.xiaomi.hardware.micharge::IMiCharge
+vendor.xiaomi.hardware.misys::IMiSys
+vendor.xiaomi.hardware.otgswitch::IOtgSwitch
+vendor.xiaomi.hardware.touchfeature::ITouchFeature
+vendor.xiaomi.hardware.wireless::IWirelessSwitch
+vendor.xiaomi.hidl.minet::IMiNetService
+vendor.xiaomi.hw.touchfeature::ITouchFeature

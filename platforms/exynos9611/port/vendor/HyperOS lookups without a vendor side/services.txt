@@ -1,0 +1,18 @@
+# AIDL instances the HyperOS (amethyst) framework looks up that have no HAL on the M21s/F41 (sweep of 27/12/2026).
+vendor.qti.hardware.display.config.IDisplayConfig/default
+vendor.qti.hardware.servicetrackeraidl.IServicetracker/default
+vendor.qti.sla.service.ISlaAIDLService/default
+vendor.radio.extphone
+vendor.xiaomi.aidl.minet.IMiNetAIDLService/default
+vendor.xiaomi.aidl.mipowerhal.IMiPowerHalAIDLService/default
+vendor.xiaomi.hardware.cld_aidl.ICld/default
+vendor.xiaomi.hardware.display.mihwcextension.IMiHwcExtension/default
+vendor.xiaomi.hardware.fbo.IFbo/default
+vendor.xiaomi.hardware.fingerprintextension.IXiaomiFingerprint/default
+vendor.xiaomi.hardware.mediaeventgatherservice.IMediaGather/default
+vendor.xiaomi.hardware.micrtk.IMiCertKeyService/default
+vendor.xiaomi.hardware.misecmedia.IMiSecMediaService/default
+vendor.xiaomi.hardware.misight.ILogMgr/default
+vendor.xiaomi.hardware.misys.common.IHypSysIntl/default
+vendor.xiaomi.hardware.misys.common.IMiSysImpl/default
+vendor.xiaomi.hardware.videoservice.IVideoService/default

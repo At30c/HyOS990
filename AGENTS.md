@@ -9055,3 +9055,26 @@ before, none after); `tests/test_build.sh` passes.
 - Same day: `vendor/HyperOS performance HAL` moved from platforms/exynos990/port to port/ with
   `PLATFORMS=exynos990 exynos9611`: on the M21s (amethyst donor) the framework looked up IPerf/IUniperf about 6 times a
   second; the HAL answers there without the hyperos_perf driver (devices/f41/AGENTS.md).
+- Same day: **hyperos_perf on the Exynos 9611** (kernel patch `0045` of `patches/kernel/lineage-universal9611`): the
+  990 driver with the 4.14 controls (A53/A73 and MIF PM QoS, the Mali-G72 through the Exynos GPU clock lock, the EMS
+  global boost; `docs/hyperos-perf/README.md`). Object compile passed without warnings; device test pending.
+- Same day: **Xiaomi charge, touch and display HALs for both platforms**: `vendor/Xiaomi charge HAL`,
+  `vendor/Xiaomi touch feature`, `vendor/Xiaomi display feature HAL` and `product/Xiaomi battery protection` moved from
+  platforms/exynos990/port to port/ with `PLATFORMS=exynos990 exynos9611`. The M21s/F41 has the same Samsung nodes
+  (sec_battery batt_full_capacity, sec_cmd of the touch driver, mDNIe) and the amethyst framework matrices accept the
+  same versions. apply.sh changes: the charge HAL accepts the 9611 battery genfs (the whole
+  /devices/platform/battery/power_supply directory instead of the 990's wc_tx_en label); the display HAL takes the
+  mDNIe type from the vendor (sysfs_lcd_writable through vendor_file_contexts on the 990, unchanged; sysfs_mdnie_writable
+  through a genfscon on the 9611).
+- Same day: **`platforms/exynos9611/port/vendor/HyperOS lookups without a vendor side`**: the names of the HALs the
+  amethyst framework looks up and the 9611 hardware has no implementation for (17 AIDL instances, 13 HIDL interfaces)
+  get a type nobody may find whose denials are not audited (the lookup still fails at once, so a waitForService caller
+  does not block); 70 unset vendor properties it reads become readable by every domain (still unset; exact contexts);
+  6 Qualcomm Wi-Fi/aptX tunings written by miui-wifi-service.jar, miui-services.jar and the Bluetooth APEX, read by no
+  vendor or odm file, become writable by their writer. Every name is checked against all the contexts files of the
+  port (a duplicate property context would stop init). Applied to a copy of the f41 vendor policy and compiled with
+  secilc (-N, as on the device).
+- Same day: **do not test overlays by binding /product/overlay** (KernelSU module copying the directory): on the M21s
+  the WebView then failed in every app ("Skip appending shared library asset paths ... assets are not up to date",
+  "Package not found: com.google.android.webview") and the Xiaomi account login closed; disabling the module fixed it
+  (devices/f41/AGENTS.md).

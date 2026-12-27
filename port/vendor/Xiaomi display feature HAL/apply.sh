@@ -6,8 +6,8 @@
 # - clients: system_server (DisplayFeatureManagerService; 27/11/2026: "denied { find } ...
 #   displayfeature_aidl.IDisplayFeature/default ... default_android_service") and
 #   surfaceflinger (MiSurfaceFlinger); callbacks go back over binder;
-# - the mDNIe nodes (/sys/class/mdnie/mdnie, labeled sysfs_lcd_writable by the LineageOS vendor
-#   for its LiveDisplay HAL);
+# - the mDNIe nodes (/sys/class/mdnie/mdnie, labeled sysfs_lcd_writable by the Exynos 990 LineageOS
+#   vendor for its LiveDisplay HAL, sysfs_mdnie_writable by the Exynos 9611 one);
 # - writing to logd. Platform types carry the vendor policy version.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -19,9 +19,16 @@ v=$(tr -d '[:space:]' < "$sel/plat_sepolicy_vers.txt"); v=${v//./_}
 for t in init binder_device servicemanager system_server surfaceflinger sysfs logdw_socket logd; do
     grep -q "[( ]${t}_$v[) ]" "$sel/plat_pub_versioned.cil" || fail "platform type missing: ${t}_$v"
 done
-grep -Eq '\(type sysfs_lcd_writable\)' "$cil" || fail 'vendor type missing: sysfs_lcd_writable'
-grep -q 'panel/mdnie' "$fc" || fail 'mDNIe sysfs context missing from vendor_file_contexts.'
-sed "s/@V@/$v/g" >> "$cil" <<'CIL'
+# mDNIe label: sysfs_lcd_writable through vendor_file_contexts on the Exynos 990 vendor, sysfs_mdnie_writable through
+# a genfscon (/devices/platform/panel/panel_drv/lcd/panel/mdnie/) on the Exynos 9611 one.
+if grep -Eq '\(type sysfs_lcd_writable\)' "$cil" && grep -q 'panel/mdnie' "$fc"; then
+    mdnie=sysfs_lcd_writable
+elif grep -Eq '\(type sysfs_mdnie_writable\)' "$cil" && grep -Eq '^\(genfscon sysfs "[^"]*/mdnie/?" \(u object_r sysfs_mdnie_writable ' "$cil"; then
+    mdnie=sysfs_mdnie_writable
+else
+    fail 'mDNIe sysfs label missing (sysfs_lcd_writable in vendor_file_contexts or a sysfs_mdnie_writable genfscon).'
+fi
+sed "s/@V@/$v/g; s/@MDNIE@/$mdnie/g" >> "$cil" <<'CIL'
 ; HYOS990-DISPLAYFEATURE-BEGIN (port/vendor/Xiaomi display feature HAL)
 (type hyos_displayfeature)
 (roletype object_r hyos_displayfeature)
@@ -56,8 +63,8 @@ sed "s/@V@/$v/g" >> "$cil" <<'CIL'
 (allow hyos_displayfeature surfaceflinger_@V@ (binder (call transfer)))
 (allow hyos_displayfeature sysfs_@V@ (dir (search)))
 (allow hyos_displayfeature sysfs_@V@ (lnk_file (read getattr)))
-(allow hyos_displayfeature sysfs_lcd_writable (dir (search)))
-(allow hyos_displayfeature sysfs_lcd_writable (file (read write open getattr)))
+(allow hyos_displayfeature @MDNIE@ (dir (search)))
+(allow hyos_displayfeature @MDNIE@ (file (read write open getattr)))
 (allow hyos_displayfeature logdw_socket_@V@ (sock_file (write)))
 (allow hyos_displayfeature logd_@V@ (unix_dgram_socket (sendto)))
 ; HYOS990-DISPLAYFEATURE-END

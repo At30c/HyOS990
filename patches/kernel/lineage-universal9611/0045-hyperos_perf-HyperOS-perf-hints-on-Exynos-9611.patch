@@ -1,0 +1,646 @@
+From: At30c <At30c@users.noreply.github.com>
+Subject: [PATCH] hyperos_perf: HyperOS perf hints on the Exynos 9611 (4.14)
+
+Port of the HyOS990 hyperos_perf driver of the Exynos 990 series (patches/kernel/lineage 0012, 0014
+and 0027, own code, GPL-2.0) to the Exynos 9611 LineageOS 4.14 kernel. The HyOS990 vendor HAL
+(port/vendor/HyperOS performance HAL) answers the HyperOS vendor.qti.hardware.perf2.IPerf and
+vendor.xiaomi.hardware.uniperf.IUniperf hints and forwards each one to /dev/hyperos_perf.
+
+Differences from the 990 driver, from what this kernel has:
+- two CPU clusters (A53 cluster 0, A73 cluster 1: PM_QOS_CLUSTER0/1_FREQ_MIN/MAX);
+- no GPU PM QoS class on the 9610 family (gpexbe_notifier_v1): the floor and the scene cap go
+  through gpex_clock_lock_clock() of the Exynos GPU platform, in its PMQOS_LOCK slot, which nothing
+  else uses here;
+- no emstune: the EMS global boost (gb_qos_update_request);
+- the GPU lock and the global boost have no timeout, so one delayed work keeps the highest active
+  floor and ends it with the last class;
+- defaults scaled to the 9611 tables (A53 403-1742, A73 936-2314, G72 260-1053, MIF 419-2093 MHz).
+The thermal_message sconfig hook is the one of 0014.
+
+diff --git a/arch/arm64/configs/hyos990.config b/arch/arm64/configs/hyos990.config
+--- a/arch/arm64/configs/hyos990.config
++++ b/arch/arm64/configs/hyos990.config
+@@ -27,3 +27,6 @@
+ # ro.millet.netlink) and 31 NETLINK_HDCP.
+ CONFIG_MILLET=y
+ CONFIG_MILLET_NETLINK=29
++# hyperos_perf (27/12/2026, M21s): the HyperOS perf hints (IPerf/IUniperf through the HyOS990 vendor HAL) on the
++# A53/A73 and MIF PM QoS floors, the Mali clock lock and the EMS global boost (patch 0045, docs/hyperos-perf/).
++CONFIG_HYOS_PERF=y
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -559,3 +559,12 @@
+ 	  Build for the boot partition loader that only starts the real kernel of a slot
+ 	  with kexec (configs/kernel/lineage/loader.config). The CACHE log collector and
+ 	  the boot timer do not start: the real kernel runs them for the Android boot.
++
++config HYOS_PERF
++	bool "HyOS990 HyperOS performance hints on the Exynos 9611 controls"
++	depends on SCHED_EMS && MALI_EXYNOS_CLOCK
++	help
++	  /dev/hyperos_perf receives the HyperOS (Qualcomm perf / Xiaomi uniperf) hints
++	  forwarded by the HyOS990 vendor HAL and applies them as timed floors of the CPU
++	  clusters and the MIF (PM QoS), of the Mali GPU (Exynos GPU clock lock) and the EMS
++	  global boost. Tunables in /sys/kernel/hyperos_perf.
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -87,3 +87,4 @@
+ targets += lkdtm_rodata.o lkdtm_rodata_objcopy.o
+ $(obj)/lkdtm_rodata_objcopy.o: $(obj)/lkdtm_rodata.o FORCE
+ 	$(call if_changed,objcopy)
++obj-$(CONFIG_HYOS_PERF) += hyperos_perf.o
+diff --git a/drivers/misc/hyperos_perf.c b/drivers/misc/hyperos_perf.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/misc/hyperos_perf.c
+@@ -0,0 +1,563 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HyOS990 hyperos_perf: the HyperOS (Qualcomm/Xiaomi) performance hints on the Exynos 9611 controls.
++ * By At30c. Port of the Exynos 990 driver (patches/kernel/lineage 0012/0014/0027) to the 4.14 kernel of
++ * the Galaxy M21s / F41. Design and mapping: docs/hyperos-perf/ in HyOS990.
++ *
++ * The vendor HAL (vendor.qti.hardware.perf2.IPerf + vendor.xiaomi.hardware.uniperf.IUniperf) forwards
++ * every hint with one write of a struct hyperos_perf_req to /dev/hyperos_perf. Each hint falls into a
++ * behaviour class (touch, scroll, animation, launch, heavy, lock) and the class applies, for the hint
++ * duration:
++ *   - PM QoS minimum of the Cortex-A53 (cluster 0, cpu0-3) and Cortex-A73 (cluster 1, cpu4-7) CPUs,
++ *   - PM QoS minimum of the memory interface (MIF, PM_QOS_BUS_THROUGHPUT),
++ *   - a minimum clock of the Mali-G72 (this kernel has no GPU PM QoS class: the Exynos GPU platform
++ *     clock lock, PMQOS_LOCK slot, unused on the 9610 family),
++ *   - the EMS global boost (wake-ups on the performance CPUs; this EMS has no emstune).
++ * PM QoS releases its timed requests by itself and arbitrates concurrent ones; the GPU lock and the
++ * global boost have no timeout here, so one delayed work keeps the highest active floor and drops it
++ * when the last class expires. Defaults are Exynos 9611 steps, tunable at run time in
++ * /sys/kernel/hyperos_perf/<class> ("cl0 cl1 gpu mif ems default_ms max_ms", kHz, 0 = no floor).
++ * /sys/kernel/hyperos_perf/enable (1/0) turns the actions off (hints are still counted) and
++ * /sys/kernel/hyperos_perf/stats lists how many times each hint arrived.
++ *
++ * Thermal scenes: HyperOS writes its thermal scene to /sys/class/thermal/thermal_message/sconfig,
++ * which forwards it here. Each scene may carry caps ("scene cl0_max cl1_max gpu_max" in
++ * /sys/kernel/hyperos_perf/scenes, 0 = no cap; all 0 removes the entry); the table starts empty and
++ * every scene seen is counted in stats.
++ */
++#include <linux/ems.h>
++#include <linux/fs.h>
++#include <linux/jiffies.h>
++#include <linux/kobject.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/pm_qos.h>
++#include <linux/slab.h>
++#include <linux/sysfs.h>
++#include <linux/uaccess.h>
++#include <linux/workqueue.h>
++
++/*
++ * Exynos GPU platform (drivers/gpu/arm/exynos, Samsung, GPL-2.0): gpex_clock_lock_clock() and the
++ * values of gpex_clock_lock_cmd_t / gpex_clock_lock_type_t in include/gpex_clock.h; the header pulls
++ * in the whole kbase tree, so only the call is declared here.
++ */
++int gpex_clock_lock_clock(int lock_command, int lock_type, int clock);
++int gpu_dvfs_get_max_freq(void);
++#define HP_GPU_MAX_LOCK		0	/* GPU_CLOCK_MAX_LOCK */
++#define HP_GPU_MIN_LOCK		1	/* GPU_CLOCK_MIN_LOCK */
++#define HP_GPU_MAX_UNLOCK	2	/* GPU_CLOCK_MAX_UNLOCK */
++#define HP_GPU_MIN_UNLOCK	3	/* GPU_CLOCK_MIN_UNLOCK */
++#define HP_GPU_LOCK_TYPE	2	/* PMQOS_LOCK */
++
++/* Record written by the HAL (16 bytes, host endian). */
++struct hyperos_perf_req {
++	u32 op;		/* HP_OP_* */
++	u32 hint;	/* VENDOR_HINT_* id (or Xiaomi id with HP_OP_XIAOMI) */
++	s32 type;	/* hint type (Scroll/Launch sub type) */
++	s32 duration;	/* ms; <= 0 = class default */
++};
++
++enum { HP_OP_HINT = 1, HP_OP_RELEASE = 2, HP_OP_LOCK = 3, HP_OP_UNLOCK = 4, HP_OP_EVENT = 5,
++       HP_OP_XIAOMI = 6 };
++
++enum { HP_TOUCH, HP_SCROLL, HP_ANIM, HP_LAUNCH, HP_HEAVY, HP_LOCK, HP_CLASSES };
++
++static const char * const hp_class_name[HP_CLASSES] = {
++	"touch", "scroll", "anim", "launch", "heavy", "lock"
++};
++
++struct hp_class {
++	/* tunables */
++	s32 cl0, cl1, gpu, mif, ems, default_ms, max_ms;
++	/* requests */
++	struct pm_qos_request q_cl0, q_cl1, q_mif;
++	s32 gpu_req;			/* GPU floor of the active request */
++	unsigned long gpu_until;	/* jiffies; 0 = no GPU floor */
++	unsigned long ems_until;	/* jiffies; 0 = no global boost */
++	struct kobj_attribute attr;
++};
++
++/*
++ * Defaults: moderate Exynos 9611 floors (kHz), scaled from the Exynos 990 ones by the share of each
++ * table: A53 403-1742 MHz, A73 936-2314 MHz, Mali-G72 260-1053 MHz, MIF 419-2093 MHz.
++ */
++static struct hp_class hp_classes[HP_CLASSES] = {
++	[HP_TOUCH]  = { 1053000,       0, 572000,       0, 1,  100,   200 },
++	[HP_SCROLL] = { 1326000, 1352000, 683000, 1539000, 1, 1000,  3000 },
++	[HP_ANIM]   = { 1326000,       0, 683000, 1352000, 1,  400,  1500 },
++	[HP_LAUNCH] = { 1742000, 2080000, 683000, 1794000, 1,  600,  3000 },
++	[HP_HEAVY]  = { 1326000, 1508000, 572000, 1539000, 1, 2000, 10000 },
++	[HP_LOCK]   = { 1326000,       0, 455000,       0, 0,  500,  3000 },
++};
++
++#define HP_STATS_BASE	0x1000
++#define HP_STATS_SIZE	0x200
++static atomic_t hp_stats[HP_STATS_SIZE];
++static atomic_t hp_stats_other, hp_stats_xiaomi, hp_stats_lock, hp_stats_event;
++static bool hp_enable = true;
++static DEFINE_MUTEX(hp_lock);
++
++/* GPU floor and global boost currently applied, and the work that ends them. */
++static s32 hp_gpu_floor_cur;
++static bool hp_boost_cur;
++static struct gb_qos_request hp_gb = { .name = "hyperos_perf" };
++static struct delayed_work hp_timed_work;
++
++/* Thermal scenes (sconfig): caps per scene and how often each one was entered. */
++#define HP_SCENES	32
++struct hp_scene {
++	s32 id, cl0, cl1, gpu;
++};
++static struct hp_scene hp_scene_caps[HP_SCENES];
++static int hp_scene_count;
++static struct { s32 id; atomic_t seen; } hp_scene_seen[HP_SCENES];
++static s32 hp_scene_cur = -1;
++static s32 hp_gpu_cap_cur;
++static struct pm_qos_request hp_cap_cl0, hp_cap_cl1;
++static bool hp_ready;
++static void hp_scene_apply_locked(void);
++
++/* The GPU platform is up once it knows its clock table. */
++static bool hp_gpu_ready(void)
++{
++	return gpu_dvfs_get_max_freq() > 0;
++}
++
++/* VENDOR_HINT_* ids (android.util.BoostFramework of the HyperOS framework.jar). */
++static int hp_class_of(u32 hint)
++{
++	switch (hint) {
++	case 0x1042: case 0x1043: case 0x1085:			/* FIRST_DRAW, TAP_EVENT, TOUCH_BOOST */
++		return HP_TOUCH;
++	case 0x11a0:					/* Xiaomi SpeedUI scene (UniperfHintMapsConfig) */
++	case 0x1080: case 0x10a6: case 0x1087: case 0x1051:	/* SCROLL, 0x10A6, DRAG, DRAG_START */
++		return HP_SCROLL;
++	case 0x1083: case 0x10a9: case 0x1084: case 0x1089: case 0x1090:
++		return HP_ANIM;		/* ANIM, EXIT_ANIM, ACTIVITY, ROTATION_LATENCY/ANIM */
++	case 0x1081: case 0x1082: case 0x10a1: case 0x10a0: case 0x109f:
++		return HP_LAUNCH;	/* FIRST/SUBSEQ_LAUNCH, WARM_LAUNCH, BINDAPP, IME_LAUNCH */
++	case 0x11c0:					/* unnamed donor hint, 4 s cpufreq/gpu/memlat */
++	case 0x1091: case 0x10aa: case 0x10ab: case 0x10ac: case 0x10ad: case 0x1088: case 0x1086:
++		return HP_HEAVY;	/* PERFORMANCE_MODE, SCENARIO_*, PACKAGE_INSTALL, MTP */
++	default:
++		return -1;
++	}
++}
++
++/*
++ * Highest GPU floor and global boost of the classes still active; reschedules itself for the first
++ * one to end. Called with hp_lock held.
++ */
++static void hp_timed_update_locked(void)
++{
++	unsigned long now = jiffies, next = 0;
++	s32 floor = 0;
++	bool boost = false;
++	int c;
++
++	for (c = 0; c < HP_CLASSES; c++) {
++		struct hp_class *k = &hp_classes[c];
++
++		if (k->gpu_until && time_before(now, k->gpu_until)) {
++			if (k->gpu_req > floor)
++				floor = k->gpu_req;
++			if (!next || time_before(k->gpu_until, next))
++				next = k->gpu_until;
++		} else {
++			k->gpu_until = 0;
++		}
++		if (k->ems_until && time_before(now, k->ems_until)) {
++			boost = true;
++			if (!next || time_before(k->ems_until, next))
++				next = k->ems_until;
++		} else {
++			k->ems_until = 0;
++		}
++	}
++	if (!READ_ONCE(hp_enable)) {
++		floor = 0;
++		boost = false;
++		next = 0;
++	}
++	if (floor != hp_gpu_floor_cur && hp_gpu_ready()) {
++		if (floor)
++			gpex_clock_lock_clock(HP_GPU_MIN_LOCK, HP_GPU_LOCK_TYPE, floor);
++		else
++			gpex_clock_lock_clock(HP_GPU_MIN_UNLOCK, HP_GPU_LOCK_TYPE, 0);
++		hp_gpu_floor_cur = floor;
++	}
++	if (boost != hp_boost_cur) {
++		gb_qos_update_request(&hp_gb, boost ? 1 : 0);
++		hp_boost_cur = boost;
++	}
++	if (next)
++		mod_delayed_work(system_wq, &hp_timed_work, max(1L, (long)(next - now)));
++}
++
++static void hp_timed_fn(struct work_struct *work)
++{
++	mutex_lock(&hp_lock);
++	hp_timed_update_locked();
++	mutex_unlock(&hp_lock);
++}
++
++static void hp_apply(int c, s32 duration)
++{
++	struct hp_class *k = &hp_classes[c];
++	unsigned long us, until;
++
++	if (duration <= 0)
++		duration = k->default_ms;
++	if (duration > k->max_ms)
++		duration = k->max_ms;
++	us = (unsigned long)duration * USEC_PER_MSEC;
++	until = jiffies + msecs_to_jiffies(duration);
++	mutex_lock(&hp_lock);
++	if (k->cl0)
++		pm_qos_update_request_timeout(&k->q_cl0, k->cl0, us);
++	if (k->cl1)
++		pm_qos_update_request_timeout(&k->q_cl1, k->cl1, us);
++	if (k->mif)
++		pm_qos_update_request_timeout(&k->q_mif, k->mif, us);
++	if (k->gpu) {
++		k->gpu_req = k->gpu;
++		k->gpu_until = until;
++	}
++	if (k->ems)
++		k->ems_until = until;
++	hp_timed_update_locked();
++	mutex_unlock(&hp_lock);
++}
++
++/*
++ * A release (finger up, DRAG_END, the client ending its hint) keeps the floors for a short tail: the
++ * heavy frames come right after it (Exynos 990 patch 0027). Explicit locks still end at once.
++ */
++#define HP_RELEASE_TAIL_MS	300
++
++static void hp_tail(struct pm_qos_request *q, s32 floor, unsigned long us)
++{
++	if (floor)
++		pm_qos_update_request_timeout(q, floor, us);
++	else
++		pm_qos_update_request(q, 0);
++}
++
++static void hp_release(int c)
++{
++	struct hp_class *k = &hp_classes[c];
++	unsigned long us = HP_RELEASE_TAIL_MS * USEC_PER_MSEC;
++	unsigned long until = jiffies + msecs_to_jiffies(HP_RELEASE_TAIL_MS);
++
++	mutex_lock(&hp_lock);
++	if (c == HP_LOCK) {
++		pm_qos_update_request(&k->q_cl0, 0);
++		pm_qos_update_request(&k->q_cl1, 0);
++		pm_qos_update_request(&k->q_mif, 0);
++		k->gpu_until = 0;
++		k->ems_until = 0;
++	} else {
++		hp_tail(&k->q_cl0, k->cl0, us);
++		hp_tail(&k->q_cl1, k->cl1, us);
++		hp_tail(&k->q_mif, k->mif, us);
++		if (k->gpu_until && time_after(k->gpu_until, until))
++			k->gpu_until = until;
++		if (k->ems && k->ems_until && time_after(k->ems_until, until))
++			k->ems_until = until;
++	}
++	hp_timed_update_locked();
++	mutex_unlock(&hp_lock);
++}
++
++static ssize_t hp_write(struct file *file, const char __user *buf, size_t len, loff_t *ppos)
++{
++	struct hyperos_perf_req req;
++	int c;
++
++	if (len != sizeof(req))
++		return -EINVAL;
++	if (copy_from_user(&req, buf, sizeof(req)))
++		return -EFAULT;
++	if (req.hint >= HP_STATS_BASE && req.hint < HP_STATS_BASE + HP_STATS_SIZE &&
++	    req.op != HP_OP_XIAOMI)
++		atomic_inc(&hp_stats[req.hint - HP_STATS_BASE]);
++	switch (req.op) {
++	case HP_OP_HINT:
++		c = hp_class_of(req.hint);
++		if (c < 0) {
++			if (req.hint == 0x1052)		/* DRAG_END ends the drag/scroll boost */
++				c = HP_SCROLL, req.op = HP_OP_RELEASE;
++			else {
++				atomic_inc(&hp_stats_other);
++				return len;
++			}
++		}
++		break;
++	case HP_OP_RELEASE:
++		c = hp_class_of(req.hint);
++		if (c < 0)
++			return len;
++		break;
++	case HP_OP_LOCK:
++	case HP_OP_UNLOCK:
++		atomic_inc(&hp_stats_lock);
++		c = HP_LOCK;
++		break;
++	case HP_OP_EVENT:
++		atomic_inc(&hp_stats_event);
++		return len;
++	case HP_OP_XIAOMI:	/* Xiaomi hint ids: counted until UniperfHintMapsConfig is mapped */
++		atomic_inc(&hp_stats_xiaomi);
++		return len;
++	default:
++		return -EINVAL;
++	}
++	if (!READ_ONCE(hp_enable))
++		return len;
++	if (req.op == HP_OP_RELEASE || req.op == HP_OP_UNLOCK)
++		hp_release(c);
++	else
++		hp_apply(c, req.duration);
++	return len;
++}
++
++static const struct file_operations hp_fops = {
++	.owner = THIS_MODULE,
++	.write = hp_write,
++	.llseek = noop_llseek,
++};
++
++static struct miscdevice hp_misc = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "hyperos_perf",
++	.fops = &hp_fops,
++	.mode = 0660,
++};
++
++static ssize_t class_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
++{
++	struct hp_class *k = container_of(attr, struct hp_class, attr);
++
++	return scnprintf(buf, PAGE_SIZE, "%d %d %d %d %d %d %d\n", k->cl0, k->cl1, k->gpu, k->mif,
++			 k->ems, k->default_ms, k->max_ms);
++}
++
++static ssize_t class_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf,
++			   size_t count)
++{
++	struct hp_class *k = container_of(attr, struct hp_class, attr);
++	s32 v[7];
++
++	if (sscanf(buf, "%d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) != 7)
++		return -EINVAL;
++	if (v[0] < 0 || v[1] < 0 || v[2] < 0 || v[3] < 0 || v[5] <= 0 || v[6] < v[5] || v[6] > 60000)
++		return -EINVAL;
++	mutex_lock(&hp_lock);
++	k->cl0 = v[0]; k->cl1 = v[1]; k->gpu = v[2]; k->mif = v[3];
++	k->ems = !!v[4]; k->default_ms = v[5]; k->max_ms = v[6];
++	mutex_unlock(&hp_lock);
++	return count;
++}
++
++static ssize_t enable_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
++{
++	return scnprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(hp_enable));
++}
++
++static ssize_t enable_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf,
++			    size_t count)
++{
++	bool on;
++	int c;
++
++	if (kstrtobool(buf, &on))
++		return -EINVAL;
++	WRITE_ONCE(hp_enable, on);
++	if (!on)
++		for (c = 0; c < HP_CLASSES; c++)
++			hp_release(c);
++	mutex_lock(&hp_lock);
++	hp_timed_update_locked();
++	hp_scene_apply_locked();
++	mutex_unlock(&hp_lock);
++	return count;
++}
++
++static ssize_t stats_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
++{
++	ssize_t n = 0;
++	int i, v;
++
++	for (i = 0; i < HP_STATS_SIZE; i++) {
++		v = atomic_read(&hp_stats[i]);
++		if (v)
++			n += scnprintf(buf + n, PAGE_SIZE - n, "0x%04x %d\n", HP_STATS_BASE + i, v);
++	}
++	n += scnprintf(buf + n, PAGE_SIZE - n, "unmapped %d\nlock %d\nevent %d\nxiaomi %d\n",
++		       atomic_read(&hp_stats_other), atomic_read(&hp_stats_lock),
++		       atomic_read(&hp_stats_event), atomic_read(&hp_stats_xiaomi));
++	n += scnprintf(buf + n, PAGE_SIZE - n, "gpu_floor %d\nboost %d\n", READ_ONCE(hp_gpu_floor_cur),
++		       READ_ONCE(hp_boost_cur));
++	for (i = 0; i < HP_SCENES; i++) {
++		v = atomic_read(&hp_scene_seen[i].seen);
++		if (v)
++			n += scnprintf(buf + n, PAGE_SIZE - n, "scene %d %d\n",
++				       hp_scene_seen[i].id, v);
++	}
++	return n;
++}
++
++/* Caps of the current scene; called with hp_lock held. */
++static void hp_scene_apply_locked(void)
++{
++	s32 cl0 = PM_QOS_CPU_FREQ_MAX_DEFAULT_VALUE, cl1 = PM_QOS_CPU_FREQ_MAX_DEFAULT_VALUE;
++	s32 gpu = 0;
++	int i;
++
++	if (READ_ONCE(hp_enable)) {
++		for (i = 0; i < hp_scene_count; i++) {
++			if (hp_scene_caps[i].id != hp_scene_cur)
++				continue;
++			if (hp_scene_caps[i].cl0)
++				cl0 = hp_scene_caps[i].cl0;
++			if (hp_scene_caps[i].cl1)
++				cl1 = hp_scene_caps[i].cl1;
++			gpu = hp_scene_caps[i].gpu;
++			break;
++		}
++	}
++	pm_qos_update_request(&hp_cap_cl0, cl0);
++	pm_qos_update_request(&hp_cap_cl1, cl1);
++	if (gpu != hp_gpu_cap_cur && hp_gpu_ready()) {
++		if (gpu)
++			gpex_clock_lock_clock(HP_GPU_MAX_LOCK, HP_GPU_LOCK_TYPE, gpu);
++		else
++			gpex_clock_lock_clock(HP_GPU_MAX_UNLOCK, HP_GPU_LOCK_TYPE, 0);
++		hp_gpu_cap_cur = gpu;
++	}
++}
++
++/* thermal_message sconfig store (drivers/thermal/thermal_core.c). */
++void hyperos_perf_thermal_scene(int scene)
++{
++	int i;
++
++	if (!READ_ONCE(hp_ready))
++		return;
++	for (i = 0; i < HP_SCENES; i++) {
++		if (hp_scene_seen[i].id == scene && atomic_read(&hp_scene_seen[i].seen)) {
++			atomic_inc(&hp_scene_seen[i].seen);
++			break;
++		}
++		if (!atomic_read(&hp_scene_seen[i].seen)) {
++			hp_scene_seen[i].id = scene;
++			atomic_set(&hp_scene_seen[i].seen, 1);
++			break;
++		}
++	}
++	mutex_lock(&hp_lock);
++	if (hp_scene_cur != scene)
++		pr_info("hyperos_perf: thermal scene %d -> %d\n", hp_scene_cur, scene);
++	hp_scene_cur = scene;
++	hp_scene_apply_locked();
++	mutex_unlock(&hp_lock);
++}
++EXPORT_SYMBOL_GPL(hyperos_perf_thermal_scene);
++
++static ssize_t scene_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
++{
++	return scnprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(hp_scene_cur));
++}
++
++static ssize_t scenes_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
++{
++	ssize_t n = 0;
++	int i;
++
++	mutex_lock(&hp_lock);
++	for (i = 0; i < hp_scene_count; i++)
++		n += scnprintf(buf + n, PAGE_SIZE - n, "%d %d %d %d\n", hp_scene_caps[i].id,
++			       hp_scene_caps[i].cl0, hp_scene_caps[i].cl1, hp_scene_caps[i].gpu);
++	mutex_unlock(&hp_lock);
++	return n;
++}
++
++/* "scene cl0_max cl1_max gpu_max" adds or replaces an entry; all caps 0 removes it. */
++static ssize_t scenes_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf,
++			    size_t count)
++{
++	struct hp_scene s;
++	int i;
++
++	if (sscanf(buf, "%d %d %d %d", &s.id, &s.cl0, &s.cl1, &s.gpu) != 4 ||
++	    s.cl0 < 0 || s.cl1 < 0 || s.gpu < 0)
++		return -EINVAL;
++	mutex_lock(&hp_lock);
++	for (i = 0; i < hp_scene_count && hp_scene_caps[i].id != s.id; i++)
++		;
++	if (!s.cl0 && !s.cl1 && !s.gpu) {
++		if (i < hp_scene_count)
++			hp_scene_caps[i] = hp_scene_caps[--hp_scene_count];
++	} else if (i < hp_scene_count) {
++		hp_scene_caps[i] = s;
++	} else if (hp_scene_count < HP_SCENES) {
++		hp_scene_caps[hp_scene_count++] = s;
++	} else {
++		mutex_unlock(&hp_lock);
++		return -ENOSPC;
++	}
++	hp_scene_apply_locked();
++	mutex_unlock(&hp_lock);
++	return count;
++}
++
++static struct kobj_attribute hp_enable_attr = __ATTR(enable, 0664, enable_show, enable_store);
++static struct kobj_attribute hp_stats_attr = __ATTR(stats, 0444, stats_show, NULL);
++static struct kobj_attribute hp_scene_attr = __ATTR(scene, 0444, scene_show, NULL);
++static struct kobj_attribute hp_scenes_attr = __ATTR(scenes, 0664, scenes_show, scenes_store);
++static struct kobject *hp_kobj;
++
++static int __init hyperos_perf_init(void)
++{
++	int c, ret;
++
++	INIT_DELAYED_WORK(&hp_timed_work, hp_timed_fn);
++	for (c = 0; c < HP_CLASSES; c++) {
++		struct hp_class *k = &hp_classes[c];
++
++		pm_qos_add_request(&k->q_cl0, PM_QOS_CLUSTER0_FREQ_MIN, 0);
++		pm_qos_add_request(&k->q_cl1, PM_QOS_CLUSTER1_FREQ_MIN, 0);
++		pm_qos_add_request(&k->q_mif, PM_QOS_BUS_THROUGHPUT, 0);
++		sysfs_attr_init(&k->attr.attr);
++		k->attr.attr.name = hp_class_name[c];
++		k->attr.attr.mode = 0664;
++		k->attr.show = class_show;
++		k->attr.store = class_store;
++	}
++	pm_qos_add_request(&hp_cap_cl0, PM_QOS_CLUSTER0_FREQ_MAX, PM_QOS_CPU_FREQ_MAX_DEFAULT_VALUE);
++	pm_qos_add_request(&hp_cap_cl1, PM_QOS_CLUSTER1_FREQ_MAX, PM_QOS_CPU_FREQ_MAX_DEFAULT_VALUE);
++	hp_kobj = kobject_create_and_add("hyperos_perf", kernel_kobj);
++	if (!hp_kobj)
++		return -ENOMEM;
++	ret = sysfs_create_file(hp_kobj, &hp_enable_attr.attr);
++	ret = ret ?: sysfs_create_file(hp_kobj, &hp_stats_attr.attr);
++	ret = ret ?: sysfs_create_file(hp_kobj, &hp_scene_attr.attr);
++	ret = ret ?: sysfs_create_file(hp_kobj, &hp_scenes_attr.attr);
++	for (c = 0; !ret && c < HP_CLASSES; c++)
++		ret = sysfs_create_file(hp_kobj, &hp_classes[c].attr.attr);
++	ret = ret ?: misc_register(&hp_misc);
++	if (ret) {
++		pr_err("hyperos_perf: init failed (%d)\n", ret);
++		return ret;
++	}
++	WRITE_ONCE(hp_ready, true);
++	pr_info("hyperos_perf: ready (/dev/hyperos_perf, /sys/kernel/hyperos_perf)\n");
++	return 0;
++}
++late_initcall(hyperos_perf_init);
++
++MODULE_LICENSE("GPL");
++MODULE_AUTHOR("At30c");
++MODULE_DESCRIPTION("HyperOS performance hints on the Exynos 9611 PM QoS, GPU and EMS controls");
+diff --git a/drivers/thermal/thermal_core.c b/drivers/thermal/thermal_core.c
+--- a/drivers/thermal/thermal_core.c
++++ b/drivers/thermal/thermal_core.c
+@@ -1694,6 +1694,10 @@
+ 	return scnprintf(buf, PAGE_SIZE, "%d\n", atomic_read(&thermal_message_sconfig));
+ }
+ 
++#ifdef CONFIG_HYOS_PERF
++void hyperos_perf_thermal_scene(int scene);
++#endif
++
+ static ssize_t sconfig_store(struct device *dev, struct device_attribute *attr,
+ 			     const char *buf, size_t len)
+ {
+@@ -1702,6 +1706,10 @@
+ 	if (kstrtoint(strim((char *)buf), 10, &val))
+ 		return -EINVAL;
+ 	atomic_set(&thermal_message_sconfig, val);
++#ifdef CONFIG_HYOS_PERF
++	/* HyOS990: the thermal scene also selects the hyperos_perf frequency caps. */
++	hyperos_perf_thermal_scene(val);
++#endif
+ 	return len;
+ }
+ static DEVICE_ATTR_RW(sconfig);

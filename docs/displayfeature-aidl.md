@@ -54,7 +54,7 @@ is reported yet.
 
 ## Module
 
-`platforms/exynos990/port/vendor/Xiaomi display feature HAL` (LineageOS base): service, rc, VINTF fragment (V2), the
+`port/vendor/Xiaomi display feature HAL` (LineageOS base; Exynos 990 and, since 27/12/2026, Exynos 9611, where the mDNIe nodes are labeled sysfs_mdnie_writable): service, rc, VINTF fragment (V2), the
 `hyos_displayfeature` domain (servicemanager, system_server and surfaceflinger clients, mDNIe
 nodes).
 

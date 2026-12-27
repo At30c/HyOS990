@@ -6,7 +6,7 @@ Applied by `scripts/exynos9611_kernel.sh` on the LineageOS 24.0 kernel 4.14 of P
 and credits of each number. `0035` holds the hunks rewritten for this tree and `0036` a build fix for GNU make 4.4.
 GPL-2.0 like the files they change; KernelSU-Next keeps its own license.
 
-Left out for now: the performance parts (`0012`-`0014`, `0027`, `0033`) and what belongs to S20 hardware (`0020`, `0025`,
+Left out for now: the thread QoS part (`0033`; the performance driver of `0012`, `0014` and `0027` is `0045`) and what belongs to S20 hardware (`0020`, `0025`,
 `0029`). On the M21s since 20/12/2026 (OrangeFox and the first HyperOS boots). `0039` (zram with a
 backing device that is not a loop) comes from a panic of those boots.
 `0041` (21/12/2026) backports `dm-user` for the Android 17 snapuserd (compressed virtual A/B updates): `dm-user.c` and its
@@ -25,3 +25,8 @@ that could not be split by cache. The debug checks stay off (no `slub_debug=` on
 `0044` (27/12/2026) ports Millet, the Xiaomi frozen framework HyperOS GreezeManager thaws frozen apps with, from the Exynos
 990 series (`0013`; Xiaomi sm8250 sources, GPL-2.0): same `drivers/xiaomi/millet`, hooks at the matching places of the 4.14
 binder, binder_alloc and signal code, netlink 29 (`docs/millet-exynos.md`).
+`0045` (27/12/2026) ports the hyperos_perf driver (`0012`, `0014`, `0027` of the Exynos 990 series, own code, GPL-2.0)
+to this kernel: the HyperOS perf hints the HyOS990 vendor HAL forwards become timed floors of the A53 and A73 clusters
+and the MIF (PM QoS), a minimum clock of the Mali-G72 (`gpex_clock_lock_clock()`, PMQOS_LOCK slot: the 9610 family
+has no GPU PM QoS class) and the EMS global boost (no emstune here); the GPU lock and the boost end through one delayed
+work. Defaults scaled to the 9611 tables; the thermal_message scene caps are kept (`docs/hyperos-perf/`).
