@@ -563,3 +563,9 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   - Same day, the owner chose our own plugins over the ArcSoft and MediaTek ones (root AGENTS,
     docs/micam-adapter.md "Own plugins in place of the hardware-bound ones"): on f41 they take the place of the YUV
     ArcSoft set above, in a fraction of its size; the order above stays (shared adapter first).
+- 27/12/2026 — **Next after the rodin boot: RAM on 4 GB** (owner). Measure the system first, then tune. Xiaomi kernel
+  features of the Exynos 990 series that the f41 series (4.14) lacks: Millet, the frozen framework Greeze uses to
+  freeze background apps (990 patch 0013, modules `Millet on Exynos`), `hyperos_perf` (0012, 0014, 0027; vendor
+  `HyperOS performance HAL`), the `xr_fbt` thread QoS (0033), LZ4 for zram (0030; check the f41 algorithm) and the
+  vmstat name (0032), plus `vendor/Memory reclaim for zram`. f41 has `hypsys_netlink` (0002) and `thermal_message`
+  (0003). Candidates in this order: Millet, zram LZ4, then `hyperos_perf` adapted to the 9611.
