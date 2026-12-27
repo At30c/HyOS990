@@ -788,3 +788,10 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   7–10 frames just before it takes a sample), and sends Xiaomi code 19 as ring steps (first result, then each quarter
   of the progress). Tested with the HAL bound over the installed one: unlock without the phrase, the ring fills during
   the enrollment, the phrase gone from the enrollment (owner tests). Not in an image yet.
+- 27/12/2026 — **Face HAL validated in an image** (Actions run 52181058331, commit `71d655a`, package
+  `HyOS990_f41_20261227.zip` SHA-256 `8c6fbc26…`, OrangeFox, over the system; also in the Drive folder): boot in about
+  1.5 minutes, enforcing, both fence rules in the vendor policy, the HAL with the ring steps and hint filter running
+  without any bind mount, the stored face kept. Owner test: unlock, then delete and enroll again with a moving preview,
+  the ring filling during the enrollment and no "couldn't see your face clearly". New denials, harmless: the HyperOS
+  libraries in the HAL process `getattr` the `/mi_ext/product/etc/cust_features` files, Settings reads the HAL's
+  process files.

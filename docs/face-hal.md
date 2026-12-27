@@ -133,6 +133,8 @@ engine loads in the HAL process: TEEGRIS SEC_FR TA 2.1.1.3 opened, security leve
   clearly"; with the 2 s rule it no longer did, and the lock screen no longer showed it during unlock (owner tests).
 - The ring only filled at the end (one progress, at the end); with the steps above it fills during the enrollment
   (owner test).
+- All of it validated in the Actions image of `71d655a` (run 52181058331): unlock, enrollment with a moving preview,
+  the ring and no INSUFFICIENT phrase (owner test).
 - Harmless: the HyperOS system libraries in the HAL process read `persist.sys.*` and `vendor.display.*`/`vendor.gpp.*`
   properties and look up `vendor.perfservice` (denied, defaults used); libbinder warns that the thread pool was not
   started before `addService`.
