@@ -1,0 +1,22 @@
+# Values replaced in product/etc/device_features/rodin.xml (donor rodin, Redmi Turbo 4 China, since 27/12/2026). Same
+# format as features-mist.txt; every name must exist in rodin.xml (read from OS4.0.5.0.XOJCNXM).
+# 60 Hz Super AMOLED panel: one refresh rate and no smart fps, so Settings has no refresh rate option (rodin: 120 and
+# 60, smart fps 120).
+fpsList=[60]
+support_smart_fps=false
+-smart_fps_value
+# 6000 mAh battery (charge_full_design 6000000 on the device; rodin declares 5000).
+battery_capacity_typ=6000
+# No NFC/secure element, IR blaster, Hall sensor, heart rate sensor or notification LED.
+support_nfc=false
+support_se_route=false
+support_ir=false
+support_hall_sensor=false
+support_heartbeat_rate=false
+support_led_color=false
+# The Samsung Bluetooth stack has no LHDC codec.
+support_lhdc=false
+# No AON sensor (the Xiaomi always-on face detection camera of rodin).
+support_multiple_faces_aon=false
+# AOD with the modes the Samsung AMOLED keeps (see features-mist.txt).
+-is_only_support_keycode_goto

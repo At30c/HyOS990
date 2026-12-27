@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Galaxy F41 / M21s values for the HyperOS (mist) Product overlays. Density: ro.sf.lcd_density 440
+# Galaxy F41 / M21s values for the HyperOS (mist or rodin) Product overlays. Density: ro.sf.lcd_density 440
 # (product/Panel density, PANEL_DENSITY in devices/f41/device.conf), 2.75 px per dp.
 use strict;
 use warnings;
@@ -18,6 +18,27 @@ sub replace {
     my $count = ($xml =~ s{(<([\w-]+)\b[^>]*\bname="\Q$name\E"[^>]*>).*?(</\2>)}{$1$source$3}gs);
     $count += ($xml =~ s{<([\w-]+)\b([^>]*\bname="\Q$name\E"[^>]*?)\s*/>}{<$1$2>$source</$1>}gs) unless $count;
     $count == 1 or die "$file: expected one $name resource\n";
+    write_file($file, $xml);
+}
+# set_dimen: the dimension in every values* folder of the overlay that has it (rodin keeps the status bar paddings in
+# values-port, which would hide a values/ copy in portrait); added to values/dimens.xml when no folder has it (rodin
+# has no corner mask heights: the overlay then overrides the SystemUI resource by name). 27/12/2026.
+sub set_dimen {
+    my ($folder, $name, $value) = @_;
+    my $res = "$folder/..";
+    opendir my $d, $res or die "$res: $!";
+    my @files = map { "$res/$_/dimens.xml" } grep { /^values/ && -f "$res/$_/dimens.xml" } sort readdir $d;
+    closedir $d;
+    my $n = 0;
+    for my $file (@files) {
+        next unless read_file($file) =~ /\bname="\Q$name\E"/;
+        replace($file, $name, $value);
+        $n++;
+    }
+    return if $n;
+    my $file = "$folder/dimens.xml";
+    my $xml = -f $file ? read_file($file) : qq{<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n};
+    $xml =~ s{</resources>}{    <dimen name="$name">$value</dimen>\n</resources>} or die "$file: no </resources>\n";
     write_file($file, $xml);
 }
 sub items { my ($name) = @_; my $x = read_file("$ENV{HYOS_F41_VALUES}/arrays.xml");
@@ -69,14 +90,14 @@ if ($apk eq 'AospFrameworkResOverlay') {
     replace("$folder/strings.xml", "config_mainDisplayShape", "M20 0h1040s20 0 20 20v2300s0 20 -20 20h-1040s-20 0 -20 -20v-2300s0 -20 20 -20");
 } elsif ($apk eq 'DevicesOverlay') {
     # mist paddings (13 and 17 px in its 118 px bar) kept in proportion for the 85 px bar.
-    replace("$folder/dimens.xml", 'status_bar_padding_top', '3.42dp');
-    replace("$folder/dimens.xml", 'status_bar_padding_bottom', '4.45dp');
-    replace("$folder/dimens.xml", 'rounded_corner_content_padding', '20.0dp');
+    set_dimen($folder, 'status_bar_padding_top', '3.42dp');
+    set_dimen($folder, 'status_bar_padding_bottom', '4.45dp');
+    set_dimen($folder, 'rounded_corner_content_padding', '20.0dp');
     # Middle of the 29.4 dp waterdrop.
-    replace("$folder/dimens.xml", 'cut_out_center_y', '14.7dp');
+    set_dimen($folder, 'cut_out_center_y', '14.7dp');
     # Heights of the corner masks made by masks.pl (compile.sh).
-    replace("$folder/dimens.xml", "new_round_height_top", "96.0px");
-    replace("$folder/dimens.xml", "new_round_height_bottom", "56.0px");
+    set_dimen($folder, "new_round_height_top", "96.0px");
+    set_dimen($folder, "new_round_height_bottom", "56.0px");
 } elsif ($apk eq "MiuiFrameworkResOverlay") {
     # mist declares an 11-bit panel (config_backlightBit 11): LightsManagerImpl.brightnessToColor then sends
     # the 0..2047 level instead of the 8-bit color, and the LineageOS light HAL reads only the low byte, so the

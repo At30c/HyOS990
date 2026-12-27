@@ -57,6 +57,8 @@ with HYOS_ROOT_DIR (any layer depth).
                 REQUIRES=<KEY>=<value>[|<value>...] ...: only for devices whose device.conf has
                 that value (all listed keys must match; an unset key matches nothing), for
                 hardware a platform module needs (NFC_CHIP=slsi, HAPTICS=cs40l25, AB=virtual).
+                DONOR=<codename> matches the platform's HyperOS donor (DEVICE of HYPEROS_CONFIG), for a
+                module made for one donor ROM (REQUIRES=DONOR=mist).
                 SIGN=true|false: sign with the project key every APK and JAR that the module
                 adds or changes in any partition (scripts/sign_apk.sh; default true).
                 BLOBS=<devices>: blob sources of blobs/<device>/ (files from other devices' HyperOS
@@ -141,12 +143,19 @@ if ! $modules_given; then
         [[ -z $ldir || ! -d $ldir/port ]] || LAYERS+=("device ${ldir##*/}:$ldir/port")
     done <<< "$HYOS_DEVICE_LAYERS"
 fi
-# requires_match "KEY=a|b KEY2=c": every key of device.conf (HYOS_DEV_<KEY>) has one of the values.
+# requires_match "KEY=a|b KEY2=c": every key of device.conf (HYOS_DEV_<KEY>) has one of the values. DONOR is the
+# codename of the platform's HyperOS donor (DEVICE of HYPEROS_CONFIG), for modules made for one donor ROM (27/12/2026:
+# the Exynos 9611 tries rodin after mist).
 requires_match() {
-    local pair var
+    local pair var val
     for pair in $1; do
-        var="HYOS_DEV_${pair%%=*}"
-        [[ -n ${!var:-} && "|${pair#*=}|" == *"|${!var}|"* ]] || return 1
+        if [[ ${pair%%=*} == DONOR ]]; then
+            val=$(hyos_donor_value DEVICE) || return 1
+        else
+            var="HYOS_DEV_${pair%%=*}"
+            val=${!var:-}
+        fi
+        [[ -n $val && "|${pair#*=}|" == *"|$val|"* ]] || return 1
     done
     return 0
 }

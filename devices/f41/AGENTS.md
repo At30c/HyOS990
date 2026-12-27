@@ -489,3 +489,30 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
     degas, duchamp, emerald, goya, klimt, obsidian, rodin, rothko and turner carry no Lite property. 16 MediaTek devices
     have no public dump (Lite not verified): canberra, chagall, dash, dew, klee, koto, lapis, malachite, prague, spinel,
     taiko, tanzanite, tornado, warhol, yili, zadar.
+- 27/12/2026 — **Base rework: rodin CN as the donor** (owner: go with rodin if it has a HyperOS 4 package; CN only).
+  Not built or tested on the phone yet.
+  - Donor: `platforms/exynos9611/hyperos-rodin.conf` (rodin, CNXM, Recovery, OS4.0.5.0.XOJCNXM, 8.0 GB, the newest
+    CN HyperOS 4; the Fastboot one is OS4.0.4.0), selected by `HYPEROS_CONFIG` in platform.conf; the mist config is
+    kept as `hyperos-mist.conf` (switching back: HYPEROS_CONFIG and `DONOR_ODM_SKU=p19cn`). Downloaded and extracted
+    locally (`out/extract/hyperos/rodin/OS4.0.5.0.XOJCNXM`).
+  - rodin OS4.0.5.0 CN: no `ro.config.low_ram.*` anywhere (not Lite); computility V2 2/2/2 (MID, same as our
+    `HyperOS visual level`); `device_features/rodin.xml`; ODM identity China in the main ODM build.prop (SKU files
+    `rodin_${ro.boot.ptcountrycode}_build.prop` only for id/in/ru/tr/tw), so `DONOR_ODM_SKU` is commented out.
+    Image sizes: product 5.19 GB, system_ext 1.03, system 0.96, odm 0.89, mi_ext 0.13 (8.2 GB without vendor); the
+    removal lists take ~2.7 GB of files out (~2.2 GB of image), about 6.0 GB plus the LineageOS vendor: it fits the
+    enlarged super (11.04 GiB) but not the factory one (6.37 GiB) without trimming the 1.2 GB MediaTek ODM.
+  - Telephony: the rodin system is MediaTek-flavoured: `MtkTeleService`/`MtkTelephonyProvider`/`MtkMmsService`
+    (no AOSP TeleService) and the mediatek-* telephony/IMS jars in the boot classpath, with
+    `ro.vendor.mtk_telephony_add_on_policy=0` in system/build.prop (the MediaTek telephony add-on on). On the Samsung
+    RIL the first thing to try is the add-on off (1). Not tested.
+  - Modules: `MIUI Lite 1` and `Separate control center` are `REQUIRES=DONOR=mist`; `Device features` picks the
+    donor's only device_features file and `features-<donor>.txt` (`features-mist.txt` = the former list,
+    `features-rodin.txt` new: fpsList [60], no smart fps, 6000 mAh, no NFC/IR/Hall/heart rate/LED/LHDC/AON); tested
+    on rodin.xml, reapplication identical. `Panel calibration`: `set_dimen` writes a dimension in every values*
+    folder that has it or adds it (rodin keeps the status bar paddings in values-port and has no corner mask
+    heights), and the corner masks go to drawable-nodpi when the donor overlay has none; ran on the rodin overlays
+    (4 APKs). Removal lists: rodin names (`MIpay`, `AiasstVision`, `MiLinkOS4Cn`) and MediaTek-only apps
+    (`MiGameService_GameAI_MTK`, `MiraVision`, `EngineerMode`, `VoiceUnlock`); the MediaTek telephony apps stay.
+    The first-stage init patch covers the rodin init (root AGENTS).
+  - Next: an Actions build of f41 with rodin, then the boot test (owner's OK to flash); the owner is restoring the
+    factory partition table, which shrinks super to 6.37 GiB (device.conf to update from lpdump).

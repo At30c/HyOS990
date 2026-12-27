@@ -158,19 +158,24 @@ echo 'OK: device.conf keys in props.txt, missing key refused, value change redoe
 mk 'system/Needs slsi' 'PRIORITY=70' 'REQUIRES=NFC_CHIP=pn547|slsi AB=virtual'
 mk 'system/Needs pn547' 'PRIORITY=71' 'REQUIRES=NFC_CHIP=pn547'
 mk 'system/Needs unset' 'PRIORITY=72' 'REQUIRES=NOT_A_KEY=x'
+# DONOR= is the platform's HyperOS donor (y2s: nezha).
+mk 'system/Needs nezha donor' 'PRIORITY=73' 'REQUIRES=DONOR=nezha'
+mk 'system/Needs mist donor' 'PRIORITY=74' 'REQUIRES=DONOR=mist'
 "$SCRIPT" plan --base "$work/port.conf" --modules "$m" > "$work/plan.out" 2>&1
 grep -q 'system/Needs slsi' "$work/plan.out"
 ! grep -q 'system/Needs pn547' "$work/plan.out"
 ! grep -q 'system/Needs unset' "$work/plan.out"
+grep -q 'system/Needs nezha donor' "$work/plan.out"
+! grep -q 'system/Needs mist donor' "$work/plan.out"
 printf 'REQUIRES=NFC_CHIP\n' >> "$m/system/Needs pn547/module.conf"
 expect_fail "$SCRIPT" plan --base "$work/port.conf" --modules "$m"
 grep -q 'REQUIRES must be KEY=value pairs' "$work/failure.log"
-rm -rf -- "$m/system/Needs slsi" "$m/system/Needs pn547" "$m/system/Needs unset"
+rm -rf -- "$m/system/Needs slsi" "$m/system/Needs pn547" "$m/system/Needs unset" "$m/system/Needs nezha donor" "$m/system/Needs mist donor"
 # PARTITIONS: a partition of the base file missing from device.conf is refused.
 sed -i 's/^PARTITIONS=.*/PARTITIONS=system vendor/' "$sandbox/devices/y2s/device.conf"
 expect_fail "$sandbox/scripts/port.sh" build --base "$work/port.conf" --modules "$m"
 grep -q 'is not in PARTITIONS of devices/y2s/device.conf' "$work/failure.log"
-echo 'OK: REQUIRES= by device.conf hardware keys, PARTITIONS refusal'
+echo 'OK: REQUIRES= by device.conf hardware keys and the HyperOS donor, PARTITIONS refusal'
 # Build directory: cleaned when the module changes.
 printf '# change\n' >> "$m/product/Uses disabled/apply.sh"
 B

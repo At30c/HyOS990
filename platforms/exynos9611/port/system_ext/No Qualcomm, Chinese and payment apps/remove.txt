@@ -26,3 +26,9 @@ app/NtnSatApp
 # China-only: virtual SIM core and car digital key (NFC, China).
 app/VsimCore
 app/digitalkey
+# rodin (MediaTek donor, 27/12/2026), MediaTek-only: picture tuning of MediaTek display engines (MiraVision), the
+# MediaTek engineer mode and voice unlock on the MediaTek voice wake-up hardware. The MediaTek telephony apps stay
+# until telephony is tested on the Samsung RIL.
+app/MiraVision
+app/EngineerMode
+priv-app/VoiceUnlock

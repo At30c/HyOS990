@@ -51,3 +51,7 @@ app/remotesimlockservice
 app/uimgbaservice
 app/uimremoteclient
 app/uimremoteserver
+# rodin (MediaTek donor under test since 27/12/2026): the wallet under its rodin name, and the MediaTek-only game AI
+# service (154 MB). The Qualcomm entries above are absent there (warnings only).
+data-app/MIpay
+app/MiGameService_GameAI_MTK

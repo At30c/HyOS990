@@ -1,4 +1,4 @@
-# Values replaced in product/etc/device_features/mist.xml. Format: name=value, name=[a,b] for arrays, -name removes.
+# Values replaced in product/etc/device_features/mist.xml (donor mist). Format: name=value, name=[a,b] for arrays, -name removes.
 # Every name must already exist in the donor file (the module fails otherwise). Checked on the M21s on 21/12/2026.
 # 60 Hz Super AMOLED panel: without support_max_fps (and its smart_fps_value) Settings drops the refresh rate
 # option (owner's choice on 21/12/2026; the other fps keys stay as in the donor).

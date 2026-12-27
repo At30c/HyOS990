@@ -15,3 +15,5 @@ priv-app/MIUIPersonalAssistantPhoneOS4
 priv-app/MIUIQuickSearchBox
 # Overlay of the PowerInsight app removed from system_ext.
 overlay/MiuiPowerInsightOverlay.apk
+# rodin (27/12/2026): Milink under its rodin name (com.milink.service, 69 MB).
+app/MiLinkOS4Cn

@@ -8986,3 +8986,16 @@ before, none after); `tests/test_build.sh` passes.
 - Owner's environment (26/12): the Kingston SATA disk became NTFS `D:` and holds the WSL distribution
   (`D:\WSL\HyOS990`, moved with `wsl --manage --move`), so `out/` is a plain folder on its ext4 again, without the
   log-on mount (`hyos990-out-mount.service` disabled); `.wslconfig` `vmIdleTimeout=1800000`. docs/windows-wsl2.md (State).
+
+## 27/12/2026 — Modules per HyperOS donor (REQUIRES=DONOR=), rodin first-stage init
+
+- Reason: the owner asked to rework the Galaxy M21s starting from the base, testing a MediaTek donor (rodin, Redmi
+  Turbo 4 China) instead of mist, CN only (the Global ROMs carry far more bloatware).
+- `scripts/port.sh`: `REQUIRES=DONOR=<codename>` matches the codename of the platform's HyperOS donor (`DEVICE` of
+  `HYPEROS_CONFIG`, through `hyos_donor_value`), so a platform can switch donors and keep the modules made for each
+  one. `tests/test_port.sh` checks it on y2s (nezha applies, mist does not); the port suite passed.
+- `scripts/hyperos_ramdisk.sh`: the mi_product avb patch of the Xiaomi first-stage init now maps each known init
+  (SHA-256) to its offset: nezha OS4.0.5.0 and mist OS4.0.7.0 at 0x1530a8, rodin OS4.0.5.0 at 0x16b178 (the same
+  `mov w19, #0xd401; movk w19, #4, lsl #16` building the /mnt/vendor/mi_product ext4 entry with avb=vbmeta, read
+  with the disassembler); the check covers both instructions (8 bytes). Ran on the rodin extraction: patched.
+- `docs/porting.md`: REQUIRES=DONOR= documented. Device side in devices/f41/AGENTS.md.

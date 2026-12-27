@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Replaces values in the donor device_features (mist.xml) with the ones in features.txt, so HyperOS
+# Replaces values in the donor device_features (<donor>.xml, the only file of etc/device_features) with the ones in
+# features-<donor>.txt (mist since 21/12/2026, rodin since 27/12/2026), so HyperOS
 # does not offer hardware the Galaxy M21s/F41 lacks (120 Hz, NFC, IR...). FeatureParser reads this file
 # in Settings, SystemUI and the framework. Only existing entries are changed: a missing name fails the
 # build, so a donor update cannot drop a change silently; "-name" removes an entry (absent is fine, so
@@ -8,10 +9,15 @@
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-xml="$HYOS_PARTITION_DIR/etc/device_features/mist.xml"
-[[ -f $xml ]] || fail "device_features missing: $xml"
+shopt -s nullglob
+xmls=("$HYOS_PARTITION_DIR"/etc/device_features/*.xml)
+(( ${#xmls[@]} == 1 )) || fail "expected one donor device_features file, found ${#xmls[@]} in $HYOS_PARTITION_DIR/etc/device_features"
+xml=${xmls[0]} donor=${xmls[0]##*/}
+donor=${donor%.xml}
+list="$here/features-$donor.txt"
+[[ -f $list ]] || fail "no feature list for the donor $donor: $list"
 mkdir -p -- "$HYOS_BUILD_DIR"
-tmp="$HYOS_BUILD_DIR/mist.xml"
+tmp="$HYOS_BUILD_DIR/$donor.xml"
 perl -e '
     use strict; use warnings;
     my ($list, $xml) = @ARGV;
@@ -39,5 +45,5 @@ perl -e '
         }
     }
     print $s;
-' "$here/features.txt" "$xml" > "$tmp" || fail 'could not apply features.txt'
+' "$list" "$xml" > "$tmp" || fail "could not apply ${list##*/}"
 cat -- "$tmp" > "$xml"

@@ -19,3 +19,5 @@ priv-app/AIService
 priv-app/MIUIAICR
 # Taplus screen content recognition (com.miui.contentextension).
 priv-app/MIUIContentExtension
+# rodin (27/12/2026): the same AI vision app under its rodin name.
+app/AiasstVision
