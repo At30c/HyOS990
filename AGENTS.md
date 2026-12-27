@@ -8999,3 +8999,8 @@ before, none after); `tests/test_build.sh` passes.
   `mov w19, #0xd401; movk w19, #4, lsl #16` building the /mnt/vendor/mi_product ext4 entry with avb=vbmeta, read
   with the disassembler); the check covers both instructions (8 bytes). Ran on the rodin extraction: patched.
 - `docs/porting.md`: REQUIRES=DONOR= documented. Device side in devices/f41/AGENTS.md.
+- Same day: `.github/workflows/build.yml` was S20+-only (nezha donor from blobs/nezha, the y2s LineageOS vendor, the rodin
+  camera blobs), so the first f41 run (52038214338) was cancelled before it downloaded nezha. The donor step now takes
+  nezha from its blob recipe and any other platform donor from `scripts/downloader.sh` with the platform's
+  HYPEROS_CONFIG (pinned VERSION); the vendor copy step follows the device's VENDOR_CATALOG/VENDOR_CODENAME; the rodin
+  camera blobs are fetched only when an enabled module of the device has BLOBS=rodin. y2slte keeps the same steps.

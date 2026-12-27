@@ -4,8 +4,10 @@
 # as a short-lived artifact; nothing is published. By At30c, GPL-3.0-or-later.
 #
 # Inputs from outside the repository, all fetched by the job:
-# - the HyperOS donor (nezha CN, the version of blobs/nezha), the LineageOS 24.0 vendor, the nezha global ROM (eSIM LPA) and the
-#   rodin ROM (camera blobs), from their official sources (scripts/downloader.sh, lineage_vendor.sh,
+# - the HyperOS donor of the device's platform (nezha CN, the version of blobs/nezha, for the S20+; the
+#   VERSION of the platform's HYPEROS_CONFIG otherwise, rodin CN on the Exynos 9611 since 27/12/2026), the
+#   device's LineageOS 24.0 vendor, the nezha global ROM (eSIM LPA) and the rodin ROM (camera blobs, only
+#   for a device whose modules use them), from their official sources (scripts/downloader.sh, lineage_vendor.sh,
 #   blobs.sh --local), and the other blob recipes of the device's modules (the stock S20+ 5G firmware
 #   of blobs/y2s from the Samsung server, for the face unlock); each extra ROM or firmware is deleted
 #   as soon as its files are taken;
@@ -141,10 +143,18 @@ jobs:
       # drops older versions, and a newer donor would change more than this build means to. blobs.sh
       # downloads that package (aria2c over the Xiaomi hosts, MD5 checked) and takes the nezha camera
       # blobs from it; the download stage of build.sh is skipped and the extraction uses that package.
-      - name: Donor (pinned by the nezha blob recipe) and its camera blobs
+      # Another platform donor (rodin on the Exynos 9611 since 27/12/2026) is pinned by VERSION in the
+      # platform's HYPEROS_CONFIG and comes from scripts/downloader.sh (aria2c over the Xiaomi hosts, MD5).
+      - name: Donor (nezha by its blob recipe, any other by its HyperOS config)
         run: |
-          bash scripts/blobs.sh fetch nezha --local
-          ls -la out/downloads/hyperos/nezha/
+          source scripts/dependencies.sh >/dev/null; source scripts/device.sh; hyos_load_device "$DEVICE"
+          donor=$(hyos_donor_value DEVICE)
+          if [[ $donor == nezha ]]; then
+              bash scripts/blobs.sh fetch nezha --local
+          else
+              bash scripts/downloader.sh hyperos download --config "$HYOS_PLAT_HYPEROS_CONFIG"
+          fi
+          ls -la "out/downloads/hyperos/$donor/"
           df -h out/ | tail -1
 
       # Nightlies leave the LineageOS mirror after a few weeks: a copy of an old pinned nightly is an asset
@@ -155,17 +165,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          name=$(sed -n 's/^HYOS_LINEAGE_VENDOR_VERSION=//p' scripts/dependencies.sh).zip
-          sum=$(sed -n 's/^HYOS_LINEAGE_VENDOR_SHA256=//p' scripts/dependencies.sh)
+          # The device's vendor entries (VENDOR_CATALOG: HYOS_LINEAGE_VENDOR for y2s/y2slte, HYOS_LINEAGE_VENDOR_F41).
+          source scripts/dependencies.sh >/dev/null; source scripts/device.sh; hyos_load_device "$DEVICE"
+          cat=$HYOS_DEV_VENDOR_CATALOG codename=$HYOS_DEV_VENDOR_CODENAME
+          name=$(sed -n "s/^${cat}_VERSION=//p" scripts/dependencies.sh).zip
+          sum=$(sed -n "s/^${cat}_SHA256=//p" scripts/dependencies.sh)
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
               -q ".[] | select(.draft) | .assets[] | select(.name == \"$name\") | .id" | head -1)
           if [[ -z $id ]]; then
               echo "::notice::$name is not kept in a draft release: the extract step downloads it from the LineageOS mirror"
               exit 0
           fi
-          mkdir -p out/downloads/lineage/y2s
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "out/downloads/lineage/y2s/$name"
-          echo "$sum  out/downloads/lineage/y2s/$name" | sha256sum -c
+          mkdir -p "out/downloads/lineage/$codename"
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "out/downloads/lineage/$codename/$name"
+          echo "$sum  out/downloads/lineage/$codename/$name" | sha256sum -c
 
       # The donor package stays: the package stage takes the HyperOS first-stage ramdisk from it
       # (scripts/hyperos_ramdisk.sh), and the runner keeps about 95 GB free after the extraction.
@@ -174,8 +187,16 @@ jobs:
           ./build.sh "$DEVICE" --from extract --to extract
           df -h out/ | tail -1
 
+      # Only for a device with an enabled module that uses them (the S20+ MIVI camera); the Exynos 9611 has
+      # none, and rodin is its donor anyway.
       - name: rodin camera blobs
         run: |
+          source scripts/dependencies.sh >/dev/null; source scripts/device.sh; hyos_load_device "$DEVICE"
+          dirs=(port "$HYOS_PLATFORM_DIR/port")
+          while IFS= read -r d; do [[ -z $d ]] || dirs+=("$d/port"); done <<< "$HYOS_DEVICE_LAYERS"
+          users=$(find "${dirs[@]}" -name module.conf -exec grep -lE '^BLOBS=(.* )?rodin( |$)' {} + 2>/dev/null |
+              while IFS= read -r c; do grep -q '^ENABLED=false' "$c" || echo "$c"; done)
+          if [[ -z $users ]]; then echo "No module of $DEVICE uses the rodin blobs."; exit 0; fi
           bash scripts/blobs.sh fetch rodin --local --prune
           df -h out/ | tail -1
 
