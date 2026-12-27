@@ -539,3 +539,24 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   - Local images stage (lz4hc,9, the Actions compression): product 3.07 GB, system 0.95, system_ext 0.91, vendor 0.17,
     mi_ext 0.13, system_dlkm 8.6 MB, odm 0.4 MB: 5.25 GB in all, 1.29 GB free in the 6.54 GB group (one slot: the
     other one is a virtual A/B snapshot on data).
+- 27/12/2026 — **Camera plan with the rodin donor (owner's request to record it)**. With rodin as the donor the
+  camera app (product), the MIVI framework and the camera libraries come from the same ROM (on the S20+ the system is
+  nezha and the camera rodin); 242 of the 244 files of `blobs/rodin` (OS4.0.4.0) equal the f41 donor's (OS4.0.5.0).
+  Three problems remain, none solved by the donor:
+  - **Space**: f41 ships the LineageOS ODM, not rodin's (1.2 GB: `odm/lib64` 714 MB, `odm/etc/camera` 264 MB), and
+    the images leave 1.29 GB free in super. The ArcSoft libraries alone are 481 MB; the RAW ones (`hdr_raw` 75 MB,
+    `raw_sr` 74, `turbo_fusion_raw_super_night` 50, `portrait_hdr_raw` 80: ~280 MB) need a RAW → YUV step and the most
+    memory: left out on f41. The YUV-only set (beauty, ultra wide undistort, deblur, filter, watermark) should be about
+    150-200 MB; the MediaTek APU models never go in (no APU).
+  - **Adapter**: `libmicamera_adapter` is written over the Exynos 990 Samsung HAL3; f41 has the LineageOS 9611 vendor
+    HAL (other sensors, ids, formats). Plan: move what differs per device (camera ids and Xiaomi roles, formats, sizes,
+    session keys) into `hyos_micam.conf`, so one adapter serves the 990 and the 9611. To check first: what the f41 HAL
+    exposes (RAW or not, output sizes, reprocessing), and whether the 9611 scaler and JPEG blocks take the S20+ MSCL and
+    SMFC clients (otherwise the CPU paths).
+  - **RAM and GPU**: 4 GB and a Mali-G72. A 4 GB profile: the app's own per-device feature switches turn off the modes
+    f41 cannot run (so they are not offered), fewer frames in the multi-frame modes, plugins loaded only by the mode that
+    uses them. OpenCL kernels build at run time, so "tuned for the G77" should mean speed, not refusal: each plugin is
+    measured on the phone; what runs badly stays out or falls back to the CPU.
+  - Order: (1) the shared adapter, with preview, photo and video through MIVI on f41 (the S20+ milestone of 06/12);
+    (2) the YUV post-processing, one plugin at a time, measuring memory on the phone; (3) the RAW plugins only once the
+    S20+ Raw2Yuv is in the photo path (shared work). First the rodin build has to boot on f41.
