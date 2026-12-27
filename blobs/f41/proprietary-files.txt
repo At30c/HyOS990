@@ -14,6 +14,9 @@ ba44de9ca5533012f6fbb40f996f2ac7c2f4509439329334f38396908a4fe1f4  vendor/lib64/l
 5a2d6fd0e721d8fc01fb31bb504ae7e94d705c64107d4e3a4203da365e3c788c  vendor/lib64/vendor.samsung.hardware.biometrics.face@2.0.so
 4db7a2924ee9972a96b3642c1eac0f67cc85b0610ca8bb7e5e51b23b69a5795b  vendor/lib64/android.hardware.biometrics.face@1.0.so
 99ad9896cdc58602d1e9272ea7ce31cf6e3b81cf08cd4ccf631ec1f5296b73fa  vendor/lib64/libcamera2ndk_vendor.so
+# The HIDL memory allocator interface library (the enrollment preview frames are HIDL shared memory); this
+# vendor has android.hidl.memory@1.0 only. libhidlmemory and android.hidl.memory.token@1.0 come from the VNDK APEX.
+73e880c177ee1cee009544dd8f19d6444f5dd91e18903c555797df3c6b73b807  vendor/lib64/android.hidl.allocator@1.0.so
 # Stock vendor policy, contexts and manifest: read for the hal_face_default grants and the HAL manifest entry.
 aaa037c4f681b2f04ae748ec8dbbacb7b9a2eeb69b62dc91d0bd674af3aa55ad  vendor/etc/selinux/vendor_sepolicy.cil
 0285f36d8effec7864bd3c468af35ac0f17944cd4b4fb4230b50fd85f7e193f8  vendor/etc/selinux/vendor_file_contexts
