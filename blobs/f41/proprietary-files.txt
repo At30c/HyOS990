@@ -1,2 +1,30 @@
 # HyOS990: stock F415FXXS3CXD1 files for the Samsung face unlock of the M21s/F41, as "<sha256>  <image
-# path>" (sha256sum format). Empty until the first scan (scripts/blobs.sh scan f41 on GitHub Actions).
+# path>" (sha256sum format; the system image is system-as-root). Hashes from scripts/blobs.sh scan f41
+# (Actions run 52128359400, 27/12/2026). The SEC_FR trusted app of this firmware is the one the LineageOS
+# f41 vendor ships (/vendor/tee/00000000-0000-0000-0000-5345435f4652, SHA-256 414e8e20…), so the HAL and
+# the TA speak the same version.
+# Face HAL: the HIDL service (vendor.samsung.hardware.biometrics.face@2.0::ISehBiometricsFace, which
+# extends android.hardware.biometrics.face@1.0::IBiometricsFace), its rc, its engine, the HIDL interface
+# libraries (this vendor carries face@1.0 itself) and the vendor camera NDK.
+84983174b5bbe5dbe03a0529396a12ee7f09ff496a61a4d05d8a03a355ca758a  vendor/bin/hw/vendor.samsung.hardware.biometrics.face@2.0-service
+6bb4bfe7682434019367951301a851e2ec331037484d5313a09c81289b26b247  vendor/etc/init/vendor.samsung.hardware.biometrics.face@2.0-service.rc
+fffc8e1f5c8b86e31e26073d2a0bb27b7350a695c420b5975c950fb07c2edc7e  vendor/lib64/libFaceService.so
+ba44de9ca5533012f6fbb40f996f2ac7c2f4509439329334f38396908a4fe1f4  vendor/lib64/libsecfr_engine.so
+0e61a392482f4074e84b78b609f5aa9d8526685aab2080130b1031ff6118cba8  vendor/lib64/libsecfr_model.so
+5a2d6fd0e721d8fc01fb31bb504ae7e94d705c64107d4e3a4203da365e3c788c  vendor/lib64/vendor.samsung.hardware.biometrics.face@2.0.so
+4db7a2924ee9972a96b3642c1eac0f67cc85b0610ca8bb7e5e51b23b69a5795b  vendor/lib64/android.hardware.biometrics.face@1.0.so
+99ad9896cdc58602d1e9272ea7ce31cf6e3b81cf08cd4ccf631ec1f5296b73fa  vendor/lib64/libcamera2ndk_vendor.so
+# Stock vendor policy, contexts and manifest: read for the hal_face_default grants and the HAL manifest entry.
+aaa037c4f681b2f04ae748ec8dbbacb7b9a2eeb69b62dc91d0bd674af3aa55ad  vendor/etc/selinux/vendor_sepolicy.cil
+0285f36d8effec7864bd3c468af35ac0f17944cd4b4fb4230b50fd85f7e193f8  vendor/etc/selinux/vendor_file_contexts
+549b8c1f87a0f3c70e12584f433bdbd1ee2be5e366bdd46edbcb2ac177f77f01  vendor/etc/selinux/vendor_hwservice_contexts
+fddd5d2aa90621b524b0d36997db21f4d1f2fd638b1f221de93825aec299ba56  vendor/etc/vintf/manifest.xml
+# HIDL camera service interface libraries libcamera2ndk_vendor links (system; installed in the vendor).
+371c18176d24db12b0cce2c36c99d39dfba1503f987be47242772ee234a04057  system/system/lib64/android.frameworks.cameraservice.common@2.0.so
+656f6d14ee98afa09478b8f021b33654319fb50e1d5d01c35b433eb5bd28eca1  system/system/lib64/android.frameworks.cameraservice.device@2.0.so
+865a0070885cc7d6906162f51767ca7b5a872120dae14e64432ed1456a307cc3  system/system/lib64/android.frameworks.cameraservice.device@2.1.so
+36ff57397e16ea6d633074ff9b586136840d969a9a4e5adf2163acf1ad08514d  system/system/lib64/android.frameworks.cameraservice.service@2.0.so
+061907bcaac270b72755385f121d2a1c257828e1ec018523294d33a681313f43  system/system/lib64/android.frameworks.cameraservice.service@2.1.so
+907fd7dabad24e03b3a1cd729764076c15edd05105292f94649b6f7dcc268f2d  system/system/lib64/android.frameworks.cameraservice.service@2.2.so
+# The VNDK of this firmware (Android 12): the face HAL ABI of libstagefright_foundation (see the S20+ layer 3).
+f6db058c115a8330cf5c8bec4255073e6539a0905c06ffd5133d77077d346b1a  system/system/apex/com.android.vndk.current.apex
