@@ -59,8 +59,9 @@ if ($apk eq 'AospFrameworkResOverlay') {
     # config_biometric_sensors lists no fingerprint: the LineageOS fingerprint HAL is AIDL (V4), which
     # FingerprintService finds by itself; the HIDL sensor (Samsung vendor, removed 29/11/2026) made it
     # retry fingerprint@2.1 in a loop (~47k NoSuchElementException in 6 min, 27/11/2026). With
-    # FACE_UNLOCK=samsung (vendor/Samsung face unlock) it lists the Samsung face HAL, which is HIDL and
-    # driven only from this list: sensor 1, modality 8 (face), strength 255 (weak, as on the stock S20+).
+    # FACE_UNLOCK=samsung (the stock Samsung face HAL) it lists that HAL, which is HIDL and driven only from
+    # this list: sensor 1, modality 8 (face), strength 255 (weak, as on the stock S20+). FACE_UNLOCK=hyos
+    # (27/12/2026): the HyOS990 face HAL is AIDL, found by itself too: no entry.
     my $xml;
     my $output;
     # Color modes without BOOSTED (1). The common Xiaomi overlay (FrameworksResCommon_Sys) lists

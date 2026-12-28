@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # HyOS990: builds the HyOS990 face HAL (modules/exynos990/face/hal, docs/face-hal.md): an AIDL IFace V4 service
 # that drives the Samsung face engine (libFaceService.so) in process, with the pinned NDK and the build-tools 37
-# AIDL generator, against the vendor of the port (which must already carry the Samsung face files: run the
-# patches stage with FACE_UNLOCK=samsung first). By At30c, GPL-3.0-or-later.
+# AIDL generator, against the vendor of the port and the Samsung face files the vendor face module of the device
+# installs (--extra-libs, searched first). By At30c, GPL-3.0-or-later.
 set -Eeuo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"

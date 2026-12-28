@@ -9132,3 +9132,10 @@ progress) and the Xiaomi code 19 is sent as the steps of the HyperOS Settings en
 `persist.vendor.miface.info.enroll_version` other than 1). The engine's positions already match Settings
 (`convertAndroidFaceCodeToMiFaceCode`/`updateFaceHelpInfo` read from its `NewMultiFaceEnrollFragment`). Tested on the
 M21s with the HAL bound live; details in `docs/face-hal.md`.
+
+## 27/12/2026 — S20+ face unlock on the HyOS990 face HAL
+
+`devices/y2s/device.conf` switches to `FACE_UNLOCK=hyos`, so no device installs `port/system/Samsung face unlock in
+the framework` any more (it stays until the S20+ test). `scripts/face_hal_build.sh` documents that the device face
+module passes its Samsung libraries with `--extra-libs`. Checks and pending items in `docs/face-hal.md` ("S20+") and
+`devices/y2slte/AGENTS.md`.

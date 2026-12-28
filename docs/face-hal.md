@@ -96,8 +96,8 @@ buffer and posts it. The engine calls `sehOnPreviewFrame` synchronously: on the 
 2. HAL code (done): `modules/exynos990/face/hal` (service, `Engine`, `Face`, `Session`, `Preview`).
 3. Port, M21s (done): `devices/f41/port/vendor/Samsung face unlock` with `FACE_UNLOCK=hyos` installs the HAL instead of
    the Samsung service (VINTF AIDL fragment, rc in `hal_face_default`); no framework module, no face sensor entry.
-4. Tests on the M21s (done, below), then the S20+ (2PD configuration through the same engine; `FACE_UNLOCK=hyos` in
-   the y2s module and the SELinux of the preview), then `port/system/Samsung face unlock in the framework` goes.
+4. Tests on the M21s (done, below), then the S20+ (switched on 27/12/2026, not tested on the device yet: see "S20+"
+   below), then `port/system/Samsung face unlock in the framework` goes.
 
 ## M21s test (27/12/2026)
 
@@ -138,3 +138,17 @@ engine loads in the HAL process: TEEGRIS SEC_FR TA 2.1.1.3 opened, security leve
 - Harmless: the HyperOS system libraries in the HAL process read `persist.sys.*` and `vendor.display.*`/`vendor.gpp.*`
   properties and look up `vendor.perfservice` (denied, defaults used); libbinder warns that the thread pool was not
   started before `addService`.
+
+## S20+ (27/12/2026, not tested on the device)
+
+`devices/y2s/device.conf` has `FACE_UNLOCK=hyos` (y2slte inherits it): `devices/y2s/port/vendor/Samsung face unlock`
+installs the engine of blobs/y2s (G986BXXSNHYB1) as before (libsecfr_foundation, the `ro.vendor.hyos.face_dev`
+patch of libsecfr_model for the RGB + 2PD configuration, the secure camera provider of `modules/exynos990/seccam`) and
+this HAL instead of the stock HIDL service; its SELinux gets the preview rules of the M21s (system/platform app
+binder and fds, the SurfaceFlinger and composer fences) and loses the `ISehBiometricsFace` hwservice context. The
+S20+ `libFaceService.so` exports the same `android::FaceService` API as the F415F one (127 symbols; only the internal
+`sendTemplate` differs) and its interface library the same 70 callback symbols; the HAL built against the S20+
+libraries with every symbol resolved, and the module's `apply.sh` ran on a copy of the LineageOS vendor policy
+(compiled with `secilc`). The S20+ keeps a face enrolled through the HIDL service in the HIDL list, so the first
+boot removes it: enroll again. Untested: the 2PD frames through the HAL, the preview orientation of the S20+
+front camera.

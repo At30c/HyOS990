@@ -1147,3 +1147,11 @@ newest last.
   (`/data/adb/modules/hyos_hwcgroup_test`, a bind mount of the patched library; it skips itself once the vendor library
   is the patched one) and a reboot: 60/120 Hz and FHD+/QHD+ switch the panel modes. The test module stays on the phone
   until an image carries the fix; delete it then.
+- 27/12/2026 — **Face unlock moved to the HyOS990 AIDL face HAL** (owner: switch the S20+ after the M21s
+  test). `FACE_UNLOCK=hyos` in `devices/y2s/device.conf`; `vendor/Samsung face unlock` keeps the S20+ engine, the
+  libsecfr_foundation and libsecfr_model changes and the secure camera provider, installs the HAL
+  (`scripts/face_hal_build.sh` with the module's libraries) instead of the stock HIDL service, and adds the preview
+  rules to its SELinux; `port/system/Samsung face unlock in the framework` and the face sensor entry of
+  `product/Stock display calibration` are no longer installed. Checked off the device: the S20+ libFaceService has
+  the same API (`docs/face-hal.md`, "S20+"), the HAL links against the S20+ libraries, the SELinux step runs and the
+  policy compiles. Not tested on the phone; the face enrolled through the HIDL service is removed at the first boot.
