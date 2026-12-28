@@ -9159,3 +9159,12 @@ unlock). Checks: `perl -c` of both `resources.pl`, `bash -n` of the SehLights `c
 y2slte (95 modules) and f41 (77 modules), each with `vendor/Samsung face unlock`. No build: the deleted module and
 branches were already off on both devices, so the output does not change. History of the HIDL path in
 `docs/face-unlock.md`, the HAL in `docs/face-hal.md`.
+
+## 28/12/2026 — Exynos 990 instruction set for donor choice
+
+The Exynos 990 (M5, A76, A55) runs ARMv8.2 + LSE + RCpc + dot product + FP16, unlike the ARMv8.0 Exynos 9611, so both
+the Qualcomm missi systems (runtime-dispatched atomics) and the MediaTek ones (built for Cortex-A55, inline LSE and
+`ldapr`) run on it. LLVM's `exynos-m5` model lacks RCpc, but the LineageOS vendor of the S20+ carries thousands of
+inline `ldapr` in daemons that run on every core. A scan of the rodin (MediaTek) and nezha (Qualcomm) HyperOS 4
+systems for anything newer (SVE/SME, i8mm, bf16, RCpc2, PAC, MTE, MOPS...) found the same runtime-dispatched code in
+both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.

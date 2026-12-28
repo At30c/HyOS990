@@ -1159,3 +1159,20 @@ newest last.
   `HyOS990_S20Plus_20261228.zip` in the Drive folder, installed by the owner through OrangeFox). Owner test: enrollment
   with the live preview, the ring and unlock work. The HIDL path left the repository the same day (root `AGENTS.md`:
   the `services.jar` module and the face sensor entry of `product/Stock display calibration`).
+- 28/12/2026 — **Donor ISA check for the Exynos 990** (owner: look for a donor closer to the S20+ in performance and
+  hardware, and avoid the M21s SIGILL). The three core types expose ARMv8.2 + LSE + RCpc (`ldapr`) + dot product +
+  FP16 + AES/SHA1/SHA2 + CRC32, and nothing newer (no SVE/SME, i8mm, bf16, RCpc2 `ldapur`, JSCVT, FCMA, SHA3, FHM,
+  non-hint PAC, MTE, MOPS). LLVM's `exynos-m5` model has no RCpc (the clang 14 assembler refuses `ldapr` for it), but
+  the LineageOS 24.0 vendor the S20+ runs (`ro.bionic.cpu_variant=cortex-a55`) carries 3,837 inline `ldapr` in 175 of
+  its 546 64-bit binaries, vendor libbinder (80) and libutils (61), the HWC3 composer, the power HAL and
+  wpa_supplicant among them (`out/analysis/s20-vendor-isa/ldapr.tsv`), and the rodin MIVI camera libraries
+  (libmicamera_hal_core 132) run at 4K60: the M5 cores execute RCpc. So a MediaTek system built for Cortex-A55, which
+  killed the ARMv8.0 Exynos 9611, runs here. Full scan of every 64-bit ELF in system and system_ext for instructions
+  beyond that set (clang 14 llvm-objdump with every extension it knows, classifier self-tested): rodin OS4.0.5.0
+  (MediaTek, 1,729 files, 102 findings) and nezha OS4.0.7.0 from the 0.4.4 package (the system this phone runs, 1,906
+  files, 111 findings) have the same files in the same categories (bionic MOPS/SME/MTE helpers, libyuv and libjxl
+  `_I8MM`/`N_SVE2_128` variants, libcrypto, libstagefright), all runtime-dispatched or dead on this phone, and init
+  has none; rodin adds only MediaTek NeuroPilot/TFLite libraries (`libtflite_mtk`, `libneuronusdk_adapter`). Results
+  in `out/analysis/s20-donor-isa/`. Still to check for a new donor: the native libraries of its product apps. Visual
+  level of the candidates (HyperOS 4 builds): nezha V1 6/6 and V2 4/4/4 (ULTRA, the highest), amethyst V1 3/3 and V2
+  2/2/2 with background blur unsupported, rodin V1 4/4 and V2 2/2/2.
