@@ -9139,3 +9139,9 @@ M21s with the HAL bound live; details in `docs/face-hal.md`.
 the framework` any more (it stays until the S20+ test). `scripts/face_hal_build.sh` documents that the device face
 module passes its Samsung libraries with `--extra-libs`. Checks and pending items in `docs/face-hal.md` ("S20+") and
 `devices/y2slte/AGENTS.md`.
+
+## 27/12/2026 — Heimdall in the tests group
+
+`scripts/dependencies.sh`: `heimdall` (apt `heimdall-flash`) joins group 5 for device tests in Download mode. In WSL
+it reached the M21s through usbipd-win but failed at the PIT download (`devices/f41/AGENTS.md`); Odin on Windows
+is the tested path for the recovery packages.

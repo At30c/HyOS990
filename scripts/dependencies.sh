@@ -108,8 +108,9 @@ HYOS_HYPEROS=(jq yq)
 HYOS_EXTRACT=(lz4 simg2img lpunpack tar gzip head tail stat pgrep readlink sleep od fsck.erofs dump.erofs
     fuse2fs erofsfuse fusermount3 mountpoint getfattr find df du awk sort sed cut id tr sha256sum mktemp
     perl xz bzip2 nproc)
-# Group 5 — Tests: tools used only by the suites in tests/.
-HYOS_TESTS=(zip lpmake fsck.f2fs dump.f2fs debugfs e2fsck gcc g++ awk secilc)
+# Group 5 — Tests: tools used by the suites in tests/ and by device tests (heimdall: partitions written in
+# Samsung Download mode, as Odin does with a package; the phone attached to WSL with usbipd-win).
+HYOS_TESTS=(zip lpmake fsck.f2fs dump.f2fs debugfs e2fsck gcc g++ awk secilc heimdall)
 # Group 6 — Kernel: ExtremeKRNL's original Android Clang/LLVM package and
 # build utilities. The system clang does not replace android-clang.
 HYOS_KERNEL=(android-clang ccache extreme-mkbootimg extreme-mkdtimg curl tar gzip xargs cpio zip date sed cmp
@@ -324,7 +325,7 @@ declare -A HYOS_APT=(
     [mke2fs]=e2fsprogs [truncate]=coreutils
     [fsck.f2fs]=f2fs-tools [dump.f2fs]=f2fs-tools
     [sudo]=sudo [fuse2fs]=fuse2fs [erofsfuse]=erofsfuse [fusermount3]=fuse3
-    [mountpoint]=util-linux [getfattr]=attr [secilc]=secilc
+    [mountpoint]=util-linux [getfattr]=attr [secilc]=secilc [heimdall]=heimdall-flash
     [find]=findutils [df]=coreutils [du]=coreutils [awk]=mawk [sort]=coreutils [sed]=sed [comm]=coreutils
     [cut]=coreutils [id]=coreutils [tr]=coreutils [dirname]=coreutils [touch]=coreutils [uuidgen]=uuid-runtime
     [bc]=bc [flex]=flex [bison]=bison [make]=make [g++]=g++ [nproc]=coreutils

@@ -795,3 +795,15 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   the ring filling during the enrollment and no "couldn't see your face clearly". New denials, harmless: the HyperOS
   libraries in the HAL process `getattr` the `/mi_ext/product/etc/cust_features` files, Settings reads the HAL's
   process files.
+- 27/12/2026 — **OrangeFox Odin package for the M21s** (owner: for the alpha post): `OrangeFox_f41_recovery.tar`
+  (SHA-256 `dd9120d8…`), laid out as the S20+ one: `recovery.img` (OrangeFox_f41 run 51040321553 of 22/12,
+  `e097e97b…`), `vbmeta.img` (the one the HyOS990 package flashes, `287c5553…`: unsigned, flags 1; this bootloader
+  refuses flags 3, see `scripts/patch_vbmeta.sh`) and `cache.img`, sparse: ext4 of 51200 blocks (the 200 MiB
+  `cache`; `mke2fs -t ext4 -b 4096 -L cache -O ^metadata_csum,^64bit,^orphan_file,^metadata_csum_seed,uninit_bg -m 0`,
+  then `debugfs -w`: `/recovery` 1000:2001 0770 with `command` 0:0 0644 = `--data_resizing` / `--delete_apn_changes`,
+  the bytes of the S20+ package; `img2simg`), packed with `tar --format=ustar --owner=0 --group=0`. Owner test: Odin
+  on Windows, AP slot, Auto Reboot: the phone booted straight into OrangeFox. In the Drive folder with
+  `OrangeFox_f41_recovery.img`, both in its SHA256SUMS. Heimdall 2.1.0 in WSL (the phone attached with usbipd-win)
+  detected the phone in Download mode but failed to download the PIT ("Failed to receive PIT file size") and then the
+  handshake (-7) until the phone was restarted; nothing was written. The /cache contents before the test are in
+  `C:\Users\Ats0c\HyOS990\backups\m21s-cache-20261227\` (Odin replaced the partition).
