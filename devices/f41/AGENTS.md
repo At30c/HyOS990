@@ -807,3 +807,6 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   detected the phone in Download mode but failed to download the PIT ("Failed to receive PIT file size") and then the
   handshake (-7) until the phone was restarted; nothing was written. The /cache contents before the test are in
   `C:\Users\Ats0c\HyOS990\backups\m21s-cache-20261227\` (Odin replaced the partition).
+- 28/12/2026 — After the S20+ test of the face HAL, the `FACE_UNLOCK=samsung` branch of `product/Panel calibration`
+  (face sensor entry `1:8:255`) and `port/system/Samsung face unlock in the framework` were deleted (root
+  `AGENTS.md`). This device was already on `FACE_UNLOCK=hyos`, so its images do not change.

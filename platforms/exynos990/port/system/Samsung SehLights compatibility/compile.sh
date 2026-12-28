@@ -129,8 +129,8 @@ printf -- '- Rebuilding services.jar with SehLights...\n' >&2
 apktool b -q --copy-original -o "$out_jar" "$work" >&2
 "$HYOS_SIGN_APK" align "$out_jar" 2>/dev/null || fail 'services.jar alignment failed.'
 classes_after=$("$ROOT/scripts/dex_info.sh" "$out_jar" --classes)
-# HyosSehLights and HyosTouchPower (HyosFodTouch and its Action left on 02/12/2026); the face unlock classes moved to
-# port/system/Samsung face unlock in the framework on 27/12/2026.
+# HyosSehLights and HyosTouchPower (HyosFodTouch and its Action left on 02/12/2026); the face unlock classes moved out
+# on 27/12/2026 and were deleted on 28/12/2026 (HyOS990 face HAL, docs/face-hal.md).
 added=2
 (( classes_after == classes_before + added )) || \
     fail "Rebuild: expected $((classes_before + added)) classes, got $classes_after."

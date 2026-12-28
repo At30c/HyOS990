@@ -1155,3 +1155,7 @@ newest last.
   `product/Stock display calibration` are no longer installed. Checked off the device: the S20+ libFaceService has
   the same API (`docs/face-hal.md`, "S20+"), the HAL links against the S20+ libraries, the SELinux step runs and the
   policy compiles. Not tested on the phone; the face enrolled through the HIDL service is removed at the first boot.
+- 28/12/2026 — **Face unlock on the HyOS990 AIDL face HAL tested** (Actions run 52193131423, commit `5938159`,
+  `HyOS990_S20Plus_20261228.zip` in the Drive folder, installed by the owner through OrangeFox). Owner test: enrollment
+  with the live preview, the ring and unlock work. The HIDL path left the repository the same day (root `AGENTS.md`:
+  the `services.jar` module and the face sensor entry of `product/Stock display calibration`).

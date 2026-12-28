@@ -1,5 +1,10 @@
 # Face unlock on the Exynos 990 (research and draft, 24/12/2026)
 
+> Superseded: since 27/12/2026 face unlock runs on the HyOS990 AIDL face HAL (`docs/face-hal.md`), tested on the M21s
+> and the S20+. The HIDL path this file describes (the `FACE_UNLOCK=samsung` value, the `config_biometric_sensors`
+> face entry and `port/system/Samsung face unlock in the framework`) was deleted on 28/12/2026; the file stays as the
+> research record.
+
 Owner's request (24/12/2026): face unlock through the hardware, researched and drafted, tested on the M21s during the
 owner's work hours. Nothing is built yet.
 

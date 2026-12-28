@@ -9145,3 +9145,17 @@ module passes its Samsung libraries with `--extra-libs`. Checks and pending item
 `scripts/dependencies.sh`: `heimdall` (apt `heimdall-flash`) joins group 5 for device tests in Download mode. In WSL
 it reached the M21s through usbipd-win but failed at the PIT download (`devices/f41/AGENTS.md`); Odin on Windows
 is the tested path for the recovery packages.
+
+## 28/12/2026 — HIDL face path removed
+
+The owner tested the HyOS990 face HAL on the S20+ (Actions image of `5938159`, run 52193131423): enrollment with the
+live preview, the ring and unlock work, as on the M21s. With both devices on `FACE_UNLOCK=hyos`, the Samsung HIDL path
+is gone: `port/system/Samsung face unlock in the framework` (the `services.jar` changes: the `AuthService$Injector`
+fingerprint configuration, the HIDL face adapter fixes and `HyosSehFace`) is deleted, and so are the `samsung` branches
+that added the face sensor (`config_biometric_sensors` `1:8:255`) in `devices/y2s/port/product/Stock display
+calibration/resources.pl` and `devices/f41/port/product/Panel calibration/resources.pl`; the `device.conf` comments and
+the SehLights `compile.sh` comment say so. `hyos` is now the only `FACE_UNLOCK` value (without the key there is no face
+unlock). Checks: `perl -c` of both `resources.pl`, `bash -n` of the SehLights `compile.sh`, `scripts/port.sh plan` for
+y2slte (95 modules) and f41 (77 modules), each with `vendor/Samsung face unlock`. No build: the deleted module and
+branches were already off on both devices, so the output does not change. History of the HIDL path in
+`docs/face-unlock.md`, the HAL in `docs/face-hal.md`.

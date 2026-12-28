@@ -6,7 +6,7 @@ own AIDL face HAL, so the HyperOS framework drives face unlock the way it drives
 
 ## What goes away
 
-Framework (`port/system/Samsung face unlock in the framework`, all of it):
+Framework (`port/system/Samsung face unlock in the framework`, all of it; deleted on 28/12/2026):
 - `AuthService$Injector.getFingerprintConfiguration` keeping only modality 2: the face entry in
   `config_biometric_sensors` is gone (AIDL HALs are found through their VINTF declaration), so the HIDL fingerprint
   instance that entry dragged in is never created;
@@ -96,8 +96,8 @@ buffer and posts it. The engine calls `sehOnPreviewFrame` synchronously: on the 
 2. HAL code (done): `modules/exynos990/face/hal` (service, `Engine`, `Face`, `Session`, `Preview`).
 3. Port, M21s (done): `devices/f41/port/vendor/Samsung face unlock` with `FACE_UNLOCK=hyos` installs the HAL instead of
    the Samsung service (VINTF AIDL fragment, rc in `hal_face_default`); no framework module, no face sensor entry.
-4. Tests on the M21s (done, below), then the S20+ (switched on 27/12/2026, not tested on the device yet: see "S20+"
-   below), then `port/system/Samsung face unlock in the framework` goes.
+4. Tests (done): the M21s and the S20+ (below). `port/system/Samsung face unlock in the framework`, the face sensor
+   entries of the `samsung` value and the value itself were deleted on 28/12/2026.
 
 ## M21s test (27/12/2026)
 
@@ -139,7 +139,7 @@ engine loads in the HAL process: TEEGRIS SEC_FR TA 2.1.1.3 opened, security leve
   properties and look up `vendor.perfservice` (denied, defaults used); libbinder warns that the thread pool was not
   started before `addService`.
 
-## S20+ (27/12/2026, not tested on the device)
+## S20+ (27/12/2026, tested on 28/12/2026)
 
 `devices/y2s/device.conf` has `FACE_UNLOCK=hyos` (y2slte inherits it): `devices/y2s/port/vendor/Samsung face unlock`
 installs the engine of blobs/y2s (G986BXXSNHYB1) as before (libsecfr_foundation, the `ro.vendor.hyos.face_dev`
@@ -150,5 +150,10 @@ S20+ `libFaceService.so` exports the same `android::FaceService` API as the F415
 `sendTemplate` differs) and its interface library the same 70 callback symbols; the HAL built against the S20+
 libraries with every symbol resolved, and the module's `apply.sh` ran on a copy of the LineageOS vendor policy
 (compiled with `secilc`). The S20+ keeps a face enrolled through the HIDL service in the HIDL list, so the first
-boot removes it: enroll again. Untested: the 2PD frames through the HAL, the preview orientation of the S20+
-front camera.
+boot removes it: enroll again.
+
+Tested on 28/12/2026 in the Actions image of `5938159` (run 52193131423, `HyOS990_S20Plus_20261228.zip`, installed
+by the owner through OrangeFox): the owner reported everything working, enrollment with the live preview, the ring
+and unlock, so the RGB + 2PD frames reach the engine through the HAL as with the HIDL service. With both devices on
+the HAL, the HIDL path was deleted the same day (the `services.jar` module, the `config_biometric_sensors` face
+entries of `Stock display calibration` and `Panel calibration`, and the `samsung` value of `FACE_UNLOCK`).
