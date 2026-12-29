@@ -1232,3 +1232,20 @@ newest last.
   `set_grip_data,1,60,200,200,1600` was written live to the sec_ts cmd node (accepted, the owner confirmed
   that touches near both edges were ignored), then `set_grip_data,1,60,0,0,0`; the USB link dropped once
   in between. Modules and HAL in the root AGENTS; the Settings option waits for a build.
+- 29/12/2026 — **0.4.5 built locally** (owner's request: build on the PC, incremental from the 0.4.4 the
+  phone runs). Started at commit `c9bd020` in a visible window:
+  - Steps: 0.4.4 base from the Actions run 52193131423 full OTA (`scripts/ota_base.sh --zip`, the 8 images
+    matching that build's hashes, `ro.hyos.timestamp` 1798421246 checked on the phone), then deps, nezha,
+    extract, blobs, kernel, port, images and package.
+  - The scripts changed during the run (`31f0b2a`, `b2bcfa5`, `84dd4d5`) were swapped by atomic rename.
+    The port had already applied the LPA through `lpa_global.sh`; the new blob path gives the same bytes.
+  - First local S20+ build, everything downloaded from zero (~37 GB). Recovery ZIP at 16:05.
+  - The OTA step filled the 223 GB D: drive with the WSL disk at 16:46 and the VM died. Recovered:
+    65 GB of reproducible data deleted, VHDX compacted 223 → 149 GB, OTA step rerun with a D: watchdog
+    (procedure in the maintainer notes). Done at 20:42.
+  - Outputs (SHA-256): recovery ZIP `HyOS990_S20Plus_20261229.zip` `4ab31f99…e5e3` (also in the Drive
+    folder); full OTA `HyOS990_y2slte_0.4.5_ota.zip` (5.9 GB) `9ce9139b…a00c`; incremental
+    `HyOS990_y2slte_0.4.5_from_0.4.4_ota.zip` (105.7 MB, `base_release=no`: only for devices on that
+    0.4.4 artifact) `15d8ed0e…2e2b`; kernel ZIP `7a3bf24f…6e33`.
+  - Contains the 29/12 fixes: kswapd watermark, GNSS orbit data, lock files and reference cell, eSIM
+    Settings switch, PWM switch hidden, edge suppression. Not installed yet.
