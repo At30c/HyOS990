@@ -62,7 +62,8 @@ with HYOS_ROOT_DIR (any layer depth).
                 ROMs, scripts/blobs.sh) the module uses: blobs in place (recipe and SHA-256) are used
                 as they are, missing ones are downloaded on this machine (HYOS_BLOBS_MODE=remote:
                 GitHub Actions), only the listed files extracted and stored with their SHA-256 in
-                out/blobs/<device>/ before compile.sh; their recipe is part of the module hash.
+                out/blobs/<device>/ before apply.sh and compile.sh; their recipe is part of the module
+                hash.
   files/        Tree copied over the partition root.
   remove.txt    One path per line, relative to the partition root, to delete.
   props.txt     "key=value" to set or "-key" to remove, applied to the partition's
@@ -697,6 +698,19 @@ stage_patches() {
     write_manifest
 }
 
+# fetch_blobs INDEX (29/12/2026): the BLOBS= of a module, before its apply.sh and its compile.sh. Blobs in
+# place (recipe, and every stored file against the SHA256SUMS made when they were stored) go on as they
+# are; otherwise the package is downloaded here, only the listed files extracted and stored with their
+# SHA-256. Never --prune: the donor's full extraction (the clean base the modules patch) must stay.
+# HYOS_BLOBS_MODE=remote: GitHub Actions instead.
+fetch_blobs() {
+    local b
+    for b in ${M_BLOBS[$1]}; do
+        bash "$ROOT/scripts/blobs.sh" fetch "$b" "--${HYOS_BLOBS_MODE:-local}" >&2 ||
+            fail "blobs of \"$b\" (module \"${M_PART[$1]}/${M_NAME[$1]}\") unavailable."
+    done
+}
+
 apply_module() { # apply_module INDEX POSITION: applies the patch parts of a module
     local i=$1 k=$2 part=${M_PART[$1]} name=${M_NAME[$1]} dir=${M_DIR[$1]} pdir="$output/fs/${M_PART[$1]}"
     local mdir="$state/mod/${NEWID[$2]}" bdir="$output/build/${NEWID[$2]}" rel src line target newdir d f dest before after path tpart trel context extra
@@ -771,6 +785,7 @@ apply_module() { # apply_module INDEX POSITION: applies the patch parts of a mod
         done < "$dir/$f.txt"
     done
     if [[ -f $dir/apply.sh ]]; then
+        fetch_blobs "$i"
         before=$(mktemp) after=$(mktemp)
         snapshot "$before"
         ( cd -- "$dir" && HYOS_PARTITION_DIR=$pdir HYOS_MODULE_DIR=$dir HYOS_PORT_DIR="$output/fs" \
@@ -865,11 +880,7 @@ stage_apps() {
             kept=$((kept + 1)); continue
         fi
         info "- [apps] $part/$name"
-        # BLOBS= (29/12/2026): blobs in place (recipe, and every stored file against the SHA256SUMS made
-        # when they were stored) go on as they are; otherwise the package is downloaded here, only the
-        # listed files extracted and stored with their SHA-256. Never --prune: the donor's full extraction
-        # (the clean base the modules patch) must stay. HYOS_BLOBS_MODE=remote: GitHub Actions instead.
-        for b in ${M_BLOBS[i]}; do bash "$ROOT/scripts/blobs.sh" fetch "$b" "--${HYOS_BLOBS_MODE:-local}" >&2 || fail "blobs of \"$b\" (module \"$part/$name\") unavailable."; done
+        fetch_blobs "$i"   # BLOBS= (in place, or downloaded here and stored with their SHA-256)
         rm -rf -- "$bdir"; mkdir -p -- "$bdir/out"
         ( cd -- "$dir" && HYOS_BUILD_DIR=$bdir HYOS_OUTPUT_DIR="$bdir/out" HYOS_PORT_DIR="$output/fs" \
             HYOS_PARTITION_DIR="$output/fs/$part" HYOS_MODULE_DIR=$dir HYOS_DEVICE=$device HYOS_EXTRACT_LINEAGE=${SRC_DIR[lineage]:-} HYOS_VENDOR_BASE=${BASE[vendor]:-} \

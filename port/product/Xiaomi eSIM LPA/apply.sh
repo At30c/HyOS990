@@ -9,8 +9,9 @@
 # dependencies present in CN. Card access via telephony APDU, which reaches the Samsung
 # IRadio.
 #
-# - product/priv-app/MIUIEsimLPA/MIUIEsimLPA.apk, from out/extract/lpa-global/<version>/
-#   (scripts/lpa_global.sh prepare);
+# - product/priv-app/MIUIEsimLPA/MIUIEsimLPA.apk, a blob of blobs/nezha_global (mi_ext of the global
+#   ROM; port.sh puts it in place before this script, SHA-256 checked; before 29/12/2026,
+#   scripts/lpa_global.sh prepare);
 # - product/etc/permissions/privapp-permissions-hyos-euicc.xml: union of the com.miui.euicc
 #   permissions from CN (system/etc/permissions/privapp-permissions-miui-system.xml) and from
 #   global (privapp-permissions-miext.xml); an app in product requires the list in product;
@@ -19,8 +20,11 @@
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 ROOT=${HYOS_ROOT_DIR:?}
-lpa=$(bash "$ROOT/scripts/lpa_global.sh" check) ||
-    fail 'global LPA not prepared: scripts/lpa_global.sh prepare (needs the global ROM downloaded).'
+blobs=$(bash "$ROOT/scripts/blobs.sh" path nezha_global 2>/dev/null) ||
+    fail 'blobs of nezha_global not in place (scripts/blobs.sh fetch nezha_global --local).'
+lpa="$blobs/mi_ext/product/priv-app/MIUIEsimLPA"
+global_perm="$blobs/mi_ext/product/etc/permissions/privapp-permissions-miext.xml"
+[[ -f $lpa/MIUIEsimLPA.apk && -f $global_perm ]] || fail 'LPA files missing from blobs/nezha_global.'
 p=$HYOS_PARTITION_DIR
 cn="$HYOS_PORT_DIR/system/system/etc/permissions/privapp-permissions-miui-system.xml"
 [[ -f $cn ]] || fail "CN permission list missing: $cn"
@@ -33,7 +37,7 @@ block() { # prints the <permission> names of the com.miui.euicc block
          inside && /<\/privapp-permissions>/ { exit }
          inside { if (match($0, /<permission name="[^"]+"/)) print substr($0, RSTART + 18, RLENGTH - 19) }' "$1"
 }
-names=$( { block "$cn"; block "$lpa/privapp-permissions-miext.xml"; } | LC_ALL=C sort -u)
+names=$( { block "$cn"; block "$global_perm"; } | LC_ALL=C sort -u)
 [[ -n $names ]] || fail 'no com.miui.euicc permission found.'
 grep -qx 'android.permission.WRITE_EMBEDDED_SUBSCRIPTIONS' <<< "$names" &&
     grep -qx 'android.permission.BIND_EUICC_SERVICE' <<< "$names" || fail 'essential LPA permissions missing.'
@@ -51,4 +55,4 @@ cat > "$p/etc/permissions/android.hardware.telephony.euicc.xml" <<'XML'
     <feature name="android.hardware.telephony.euicc" />
 </permissions>
 XML
-printf -- '- Xiaomi eSIM LPA: %s permissions, source %s\n' "$(wc -l <<< "$names")" "${lpa##*/}" >&2
+printf -- '- Xiaomi eSIM LPA: %s permissions, source %s\n' "$(wc -l <<< "$names")" "blobs/nezha_global" >&2

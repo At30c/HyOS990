@@ -953,11 +953,12 @@ command. With a physical SIM in tray 2, it does nothing. The result shows in log
 
 The `product/Xiaomi eSIM LPA` module installs `MIUIEsimLPA` (`com.miui.euicc`) from the nezha
 global ROM, which the CN ROM does not ship, to download, enable and switch eSIM profiles from
-Settings. It requires the LPA to be prepared once from the global Fastboot package:
+Settings. Its two files are blobs of `blobs/nezha_global` (the pinned global package): the build uses
+them when they are in place, otherwise it downloads the package and stores them, SHA-256 checked. By
+hand:
 
 ```bash
-scripts/downloader.sh hyperos download --device nezha_global --region MIXM --method Fastboot --version OS3.0.337.0.XPAMIXM
-scripts/lpa_global.sh prepare
+bash scripts/blobs.sh fetch nezha_global --local --prune
 ```
 
 The APK keeps its original Xiaomi signature (the same platform as the base). Details in

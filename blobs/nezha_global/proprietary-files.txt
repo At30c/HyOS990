@@ -1,3 +1,6 @@
 # "<sha256>  <partition path>" of the files product/Gboard takes from the nezha global ROM
 # (found with bash scripts/blobs.sh scan nezha_global).
 3204578db5c95997f5c2987a8479d8409521fae822b3a4d36671ea476499da42  product/app/LatinImeGoogle/LatinImeGoogle.apk
+# Global eSIM LPA (port/product/Xiaomi eSIM LPA, 29/12/2026; before, scripts/lpa_global.sh prepare)
+9daa20d489168264109d68532d27857a9eef7d7ce72199c565afb6b96d2e6b4f  mi_ext/product/priv-app/MIUIEsimLPA/MIUIEsimLPA.apk
+6ac6c7f314356c3b3c1fc43d9cbe9e42c0fa22a515e3119f4e40709db8cd1b80  mi_ext/product/etc/permissions/privapp-permissions-miext.xml

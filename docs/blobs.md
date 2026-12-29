@@ -104,8 +104,12 @@ Each way ends in `out/blobs/<device>/` with:
   makes `fetch` get them again. A store from before that date is checked once against the recipe
   list and gets its `SHA256SUMS`.
 
-In the port, a module with `BLOBS=` (the MIVI camera: `BLOBS=rodin nezha`) follows the same rule
-before its `compile.sh`: blobs in place go on as they are; missing ones are fetched **on this machine**
+The rule holds for every blob, today's and every new recipe: there is no other path for files taken
+from another ROM. Since 29/12/2026 the global eSIM LPA is a blob too (`blobs/nezha_global`, next to the
+Gboard), instead of `scripts/lpa_global.sh`.
+
+In the port, a module with `BLOBS=` (the MIVI camera: `BLOBS=rodin nezha`; the eSIM LPA and the
+Gboard: `BLOBS=nezha_global`) follows the same rule before its `apply.sh` and its `compile.sh`: blobs in place go on as they are; missing ones are fetched **on this machine**
 (`--local`: the package downloaded, only the listed files extracted and stored with their SHA-256).
 `HYOS_BLOBS_MODE=remote` makes the port use GitHub Actions instead. The port never passes `--prune`:
 the donor's full extraction is the clean base the other modules patch, and it must stay.

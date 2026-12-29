@@ -9301,3 +9301,25 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   `tests/test_exec_modes.sh` passes; on a copy of `out/blobs/y2s` the old store got its sums, a changed
   file made `path` fail; the real `out/ota/base/0.4.4` (8 images matching the hashes the 0.4.4 build
   recorded) shows the notice. Scripts swapped with an atomic rename while the local build ran.
+
+## 29/12/2026 — One rule for every blob: the global eSIM LPA joins blobs/nezha_global
+
+- Owner: the "in place? go on : download, extract what is needed, store with SHA-256, go on" rule holds
+  for every blob, today's and every new one. The only external files outside `scripts/blobs.sh` were the
+  global eSIM LPA (`scripts/lpa_global.sh`, its own prepare/check). Its two files (`MIUIEsimLPA.apk`,
+  `privapp-permissions-miext.xml` of `mi_ext`, hashes from `configs/lpa-global.conf`) are now in
+  `blobs/nezha_global` (the same pinned global package, which already listed `mi_ext`), and
+  `port/product/Xiaomi eSIM LPA` declares `BLOBS=nezha_global` and reads them with `blobs.sh path`.
+- `scripts/port.sh`: `fetch_blobs` runs a module's `BLOBS=` before its `apply.sh` too (it ran only before
+  `compile.sh`; the LPA module has only `apply.sh`).
+- `.github/workflows/build.yml` drops `lpa_global.sh fetch/prepare` (`blobs.sh fetch nezha_global --local
+  --prune` covers both the LPA and the Gboard); `scripts/lpa_global.sh` stays as a manual tool.
+- Local store migrated without a download: the earlier `nezha_global` blobs (Gboard) and the prepared
+  LPA laid out as a full local extraction, `blobs.sh fetch nezha_global --local --prune` checked every
+  file against the recipe; `ORIGIN.txt` says how it was assembled.
+- Checks: the module's `apply.sh` from the blobs gave the same APK and permission files, byte for byte,
+  as the 0.4.5 port made through `lpa_global.sh`; `tests/test_lpa_global.sh` rewritten (synthetic blob
+  store, a changed blob refused, the `lpa_global.sh check` kept), `tests/test_blobs.sh` and
+  `tests/test_port.sh` pass. Docs: `docs/blobs.md`, `docs/ims-esim.md`, `docs/ci.md`, README, CLAUDE.md.
+- In the running 0.4.5 build, the MIVI module and the Gboard already logged "already in place (SHA-256
+  checked)" for rodin, nezha and nezha_global.

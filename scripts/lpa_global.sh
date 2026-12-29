@@ -11,6 +11,10 @@
 # permission list, the SHA-256 sums and the origin in out/extract/lpa-global/<version>/.
 # Intermediate files are deleted at the end.
 #
+# Since 29/12/2026 the build takes the LPA from blobs/nezha_global (scripts/blobs.sh: the same pinned
+# global package and the same two files, SHA-256 checked, under the one rule of every blob); this script
+# stays to prepare and check the LPA of another global build by hand.
+#
 # Usage: scripts/lpa_global.sh prepare [--package FILE.tgz]
 #        scripts/lpa_global.sh fetch | check   (fetch: the package pinned in configs/lpa-global.conf)
 # Default package: the newest .tgz in out/downloads/hyperos/nezha_global/, downloaded with

@@ -78,7 +78,7 @@ The eSIM disappeared on 22/11 because the modem restored an old NV (`MD5 mismatc
 OEM command `15 14 00 06 01` + `21`/`10`/`20`). Voice came back; data is pending. The
 `vendor/eSIM on slot 2` module (`hyos_esim` service, its own SELinux domain) redoes the switch at
 boot when tray 2 is empty; device validation pending. On 23/11, the `product/Xiaomi eSIM LPA`
-module brought `MIUIEsimLPA` from the global ROM (`scripts/lpa_global.sh`), to manage the profiles
+module brought `MIUIEsimLPA` from the global ROM (blobs of `blobs/nezha_global` since 29/12/2026, before `scripts/lpa_global.sh`), to manage the profiles
 from Settings. On 23/11 it was tested live: the LPA only works with
 `ro.vendor.miui.support_esim=true` (without it HyperOS's telephony declares there is no eSIM) and
 with `Settings.Secure is_enable_esim_for_user=1` (the Xiaomi "enable eSIM" switch); with both set

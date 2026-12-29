@@ -271,6 +271,11 @@ with the `hyos_esim` service, because the LPA does not know Samsung's TSDS switc
   wizard) was left out.
 - `tests/test_lpa_global.sh` (synthetic): copy, union without permissions of other packages,
   feature, refusal without LPA, with a wrong hash and on reapplication.
+- 29/12/2026: the two LPA files (`MIUIEsimLPA.apk`, `privapp-permissions-miext.xml`, the hashes of
+  `configs/lpa-global.conf`) are now blobs of `blobs/nezha_global` (`mi_ext` of the same global
+  package), and the module declares `BLOBS=nezha_global`: in place (SHA-256 checked) they are used,
+  otherwise the build downloads the package, extracts them and stores them with their SHA-256, the one
+  rule of every blob (`docs/blobs.md`). `scripts/lpa_global.sh` stays as a manual tool.
 - Device validation pending: `pm list features | grep euicc`, `dumpsys package com.miui.euicc`
   (granted permissions), `dumpsys euicc` and whether telephony recognizes the eSIM slot as eUICC
   (depends on what the Samsung radio HAL reports in the slot states). Risk: the app is from

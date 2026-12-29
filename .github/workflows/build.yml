@@ -200,13 +200,12 @@ jobs:
           bash scripts/blobs.sh fetch rodin --local --prune
           df -h out/ | tail -1
 
-      # The global package is pinned in configs/lpa-global.conf (the one of the 0.2.9 LPA): the catalog
-      # lists only the newest global builds, some without an MD5. The same package is the one of
-      # blobs/nezha_global (the Gboard of product/Gboard): its files are taken before it goes.
-      - name: Global eSIM LPA and Gboard
+      # The global eSIM LPA and the Gboard are blobs of blobs/nezha_global (since 29/12/2026 the LPA no
+      # longer goes through scripts/lpa_global.sh): its global package, pinned there (the one of the 0.2.9
+      # LPA; the catalog lists only the newest global builds, some without an MD5), goes once its files
+      # are taken.
+      - name: Global eSIM LPA and Gboard (blobs/nezha_global)
         run: |
-          bash scripts/lpa_global.sh fetch
-          bash scripts/lpa_global.sh prepare
           bash scripts/blobs.sh fetch nezha_global --local --prune
           rm -rf out/downloads/hyperos/nezha_global out/extract/hyperos/nezha_global
           df -h out/ | tail -1

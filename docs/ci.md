@@ -66,12 +66,11 @@ on the owner's machine). One `ubuntu-24.04` job (6 h limit) runs, in order:
    r25c as `SBL_NDK_DIR`, as `scripts/kernel_slot.sh` passes it). Run 51306292179 passed the downloads,
    the extraction, kernel, port and images in about 55 minutes and stopped on them in the package stage
    (the new job-log tail showed it); the 14/12 runs most likely stopped there too;
-5. the rodin camera blobs (`blobs.sh fetch rodin --local --prune`) and the global eSIM LPA
-   (`lpa_global.sh fetch`: the global package pinned in `configs/lpa-global.conf`, the one of the
-   0.2.9 LPA, because the catalog lists only the newest global builds and some come without an MD5;
-   then `lpa_global.sh prepare`, which checks the LPA files against the pin, `blobs.sh fetch
-   nezha_global --local --prune` (the same package carries the Gboard of `product/Gboard`), and the
-   package is deleted);
+5. the rodin camera blobs (`blobs.sh fetch rodin --local --prune`) and `blobs.sh fetch nezha_global
+   --local --prune`: the global eSIM LPA and the Gboard of `product/Gboard`, from the global package
+   pinned in that recipe (the one of the 0.2.9 LPA, because the catalog lists only the newest global
+   builds and some come without an MD5), which is deleted afterwards. Until 29/12/2026 the LPA went
+   through `lpa_global.sh fetch` and `prepare`;
 5b. every other blob recipe named by `BLOBS=` in the `module.conf` files of the device's layers that
    is not in place yet, fetched with `--local --prune` (since 25/12/2026: the stock S20+ 5G firmware of
    `blobs/y2s`, 7.3 GB from the Samsung server through samloader, for `vendor/Samsung face unlock`);
