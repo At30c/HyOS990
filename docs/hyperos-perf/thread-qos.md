@@ -79,3 +79,38 @@ things changed together (level 10 for SurfaceFlinger, patch `0034`, Spotify comp
 | SurfaceFlinger waiting for a cpu | 6,490 ms | 378 ms |
 | Render thread waiting for a buffer | 8,356 ms, 340 ms at worst | 350 ms, 17 ms at worst |
 | ueventd cpu | 5,639 ms | below the top 16 |
+
+## The Hyper Island and the Mongoose cores (28/12/2026, patch `0035`)
+
+Owner's report: the island animations stutter, worse with the glass material. y2slte 0.4.4, FHD+
+60 Hz, Spotify playing in the island, about a minute of expanding, collapsing and opening apps per
+run (`dumpsys gfxinfo com.android.systemui`, SurfaceFlinger `--timestats`):
+
+| | Island window janky | SystemUI frames over 16.7 / 33 / 50 ms | SystemUI p90 / p99 |
+|---|---|---|---|
+| Glass material | 12% | 20.8% / 10% / 6.5% | 34 / 200 ms |
+| Frosted glass | 5.9% | 13.7% / 6.2% / 4.3% | 23 / 150 ms |
+| Glass, SystemUI main and render threads pinned to cores 4-7 | 2.1% | 6.0% / 3.2% / 2.1% | 10 / 85 ms |
+| Glass, pinned to the Mongoose cores 6-7 only | 8.1% | 20.4% / 11.8% / 8.4% | 42 / 300 ms |
+
+- The GPU was not the limit (12% busy, never 90%); SurfaceFlinger composed 22% of the frames on the
+  GPU in under 8 ms. The glass doubles the cost of each island frame on the CPU.
+- During the island's continuous animation the SystemUI main and render threads ran 84% of the time
+  on the A55 cores, with that cluster at 1.82 GHz on average. `SchedBoostService` boosts them only
+  for the island transitions (`ISLAND_SHOW_BIG_ISLAND_JANK` and the switches, 0.4-1.3 s;
+  `ISLAND_STATE_CHANGE_ANIMATION` is released in the same millisecond), not for the frames after.
+- Pinned to cores 4-7 the big cores ran at about 850 MHz on average, less than the 1.2 GHz of the
+  unpinned run. Pinned to 6-7 alone, SystemUI fought SurfaceFlinger (level 10, 12 s of cpu in the
+  run) for two cores.
+- Not the cause: the libhwui self marks (`setTidQosLevel(tid, 9, RT)` in the `CommonPool`
+  constructor) go to the `hwuiTask0/1` helper threads, not to the main or render thread; the
+  `miuiboosterservice` that libgui's `FramePredict` asks for exists in no partition of nezha, rodin
+  or amethyst (clients only).
+
+`0035`: a drawing thread (levels 8 and 9) takes an idle core of the biggest cluster (Mongoose), then
+an idle fast core, then the fast core with the most room, ahead of the EMS policy (whose PERF choice
+compares the capacity at the current clock, so an idle big core at its lowest clock lost to a busy
+little cluster). When the service releases a drawing level, the thread keeps that placement while
+each of its sleeps is shorter than `sticky_ms` (100 ms; an animation sleeps 16-42 ms between frames),
+without margins or preemption. New tunables `prime_first` (Y) and `sticky_ms` (0 turns it off), new
+counter `stickies`. Built on the `kernel-990.yml` workflow; not tested on the device yet.

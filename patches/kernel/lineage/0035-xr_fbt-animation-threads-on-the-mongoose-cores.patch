@@ -1,0 +1,320 @@
+From: HyOS990 <hyos990@hyos990>
+Date: Mon, 28 Dec 2026 23:00:00 -0300
+Subject: [PATCH 35/35] xr_fbt: animation threads on the Mongoose cores, and while they keep drawing
+
+SchedBoostService only boosts the start of an animation: the Hyper Island opening or changing size,
+a touch. The island keeps drawing after that (24 frames a second with music), and on y2slte the
+SystemUI main and render threads then ran 84% of the time on the A55 cores at 1.8 GHz: 12% of the
+island frames were janky with the glass material, 21% of the SystemUI frames over 16.7 ms. Pinned
+by hand to cores 4-7 the same test gave 2.1% and 6.0%; pinned to the Mongoose cores alone, 8.1% and
+20.4% (SystemUI and SurfaceFlinger fought for two cores).
+
+A drawing thread (levels 8 and 9) now takes an idle core of the biggest cluster (Mongoose), then an
+idle fast core, then the fast core with the most room. The PERF policy compared the capacity at the
+current clock, so an idle big core at its lowest clock lost to a little core at its highest. When
+the service releases the level, the thread keeps that placement while it keeps drawing (each sleep
+shorter than sticky_ms, 100 by default); no margins and no preemption for it. Tunables prime_first
+and sticky_ms (0 turns the sticky placement off), counter stickies.
+
+
+--- a/drivers/xiaomi/xr_fbt/xr_fbt.c
++++ b/drivers/xiaomi/xr_fbt/xr_fbt.c
+@@ -12,6 +12,11 @@
+  * drawing levels (8 and 9) also get a util margin and a higher frequency on the core where they are
+  * queued. It stays a normal CFS thread: one
+  * that never sleeps cannot starve the others.
++ *
++ * A drawing thread (levels 8 and 9) goes to an idle core of the biggest cluster first (Mongoose on
++ * the Exynos 990), then to an idle fast core. When SchedBoostService releases it, it keeps that
++ * placement while it keeps drawing (a sleep shorter than sticky_ms): the service only boosts the
++ * start of an animation, and on a phone with little cores the frames after it ran there.
+  */
+ #include <linux/arch_topology.h>
+ #include <linux/capability.h>
+@@ -45,8 +50,12 @@ int hyos_qos_task_boost __read_mostly = 60;
+ int hyos_qos_freq_boost __read_mostly = 60;
+ bool hyos_qos_prefer_fast __read_mostly = true;
+ bool hyos_qos_preempt __read_mostly = true;
++bool hyos_qos_prime_first __read_mostly = true;
++int hyos_qos_sticky_ms __read_mostly = 100;
+ struct cpumask hyos_qos_fast_cpus __read_mostly;
++struct cpumask hyos_qos_prime_cpus __read_mostly;
+ static atomic_t boosts = ATOMIC_INIT(0);
++static atomic_t stickies = ATOMIC_INIT(0);
+ 
+ static int percent_set(const char *val, const struct kernel_param *kp)
+ {
+@@ -58,12 +67,25 @@ static const struct kernel_param_ops percent_ops = {
+ 	.get = param_get_int,
+ };
+ 
++static int ms_set(const char *val, const struct kernel_param *kp)
++{
++	return param_set_uint_minmax(val, kp, 0, 1000);
++}
++
++static const struct kernel_param_ops ms_ops = {
++	.set = ms_set,
++	.get = param_get_int,
++};
++
+ module_param_named(enabled, hyos_qos_enabled, bool, 0644);
+ module_param_cb(task_boost, &percent_ops, &hyos_qos_task_boost, 0644);
+ module_param_cb(freq_boost, &percent_ops, &hyos_qos_freq_boost, 0644);
+ module_param_named(prefer_fast, hyos_qos_prefer_fast, bool, 0644);
+ module_param_named(preempt, hyos_qos_preempt, bool, 0644);
++module_param_named(prime_first, hyos_qos_prime_first, bool, 0644);
++module_param_cb(sticky_ms, &ms_ops, &hyos_qos_sticky_ms, 0644);
+ module_param_named(boosts, boosts.counter, int, 0444);
++module_param_named(stickies, stickies.counter, int, 0444);
+ 
+ static struct task_struct *get_thread(pid_t tid)
+ {
+@@ -81,7 +103,7 @@ static struct task_struct *get_thread(pid_t tid)
+ 
+ static int set_qos(const struct xr_fbt_qos *req)
+ {
+-	u32 level = req->mask & XR_FBT_LEVEL_MASK;
++	u32 level = req->mask & XR_FBT_LEVEL_MASK, old;
+ 	struct task_struct *p;
+ 	int ret = 0;
+ 
+@@ -103,9 +125,18 @@ static int set_qos(const struct xr_fbt_qos *req)
+ 		ret = -EPERM;
+ 		goto out;
+ 	}
++	old = READ_ONCE(p->hyos_qos);
+ 	WRITE_ONCE(p->hyos_qos, level);
+-	if (level >= HYOS_QOS_BOOST_LEVEL)
++	if (level >= HYOS_QOS_BOOST_LEVEL) {
++		WRITE_ONCE(p->hyos_qos_sticky, 0);
+ 		atomic_inc(&boosts);
++	} else if (old >= HYOS_QOS_BOOST_LEVEL && old < HYOS_QOS_COMP_LEVEL) {
++		/* the end of a drawing boost: the placement stays while the thread keeps drawing */
++		WRITE_ONCE(p->hyos_qos_sleep, local_clock());
++		smp_wmb();
++		WRITE_ONCE(p->hyos_qos_sticky, 1);
++		atomic_inc(&stickies);
++	}
+ out:
+ 	put_task_struct(p);
+ 	return ret;
+@@ -154,15 +185,22 @@ static struct miscdevice xr_fbt_dev = {
+ 
+ static int __init xr_fbt_init(void)
+ {
+-	unsigned long lowest = ULONG_MAX;
++	unsigned long lowest = ULONG_MAX, highest = 0;
+ 	int cpu;
+ 
+-	for_each_possible_cpu(cpu)
++	for_each_possible_cpu(cpu) {
+ 		lowest = min(lowest, topology_get_cpu_scale(NULL, cpu));
+-	for_each_possible_cpu(cpu)
++		highest = max(highest, topology_get_cpu_scale(NULL, cpu));
++	}
++	for_each_possible_cpu(cpu) {
+ 		if (topology_get_cpu_scale(NULL, cpu) > lowest)
+ 			cpumask_set_cpu(cpu, &hyos_qos_fast_cpus);
+-	pr_info("xr_fbt: fast cpus %*pbl\n", cpumask_pr_args(&hyos_qos_fast_cpus));
++		/* the biggest cluster, when there is more than one size */
++		if (highest > lowest && topology_get_cpu_scale(NULL, cpu) == highest)
++			cpumask_set_cpu(cpu, &hyos_qos_prime_cpus);
++	}
++	pr_info("xr_fbt: fast cpus %*pbl, biggest %*pbl\n", cpumask_pr_args(&hyos_qos_fast_cpus),
++		cpumask_pr_args(&hyos_qos_prime_cpus));
+ 	return misc_register(&xr_fbt_dev);
+ }
+ late_initcall(xr_fbt_init);
+
+--- a/include/linux/hyos_qos.h
++++ b/include/linux/hyos_qos.h
+@@ -8,6 +8,8 @@
+ 
+ #include <linux/cpumask.h>
+ #include <linux/sched.h>
++#include <linux/sched/clock.h>
++#include <linux/time64.h>
+ 
+ /* android.urm.QosLevelV2: 8 CRITICAL_ANIM, 9 CRITICAL_DRAW_FOCUS, 10 CRITICAL_COMP */
+ #define HYOS_QOS_BOOST_LEVEL	8
+@@ -19,7 +21,10 @@ extern int hyos_qos_task_boost;
+ extern int hyos_qos_freq_boost;
+ extern bool hyos_qos_prefer_fast;
+ extern bool hyos_qos_preempt;
++extern bool hyos_qos_prime_first;
++extern int hyos_qos_sticky_ms;
+ extern struct cpumask hyos_qos_fast_cpus;
++extern struct cpumask hyos_qos_prime_cpus;
+ 
+ /* 0 for a thread that is not boosted; a higher level goes first. */
+ static inline unsigned int hyos_qos_level(struct task_struct *p)
+@@ -41,15 +46,44 @@ static inline bool hyos_qos_drawing(struct task_struct *p)
+ 
+ 	return level && level < HYOS_QOS_COMP_LEVEL;
+ }
++
++/*
++ * A drawing thread whose boost ended keeps the fast cores while it keeps drawing: SchedBoostService
++ * only boosts the start of an animation (the island opening, a touch), not the frames after it. It
++ * goes back to the normal choice after a sleep longer than sticky_ms. Placement only: no margins and
++ * no preemption.
++ */
++static inline bool hyos_qos_sticky(struct task_struct *p)
++{
++	int ms = READ_ONCE(hyos_qos_sticky_ms);
++
++	if (likely(!READ_ONCE(p->hyos_qos_sticky)) || !ms || !READ_ONCE(hyos_qos_enabled))
++		return false;
++	if (local_clock() - READ_ONCE(p->hyos_qos_sleep) > (u64)ms * NSEC_PER_MSEC) {
++		WRITE_ONCE(p->hyos_qos_sticky, 0);
++		return false;
++	}
++	return true;
++}
++
++/* Drawing an animation: a boosted drawing level, or still drawing after it. */
++static inline bool hyos_qos_animating(struct task_struct *p)
++{
++	return hyos_qos_drawing(p) || hyos_qos_sticky(p);
++}
+ #else
+ #define hyos_qos_task_boost	0
+ #define hyos_qos_freq_boost	0
+ #define hyos_qos_prefer_fast	false
+ #define hyos_qos_preempt	false
++#define hyos_qos_prime_first	false
+ #define hyos_qos_fast_cpus	(*cpu_possible_mask)
++#define hyos_qos_prime_cpus	(*cpu_possible_mask)
+ static inline unsigned int hyos_qos_level(struct task_struct *p) { return 0; }
+ static inline bool hyos_qos_boosted(struct task_struct *p) { return false; }
+ static inline bool hyos_qos_drawing(struct task_struct *p) { return false; }
++static inline bool hyos_qos_sticky(struct task_struct *p) { return false; }
++static inline bool hyos_qos_animating(struct task_struct *p) { return false; }
+ #endif
+ 
+ #endif
+
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -815,6 +815,9 @@ struct task_struct {
+ 	/* HyOS990: level set through /dev/xr_fbt, and whether this task is in rq->hyos_qos_nr */
+ 	unsigned int			hyos_qos;
+ 	unsigned int			hyos_qos_queued;
++	/* still drawing after its boost ended (keeps the fast cores), and local_clock() at its last sleep */
++	unsigned int			hyos_qos_sticky;
++	u64				hyos_qos_sleep;
+ #endif
+ 	cpumask_t			cpus_requested;
+ 
+
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -1415,7 +1415,7 @@ static inline void hyos_qos_enqueue(struct rq *rq, struct task_struct *p)
+ #endif
+ }
+ 
+-static inline void hyos_qos_dequeue(struct rq *rq, struct task_struct *p)
++static inline void hyos_qos_dequeue(struct rq *rq, struct task_struct *p, int flags)
+ {
+ #ifdef CONFIG_HYOS_XR_FBT
+ 	/* the level may have changed meanwhile: only the mark of the enqueue counts */
+@@ -1423,6 +1423,9 @@ static inline void hyos_qos_dequeue(struct rq *rq, struct task_struct *p)
+ 		p->hyos_qos_queued = 0;
+ 		WRITE_ONCE(rq->hyos_qos_nr, rq->hyos_qos_nr - 1);
+ 	}
++	/* the sticky placement ends after a long sleep (hyos_qos_sticky()) */
++	if ((flags & DEQUEUE_SLEEP) && unlikely(READ_ONCE(p->hyos_qos_sticky)))
++		WRITE_ONCE(p->hyos_qos_sleep, local_clock());
+ #endif
+ }
+ 
+@@ -1456,7 +1459,7 @@ static inline void dequeue_task(struct rq *rq, struct task_struct *p, int flags)
+ 	update_cpu_active_ratio(rq, p, EMS_PART_DEQUEUE);
+ 
+ 	uclamp_rq_dec(rq, p);
+-	hyos_qos_dequeue(rq, p);
++	hyos_qos_dequeue(rq, p, flags);
+ 	p->sched_class->dequeue_task(rq, p, flags);
+ }
+ 
+@@ -2875,6 +2878,8 @@ static void __sched_fork(unsigned long clone_flags, struct task_struct *p)
+ #ifdef CONFIG_HYOS_XR_FBT
+ 	p->hyos_qos			= 0;
+ 	p->hyos_qos_queued		= 0;
++	p->hyos_qos_sticky		= 0;
++	p->hyos_qos_sleep		= 0;
+ #endif
+ 	p->on_rq			= 0;
+ 
+
+--- a/kernel/sched/ems/core.c
++++ b/kernel/sched/ems/core.c
+@@ -116,8 +116,11 @@ combine_cpumask:
+ 	cpumask_and(&fit_cpus, &cpus_allowed, &ontime_fit_cpus);
+ 	cpumask_andnot(&fit_cpus, &fit_cpus, &overcap_cpus);
+ 
+-	/* HyOS990: a thread boosted through /dev/xr_fbt uses the fast cpus that still have room. */
+-	if (hyos_qos_boosted(p) && hyos_qos_prefer_fast &&
++	/*
++	 * HyOS990: a thread boosted through /dev/xr_fbt, or still drawing after its boost, uses the fast
++	 * cpus that still have room.
++	 */
++	if ((hyos_qos_boosted(p) || hyos_qos_sticky(p)) && hyos_qos_prefer_fast &&
+ 			cpumask_intersects(&fit_cpus, &hyos_qos_fast_cpus))
+ 		cpumask_and(&fit_cpus, &fit_cpus, &hyos_qos_fast_cpus);
+ 
+@@ -236,6 +239,40 @@ static int wake_wide(int sch)
+ 
+ extern void sync_entity_load_avg(struct sched_entity *se);
+ 
++/*
++ * HyOS990: a thread that draws an animation (/dev/xr_fbt levels 8 and 9, or still drawing after
++ * them) takes an idle core of the biggest cluster (Mongoose on the Exynos 990), then an idle fast
++ * core, then the fast core with the most room. The performance policy compares the capacity at the
++ * current clock, so an idle big core at its lowest clock lost to a little core at its highest.
++ * -1: no fast cpu fits (another cpuset, or all of them overloaded), the normal choice stands.
++ */
++static int hyos_qos_select_cpu(struct tp_env *env, int prev_cpu)
++{
++	const struct cpumask *tiers[2] = { &hyos_qos_prime_cpus, &hyos_qos_fast_cpus };
++	struct task_struct *p = env->p;
++	long spare, best_spare = LONG_MIN;
++	int cpu, best = -1, i;
++
++	if (!hyos_qos_prefer_fast || !hyos_qos_animating(p))
++		return -1;
++	for (i = hyos_qos_prime_first ? 0 : 1; i < 2; i++) {
++		if (cpumask_test_cpu(prev_cpu, &env->fit_cpus) &&
++				cpumask_test_cpu(prev_cpu, tiers[i]) && idle_cpu(prev_cpu))
++			return prev_cpu;
++		for_each_cpu_and(cpu, &env->fit_cpus, tiers[i])
++			if (idle_cpu(cpu))
++				return cpu;
++	}
++	for_each_cpu_and(cpu, &env->fit_cpus, &hyos_qos_fast_cpus) {
++		spare = (long)capacity_cpu(cpu, p->sse) - (long)_ml_cpu_util(cpu, p->sse);
++		if (spare > best_spare) {
++			best_spare = spare;
++			best = cpu;
++		}
++	}
++	return best;
++}
++
+ int exynos_select_task_rq(struct task_struct *p, int prev_cpu,
+ 			int sd_flag, int sync, int wake, int sch)
+ {
+@@ -271,6 +308,12 @@ int exynos_select_task_rq(struct task_struct *p, int prev_cpu,
+ 		return prev_cpu;
+ 	}
+ 
++	target_cpu = hyos_qos_select_cpu(&env, prev_cpu);
++	if (target_cpu >= 0) {
++		trace_ems_select_task_rq(p, target_cpu, wake, "hyos_qos");
++		return target_cpu;
++	}
++
+ 	if (sysctl_sched_sync_hint_enable && sync) {
+ 		target_cpu = smp_processor_id();
+ 		if (cpumask_test_cpu(target_cpu, &env.fit_cpus)) {
