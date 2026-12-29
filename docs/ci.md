@@ -90,7 +90,10 @@ on the owner's machine). One `ubuntu-24.04` job (6 h limit) runs, in order:
    `scripts/ota_payload.sh <device> --base <dir> --delta-only` makes the incremental next to the
    full one; a failure leaves the full OTA and a warning. Those images are the ones a device runs
    after that build (full OTA, incremental or recovery ZIP, all from the same images), so the saved
-   bases of `out/ota/base` (`scripts/ota_publish.sh save-base`) are no longer needed here;
+   bases of `out/ota/base` (`scripts/ota_publish.sh save-base`) are no longer needed here. A local
+   build whose base was never published (an Actions artifact the device runs) takes it from that
+   full OTA ZIP instead: `scripts/ota_base.sh <device> --zip FILE` (29/12/2026; same payload SHA-256
+   checks, version and timestamp from its `system.img`);
 6b. keeps the compiler caches across runs (a runner starts empty): `actions/cache` restores the
    newest `ccache-<device>-*` cache (`out/.cache/ccache-kernel` of `scripts/lineage_kernel.sh`, about
    1 GB for the real and the loader kernel, and `~/.cache/ccache` of the android-tools and

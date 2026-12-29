@@ -16,7 +16,13 @@
 # always use the default EROFS compression (scripts/ota_payload.sh refuses --fast images), and the
 # compression level is not recorded in an image, so scripts/ota_payload.sh skips that check.
 #
-# Usage: bash scripts/ota_base.sh DEVICE [--version VERSION|latest] [--output DIR]
+# --zip FILE (29/12/2026): the base from a full A/B OTA ZIP already on this machine instead of the
+# published one, for a local build whose base was never published (an Actions artifact build the
+# device runs, fetched with scripts/actions_artifact.sh). There is no manifest entry: the version and
+# timestamp come from the extracted system.img alone (with --version, the version must match), every
+# image is still checked against the payload SHA-256, and source= in base.txt names the ZIP.
+#
+# Usage: bash scripts/ota_base.sh DEVICE [--version VERSION|latest] [--zip FILE] [--output DIR]
 #   latest (default): the newest build in the device's manifest. DIR defaults to
 #   out/ota/base/<version>; an existing base whose SHA256SUMS still match is kept. Prints DIR.
 set -Eeuo pipefail
@@ -24,17 +30,86 @@ ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$ROOT/scripts/dependencies.sh"
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
-device=${1:-}; [[ -n $device && $device != -* ]] || fail 'usage: scripts/ota_base.sh DEVICE [--version VERSION|latest] [--output DIR]'
+device=${1:-}; [[ -n $device && $device != -* ]] || fail 'usage: scripts/ota_base.sh DEVICE [--version VERSION|latest] [--zip FILE] [--output DIR]'
 shift
-want=latest dest=''
+want=latest dest='' local_zip=''
 while (($#)); do
     case $1 in
         --version) want=${2:?}; shift 2 ;;
+        --zip) local_zip=${2:?}; shift 2 ;;
         --output) dest=${2:?}; shift 2 ;;
         *) fail "unknown option: $1" ;;
     esac
 done
 hyos_check_dependencies ota-base
+
+# keep_existing VERSION: an existing complete base of VERSION at dest is kept (prints it and exits).
+keep_existing() {
+    if [[ -f $dest/base.txt && -f $dest/SHA256SUMS ]] && (cd -- "$dest" && sha256sum --quiet -c SHA256SUMS) 2>/dev/null; then
+        [[ $(sed -n 's/^version=//p' "$dest/base.txt") == "$1" ]] || fail "$dest holds another version."
+        echo "- Base $1 already in place: $dest" >&2
+        printf '%s\n' "$dest"; exit 0
+    fi
+    [[ ! -e $dest ]] || fail "$dest exists but is not a complete base (remove it first)."
+}
+
+# extract ZIP: its dynamic partitions into $work/base, each checked against the payload SHA-256, and
+# the version and timestamp of its system.img into info_version and info_timestamp.
+extract() {
+    local zip=$1 names
+    mkdir -p -- "$work/base"
+    mapfile -t names < <(perl "$ROOT/scripts/payload_extract.pl" list "$zip" | awk -F'\t' '$3 == "dynamic" {print $1}')
+    (( ${#names[@]} )) || fail "${zip##*/}: no dynamic partition in its payload."
+    echo "- Extracting ${names[*]}..." >&2
+    perl "$ROOT/scripts/payload_extract.pl" extract "$zip" "$work/base" "${names[@]}" >&2 || fail 'payload extraction failed.'
+    local info
+    info=$(dump.erofs --cat --path=/system/etc/hyos_build_info.txt "$work/base/system.img" 2>/dev/null) ||
+        fail 'hyos_build_info.txt not readable in the base system.img.'
+    info_version=$(sed -n 's/^version=//p' <<< "$info"); info_timestamp=$(sed -n 's/^timestamp=//p' <<< "$info")
+    [[ $info_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $info_timestamp =~ ^[0-9]+$ ]] ||
+        fail "unexpected hyos_build_info.txt in the base system.img: $(tr '\n' ' ' <<< "$info")"
+}
+
+# finish VERSION TIMESTAMP SOURCE: base.txt and SHA256SUMS, then $work/base becomes dest.
+finish() {
+    printf 'version=%s\ntimestamp=%s\ndevice=%s\nsource=%s\n' "$1" "$2" "$device" "$3" > "$work/base/base.txt"
+    (cd -- "$work/base" && sha256sum -- *.img > SHA256SUMS)
+    mkdir -p -- "${dest%/*}"
+    mv -- "$work/base" "$dest"
+    echo "- Base $1: $dest" >&2
+    cat -- "$dest/SHA256SUMS" >&2
+    printf '%s\n' "$dest"
+}
+
+mkdir -p -- "$HYOS_OUT_DIR/ota"
+work=$(mktemp -d "$HYOS_OUT_DIR/ota/.base.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+if [[ -n $local_zip ]]; then
+    [[ -f $local_zip ]] || fail "$local_zip not found."
+    local_zip=$(readlink -f -- "$local_zip")
+    if [[ -n $dest ]]; then
+        [[ $want == latest ]] || keep_existing "$want"
+    elif [[ $want != latest ]]; then
+        dest="$HYOS_OUT_DIR/ota/base/$want"; keep_existing "$want"
+    fi
+    echo "- Base from the local ${local_zip##*/}" >&2
+    extract "$local_zip"
+    [[ $want == latest || $want == "$info_version" ]] || fail "${local_zip##*/} holds $info_version, not $want."
+    if [[ -z $dest ]]; then
+        dest="$HYOS_OUT_DIR/ota/base/$info_version"
+        if [[ -e $dest ]]; then
+            # Same version already extracted: kept when it is these very images.
+            if [[ -f $dest/SHA256SUMS ]] && (cd -- "$work/base" && sha256sum --quiet -c "$dest/SHA256SUMS") 2>/dev/null; then
+                echo "- Base $info_version already in place with these images: $dest" >&2
+                printf '%s\n' "$dest"; exit 0
+            fi
+            fail "$dest exists with other images (remove it first)."
+        fi
+    fi
+    finish "$info_version" "$info_timestamp" "file:${local_zip##*/}"
+    exit 0
+fi
 
 pattern=$(sed -n 's/^OTA_MANIFEST=//p' "$ROOT/configs/version.conf" | tail -1)
 [[ -n $pattern ]] || fail 'OTA_MANIFEST is empty in configs/version.conf.'
@@ -55,12 +130,7 @@ size=$(jq -r .size <<< "$entry"); md5=$(jq -r .md5 <<< "$entry"); filename=$(jq 
 [[ $filename =~ ^[A-Za-z0-9._+-]+$ ]] || fail "unexpected file name: $filename"
 
 dest=${dest:-"$HYOS_OUT_DIR/ota/base/$version"}
-if [[ -f $dest/base.txt && -f $dest/SHA256SUMS ]] && (cd -- "$dest" && sha256sum --quiet -c SHA256SUMS) 2>/dev/null; then
-    [[ $(sed -n 's/^version=//p' "$dest/base.txt") == "$version" ]] || fail "$dest holds another version."
-    echo "- Base $version already in place: $dest" >&2
-    printf '%s\n' "$dest"; exit 0
-fi
-[[ ! -e $dest ]] || fail "$dest exists but is not a complete base (remove it first)."
+keep_existing "$version"
 
 # Where relative parts live: the release of that version on GitHub, otherwise next to the manifest.
 if [[ $manifest_url =~ ^(https://github\.com/[^/]+/[^/]+)/releases/ ]]; then
@@ -68,8 +138,6 @@ if [[ $manifest_url =~ ^(https://github\.com/[^/]+/[^/]+)/releases/ ]]; then
 else
     part_base="${manifest_url%/*}/"
 fi
-work=$(mktemp -d "$HYOS_OUT_DIR/ota/.base.XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
 zip="$work/$filename"
 mapfile -t parts < <(jq -r '.parts // [] | .[] | .url' <<< "$entry")
 (( ${#parts[@]} )) || parts=("$(jq -r '.url // .filename' <<< "$entry")")
@@ -83,21 +151,8 @@ done
 [[ $(stat -c %s -- "$zip") == "$size" ]] || fail "$filename: size $(stat -c %s -- "$zip"), the manifest says $size."
 [[ $(md5sum -- "$zip" | cut -d' ' -f1) == "$md5" ]] || fail "$filename: MD5 differs from the manifest."
 
-mkdir -p -- "$work/base"
-mapfile -t names < <(perl "$ROOT/scripts/payload_extract.pl" list "$zip" | awk -F'\t' '$3 == "dynamic" {print $1}')
-(( ${#names[@]} )) || fail "$filename: no dynamic partition in its payload."
-echo "- Extracting ${names[*]}..." >&2
-perl "$ROOT/scripts/payload_extract.pl" extract "$zip" "$work/base" "${names[@]}" >&2 || fail 'payload extraction failed.'
+extract "$zip"
 rm -f -- "$zip"
-
-info=$(dump.erofs --cat --path=/system/etc/hyos_build_info.txt "$work/base/system.img" 2>/dev/null) ||
-    fail 'hyos_build_info.txt not readable in the base system.img.'
-[[ $(sed -n 's/^version=//p' <<< "$info") == "$version" && $(sed -n 's/^timestamp=//p' <<< "$info") == "$timestamp" ]] ||
-    fail "the base system.img is not $version ($timestamp): $(tr '\n' ' ' <<< "$info")"
-printf 'version=%s\ntimestamp=%s\ndevice=%s\nsource=%s\n' "$version" "$timestamp" "$device" "$manifest_url" > "$work/base/base.txt"
-(cd -- "$work/base" && sha256sum -- *.img > SHA256SUMS)
-mkdir -p -- "${dest%/*}"
-mv -- "$work/base" "$dest"
-echo "- Base $version: $dest" >&2
-cat -- "$dest/SHA256SUMS" >&2
-printf '%s\n' "$dest"
+[[ $info_version == "$version" && $info_timestamp == "$timestamp" ]] ||
+    fail "the base system.img is $info_version ($info_timestamp), the manifest says $version ($timestamp)."
+finish "$version" "$timestamp" "$manifest_url"
