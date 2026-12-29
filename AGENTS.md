@@ -9203,3 +9203,22 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
 - Checks: `bash -n` on the changed `apply.sh`, `tests/test_port.sh` passed. Not built (next build carries it). Pending:
   confirm `watermark_scale_factor` 200 after boot on that build; decide on the AOSP lmkd limits tried live (left on the
   phone as `persist.device_config.lmkd_native.*`).
+
+## 29/12/2026 — GNSS: Broadcom orbit data and the gpsd lock files; port.sh shebang
+
+- Owner's report: the GPS works badly (y2slte 0.4.4; `docs/gnss-broadcom.md`). The chip and antenna work (GPS,
+  BeiDou, Galileo, L5), but no orbit data ever reached it (HyperOS expects the Qualcomm vendor to fetch XTRA; the
+  framework PSDS downloader had no server) and SUPL never connects: cold starts of 86-222 s at a window.
+- New `platforms/exynos990/port/system/GNSS orbit data from Broadcom`: `LONGTERM_PSDS_SERVER_1` (Broadcom 7-day
+  `lto2.dat`) appended to `/system/etc/gps_debug.conf`; tested live (downloaded, injected, stored by gpsd).
+- New `platforms/exynos990/port/vendor/GNSS lock files for gpsd`: an rc creating
+  `/data/vendor/gps/.{gps,flp}.interface.pipe.to_jni.lock` as system:system 0660 at post-fs-data (the HAL made them
+  0600 and gpsd, user gps with primary group system, failed every FifoLock with EACCES); fixed live first.
+- New device key `GNSS_CHIP` (`bcm4775` in `devices/y2s/device.conf`; `REQUIRES=GNSS_CHIP=bcm4775` on both modules;
+  `docs/porting.md` key table).
+- `scripts/port.sh` had three stray lines (a copy of the device-layer loop) before its shebang since 1fb97f7
+  (03/12): harmless through `bash scripts/port.sh` (what build.sh uses), but a direct exec ran it with /bin/sh and
+  failed. Removed; the y2slte plan is unchanged.
+- Checks: the orbit-data `apply.sh` on a copy of the phone's gps_debug.conf (applied, second run refused), `bash -n`,
+  `scripts/port.sh plan --device y2slte` lists both modules, `tests/test_port.sh` passed. Not built. Pending: SUPL
+  (zero reference cell), verify both modules on a build.

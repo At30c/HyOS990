@@ -1208,3 +1208,12 @@ newest last.
   watermark returns to 10 on reboot until a build with the fix. Also seen: `bcm477x_wq` + `spi14` about a quarter of a
   little core with location off, `HubConnection` about 10 % (Play Services activity recognition), Instagram's main
   thread 10 % in the background.
+- 29/12/2026 — GPS (owner: "it does not work well"). BCM4775 with gpsd/lhd and the Samsung GNSS HAL 2.1; the same
+  chip hosts the sensor hub, so the `bcm477x_wq`/`spi14`/`HubConnection` load was sensor traffic (Spotify holding the
+  accelerometer and linear acceleration), not GNSS. With the owner's approval, live: gps_debug.conf with the Broadcom
+  orbit server bind-mounted for system_server, configuration reloaded and orbit data injected (180915 bytes, stored by
+  gpsd as lto2.dat); gps.xml with logging bind-mounted for gpsd; gpsd restarted four times (HAL and lhd untouched);
+  the two `*.pipe.to_jni.lock` files changed to system:system 0660 (persist in /data). Window tests (aiding data
+  cleared before runs 2-5): TTFF 100.7, 142.6, 222.3, 86.1 s, then about 54 s after the lock fix. SUPL never
+  connected; the first reference cell sent to the HAL is all zeros. The bind mounts end at the next reboot.
+  `docs/gnss-broadcom.md`; modules in the root AGENTS.

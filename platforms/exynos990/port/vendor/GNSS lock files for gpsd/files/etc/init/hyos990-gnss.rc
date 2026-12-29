@@ -1,0 +1,12 @@
+# HyOS990 (platforms/exynos990/port/vendor/GNSS lock files for gpsd): the Samsung GNSS HAL (user system) creates
+# /data/vendor/gps/.{gps,flp}.interface.pipe.to_jni.lock with mode 0600 when they are missing, and gpsd (user gps,
+# group system) then fails to lock its messages to the HAL with EACCES. Created here before class main starts,
+# writable by the system group. The directory is made as init.gps.rc does, which may run after this file.
+on post-fs-data
+    mkdir /data/vendor/gps 0771 system system
+    write /data/vendor/gps/.gps.interface.pipe.to_jni.lock ""
+    write /data/vendor/gps/.flp.interface.pipe.to_jni.lock ""
+    chown system system /data/vendor/gps/.gps.interface.pipe.to_jni.lock
+    chown system system /data/vendor/gps/.flp.interface.pipe.to_jni.lock
+    chmod 0660 /data/vendor/gps/.gps.interface.pipe.to_jni.lock
+    chmod 0660 /data/vendor/gps/.flp.interface.pipe.to_jni.lock
