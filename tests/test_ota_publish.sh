@@ -70,7 +70,12 @@ printf 'zip=HyOS990_y2slte_1.2.5_from_1.2.4_ota.zip\nversion=1.2.5\ntimestamp=17
 mkdir -p "$work/img"
 for p in system system_ext product vendor odm mi_ext system_dlkm vendor_dlkm; do head -c 8192 /dev/urandom > "$work/img/$p.img"; done
 { printf 'device=y2slte\nimages=%s\n' "$work/img"; (cd "$work/img" && sha256sum *.img); } > "$o/origin.txt"
-bash "$ROOT/scripts/ota_publish.sh" prepare --device y2slte 2>/dev/null || failed 'incremental prepare'
+# An incremental from a local base (scripts/ota_base.sh --zip: base_release=no) is left out.
+cp "$o/HyOS990_y2slte_1.2.5_from_1.2.4_ota.zip" "$o/HyOS990_y2slte_1.2.5_from_1.2.3_ota.zip"
+printf 'zip=HyOS990_y2slte_1.2.5_from_1.2.3_ota.zip\nversion=1.2.5\ntimestamp=1795000200\nbase_version=1.2.3\nbase_timestamp=1795000050\nbase_release=no\n' > "$o/ota_info_from_1.2.3.txt"
+bash "$ROOT/scripts/ota_publish.sh" prepare --device y2slte 2>"$work/prepare.err" || failed 'incremental prepare'
+grep -q 'Left out: HyOS990_y2slte_1.2.5_from_1.2.3_ota.zip' "$work/prepare.err" || failed 'local-base incremental not reported as left out'
+rm -f "$o/HyOS990_y2slte_1.2.5_from_1.2.3_ota.zip" "$o/ota_info_from_1.2.3.txt"
 m="$HYOS_OUT_DIR/ota/y2slte/1.2.5/ota-y2slte.json"
 [[ $(jq -r '.builds[0].filename' "$m") == HyOS990_S20Plus_1.2.5.zip ]] || failed 'the full ZIP must stay the build entry'
 [[ $(jq -r '.builds[0].incrementals | length' "$m") == 1 ]] || failed 'incremental entry missing'

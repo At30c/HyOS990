@@ -25,6 +25,9 @@
 # extracts on this machine (super.img -> lpunpack -> fsck.erofs, no FUSE). A full local extraction
 # in out/extract/hyperos/DEVICE/VERSION is used directly when present. --prune removes the
 # downloaded package and the extraction once the blobs are in place.
+# In place (29/12/2026): out/blobs/DEVICE holds the current recipe (.ready) and every stored file still
+# matches the SHA256SUMS generated when they were stored; otherwise fetch gets them again. A store
+# from before has no SHA256SUMS: it is checked once against the recipe list and gets one.
 # Samsung recipes (SOURCE=samsung: MODEL, CSC, VERSION as the Samsung server reports it, PACKAGE,
 # PARTITIONS): samloader downloads the firmware zip from Samsung (FUS); the AP tar's super.img.lz4
 # -> lz4 -> simg2img -> lpunpack -> debugfs (ext4) or fsck.erofs gives the partitions. Their
@@ -128,7 +131,18 @@ check_paths() { # the paths stay inside the partitions of the recipe
             fail "blobs/$1/proprietary-files.txt: $path is outside PARTITIONS (${CONF[PARTITIONS]:-vendor odm})"
     done < <(entries "$1")
 }
-ready() { [[ -f $out_base/$1/.ready && $(< "$out_base/$1/.ready") == "$(recipe_id "$1")" ]]; }
+# sums DIR DEVICE: the SHA-256 of the listed files stored in DIR, generated (sha256sum format).
+sums() { (cd -- "$1" && entries "$2" | sed 's/^[0-9a-f]\{64\}  //' | tr '\n' '\0' | xargs -0 -r sha256sum --); }
+# ready DEVICE: the current recipe is in place and its stored files match their SHA256SUMS.
+ready() {
+    local d=$out_base/$1
+    [[ -f $d/.ready && $(< "$d/.ready") == "$(recipe_id "$1")" ]] || return 1
+    if [[ ! -f $d/SHA256SUMS ]]; then
+        (cd -- "$d" && entries "$1" | sha256sum --quiet -c -) > /dev/null 2>&1 || return 1
+        sums "$d" "$1" > "$d/.SHA256SUMS.tmp" && mv -- "$d/.SHA256SUMS.tmp" "$d/SHA256SUMS"
+    fi
+    (cd -- "$d" && sha256sum --quiet -c SHA256SUMS) > /dev/null 2>&1
+}
 samsung() { [[ ${CONF[SOURCE]:-xiaomi} == samsung ]]; }
 extraction() {
     local kind=hyperos; samsung && kind=samsung
@@ -151,6 +165,7 @@ install_from() {
         rm -rf -- "${tmp:?}"; fail "blob hashes from $origin do not match blobs/$device/proprietary-files.txt"
     }
     rm -f -- "$tmp/.sha256"
+    sums "$tmp" "$device" > "$tmp/SHA256SUMS"
     cp -- "$blobs_dir/$device/device-blob.conf" "$tmp/device-blob.conf"
     printf '%s\n' "$origin" > "$tmp/ORIGIN.txt"
     recipe_id "$device" > "$tmp/.ready"
@@ -577,7 +592,7 @@ fetch)
     exec 9> "$out_base/.$device.lock"
     flock 9
     if ready "$device"; then
-        echo "Blobs of $device already in place: $out_base/$device" >&2
+        echo "Blobs of $device already in place (SHA-256 checked): $out_base/$device" >&2
     else
         # Where the files come from: a full local extraction (kept from earlier work) needs no
         # download; otherwise GitHub Actions (default, nothing big downloaded on this PC) or, with

@@ -27,6 +27,8 @@
 # --delta-only (24/12/2026): only the incremental, next to a full package of the same images already in the
 # output directory (its origin.txt hashes are checked); nothing else there is deleted or rewritten, so one
 # full package gets incrementals from several bases (the published release and the developer's build).
+# A base with release=no in base.txt (scripts/ota_base.sh --zip, 29/12/2026: a build that was never
+# published) gives an incremental marked base_release=no, which scripts/ota_publish.sh never publishes.
 #
 # Usage: bash scripts/ota_payload.sh [DEVICE] [--images DIR] [--output DIR] [--no-vabc]
 #            [--method xz|zstd|bz2] [--base DIR [--delta-only]]
@@ -128,6 +130,7 @@ if [[ -n $base_dir ]]; then
     base_dir=$(readlink -m -- "$base_dir")
     [[ -f $base_dir/base.txt ]] || { echo "Error: $base_dir/base.txt missing (version= and timestamp= of the base)." >&2; exit 1; }
     base_version=$(sed -n 's/^version=//p' "$base_dir/base.txt"); base_ts=$(sed -n 's/^timestamp=//p' "$base_dir/base.txt")
+    base_release=$(sed -n 's/^release=//p' "$base_dir/base.txt")
     [[ $base_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $base_ts =~ ^[0-9]+$ ]] || { echo "Error: invalid $base_dir/base.txt." >&2; exit 1; }
     (( base_ts < ts )) || { echo "Error: the base ($base_ts) is not older than this build ($ts)." >&2; exit 1; }
     [[ ! -f $base_dir/SHA256SUMS ]] || (cd -- "$base_dir" && sha256sum --quiet -c SHA256SUMS) || \
@@ -224,6 +227,7 @@ pack() {
     {
         printf 'zip=%s\nversion=%s\ntimestamp=%s\noffset=%s\nsize=%s\n' "$zip_name" "$version" "$ts" "$offset" "$file_size"
         [[ -z $pre ]] || printf 'base_version=%s\nbase_timestamp=%s\n' "$base_version" "$base_ts"
+        [[ -z $pre || ${base_release:-} != no ]] || printf 'base_release=no\n'
         cat -- "$dir/payload_properties.txt"
     } > "$out_dir/$info_name"
     echo "OTA package: $out_dir/$zip_name (payload at offset $offset)"
@@ -259,6 +263,7 @@ fi
         "$device" "$vendor_base" "$images" "$vabc" "$method" "${key##*/}" "$max_ts" "$spl"
     [[ -z $base_dir ]] || printf 'base=%s\nbase_version=%s\nbase_timestamp=%s\ndelta_full=%s\n' \
         "$base_dir" "$base_version" "$base_ts" "${delta_full[*]}"
+    [[ -z $base_dir || ${base_release:-} != no ]] || printf 'base_release=no\n'
     (cd -- "$images" && sha256sum -- "${parts[@]/%/.img}")
 } > "$out_dir/origin.txt"
 # Under WSL the OTA packages also go to the Windows folder (scripts/windows_share.sh, docs/windows-wsl2.md).

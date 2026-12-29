@@ -21,6 +21,10 @@
 # device runs, fetched with scripts/actions_artifact.sh). There is no manifest entry: the version and
 # timestamp come from the extracted system.img alone (with --version, the version must match), every
 # image is still checked against the payload SHA-256, and source= in base.txt names the ZIP.
+# Not for release publishing: such a base is a build outside the published chain, so its incrementals
+# serve only the devices that run that very build (the developer's phone). base.txt gets release=no,
+# scripts/ota_payload.sh carries it into ota_info_from_<base>.txt (base_release=no) and
+# scripts/ota_publish.sh leaves those incrementals out of a release; the end of the run says so.
 #
 # Usage: bash scripts/ota_base.sh DEVICE [--version VERSION|latest] [--zip FILE] [--output DIR]
 #   latest (default): the newest build in the device's manifest. DIR defaults to
@@ -43,11 +47,22 @@ while (($#)); do
 done
 hyos_check_dependencies ota-base
 
+# local_warning DIR: the reminder printed at the end of a run whose base is release=no (--zip).
+local_warning() {
+    grep -qx release=no "$1/base.txt" 2>/dev/null || return 0
+    cat >&2 <<EOF
+- NOT FOR A RELEASE: base $(sed -n "s/^version=//p" "$1/base.txt") comes from a local ZIP, not from a published
+  build. Its incrementals only serve a device that runs that very build (test builds, the developer's
+  phone); scripts/ota_publish.sh leaves them out (release=no in base.txt).
+EOF
+}
+
 # keep_existing VERSION: an existing complete base of VERSION at dest is kept (prints it and exits).
 keep_existing() {
     if [[ -f $dest/base.txt && -f $dest/SHA256SUMS ]] && (cd -- "$dest" && sha256sum --quiet -c SHA256SUMS) 2>/dev/null; then
         [[ $(sed -n 's/^version=//p' "$dest/base.txt") == "$1" ]] || fail "$dest holds another version."
         echo "- Base $1 already in place: $dest" >&2
+        local_warning "$dest"
         printf '%s\n' "$dest"; exit 0
     fi
     [[ ! -e $dest ]] || fail "$dest exists but is not a complete base (remove it first)."
@@ -70,15 +85,18 @@ extract() {
         fail "unexpected hyos_build_info.txt in the base system.img: $(tr '\n' ' ' <<< "$info")"
 }
 
-# finish VERSION TIMESTAMP SOURCE: base.txt and SHA256SUMS, then $work/base becomes dest.
+# finish VERSION TIMESTAMP SOURCE [RELEASE]: base.txt (release=no for a local ZIP) and SHA256SUMS, then
+# $work/base becomes dest.
 finish() {
     printf 'version=%s\ntimestamp=%s\ndevice=%s\nsource=%s\n' "$1" "$2" "$device" "$3" > "$work/base/base.txt"
+    [[ ${4:-} != no ]] || echo release=no >> "$work/base/base.txt"
     (cd -- "$work/base" && sha256sum -- *.img > SHA256SUMS)
     mkdir -p -- "${dest%/*}"
     mv -- "$work/base" "$dest"
     echo "- Base $1: $dest" >&2
     cat -- "$dest/SHA256SUMS" >&2
     printf '%s\n' "$dest"
+    local_warning "$dest"
 }
 
 mkdir -p -- "$HYOS_OUT_DIR/ota"
@@ -102,12 +120,13 @@ if [[ -n $local_zip ]]; then
             # Same version already extracted: kept when it is these very images.
             if [[ -f $dest/SHA256SUMS ]] && (cd -- "$work/base" && sha256sum --quiet -c "$dest/SHA256SUMS") 2>/dev/null; then
                 echo "- Base $info_version already in place with these images: $dest" >&2
+                local_warning "$dest"
                 printf '%s\n' "$dest"; exit 0
             fi
             fail "$dest exists with other images (remove it first)."
         fi
     fi
-    finish "$info_version" "$info_timestamp" "file:${local_zip##*/}"
+    finish "$info_version" "$info_timestamp" "file:${local_zip##*/}" no
     exit 0
 fi
 

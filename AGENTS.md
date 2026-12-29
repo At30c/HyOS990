@@ -9277,3 +9277,27 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   ignored, then `set_grip_data,1,60,0,0,0`; NDK compile of the HAL; the f41 apply.sh on copies (183 -> 179,
   247 -> 243); `scripts/port.sh plan` for y2slte and f41; `tests/test_port.sh` passed. Not built: the
   Settings path waits for a build.
+
+## 29/12/2026 — Local S20+ build: incremental base from a local ZIP, blobs checked by SHA-256
+
+- Owner's request: build 0.4.5 on the PC (Actions is slow), with the incremental from the 0.4.4 the S20+
+  runs. That 0.4.4 was never published (Actions run 52193131423, `ro.hyos.timestamp` 1798421246 checked on
+  the phone), so `scripts/ota_base.sh` gained `--zip FILE`: the base from a full A/B OTA ZIP on this
+  machine, every image checked against the payload SHA-256, version and timestamp from its `system.img`.
+  `configs/version.conf` is 0.4.5 (commit `c9bd020`).
+- Owner's rule for that function: kept, but it must say it is not for a release. A `--zip` base gets
+  `release=no` in `base.txt` and every run ends with a "NOT FOR A RELEASE" notice; `scripts/ota_payload.sh`
+  writes `base_release=no` into `ota_info_from_<base>.txt` and `origin.txt`; `scripts/ota_publish.sh
+  prepare` leaves such incrementals out with a notice (they only serve the device that runs that build).
+- Owner's rule for blobs (the MIVI module, `BLOBS=rodin nezha`): "blobs in place: go on; otherwise
+  download the firmware, extract what is needed, store them with a generated SHA-256, go on".
+  `scripts/blobs.sh` now writes `SHA256SUMS` of the stored files, and `ready` (used by `fetch` and `path`)
+  requires the recipe *and* those sums; a store from before is checked once against the recipe list and
+  gets one. `scripts/port.sh` fetches a module's missing blobs with `--local` (`HYOS_BLOBS_MODE=remote`
+  for GitHub Actions) and never `--prune`: the donor's full extraction is the clean base the modules
+  patch. `docs/blobs.md` updated.
+- Checks: `tests/test_blobs.sh` (new cases: generated sums, a changed blob fetched again, an old store
+  migrated) and `tests/test_ota_publish.sh` (new case: a `base_release=no` incremental left out) pass;
+  `tests/test_exec_modes.sh` passes; on a copy of `out/blobs/y2s` the old store got its sums, a changed
+  file made `path` fail; the real `out/ota/base/0.4.4` (8 images matching the hashes the 0.4.4 build
+  recorded) shows the notice. Scripts swapped with an atomic rename while the local build ran.

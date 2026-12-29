@@ -25,6 +25,8 @@ prepare  Reads version and timestamp from hyos_build_info.txt inside the ZIP (de
          ZIP (scripts/ota_payload.sh --base), with its ota_info_from_<base>.txt, becomes an
          "incrementals" entry of the build (base_version, base_timestamp, filename, size, md5,
          parts, payload); the Updater gets it as IncrementRom on a device at that base.
+         One whose base is not a published build (base_release=no: scripts/ota_base.sh --zip) is
+         left out with a notice: it only serves the device that runs that build.
 upload   Uploads the parts and the manifest of the last preparation to release <version>
          (created as a draft if missing). The repository comes from --repo or from OTA_MANIFEST
          in configs/version.conf (https://github.com/OWNER/REPOSITORY/releases/...).
@@ -132,6 +134,10 @@ prepare() {
         bv=${inc##*_from_}; bv=${bv%_ota.zip}
         iinfo="${zip%/*}/ota_info_from_$bv.txt"
         [[ -f $iinfo ]] || fail "info file missing for ${inc##*/}: $iinfo"
+        if grep -qx base_release=no "$iinfo"; then
+            printf -- '- Left out: %s (its base %s is a local build, not a published release)\n' "${inc##*/}" "$bv" >&2
+            continue
+        fi
         bts=$(sed -n 's/^base_timestamp=//p' "$iinfo")
         iv=$(unzip -p -- "$inc" hyos_build_info.txt | sed -n 's/^version=//p')
         its=$(unzip -p -- "$inc" hyos_build_info.txt | sed -n 's/^timestamp=//p')

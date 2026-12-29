@@ -59,8 +59,10 @@ with HYOS_ROOT_DIR (any layer depth).
                 SIGN=true|false: sign with the project key every APK and JAR that the module
                 adds or changes in any partition (scripts/sign_apk.sh; default true).
                 BLOBS=<devices>: blob sources of blobs/<device>/ (files from other devices' HyperOS
-                ROMs, scripts/blobs.sh) the module uses; fetched into out/blobs/<device>/ before
-                compile.sh, and their recipe is part of the module hash.
+                ROMs, scripts/blobs.sh) the module uses: blobs in place (recipe and SHA-256) are used
+                as they are, missing ones are downloaded on this machine (HYOS_BLOBS_MODE=remote:
+                GitHub Actions), only the listed files extracted and stored with their SHA-256 in
+                out/blobs/<device>/ before compile.sh; their recipe is part of the module hash.
   files/        Tree copied over the partition root.
   remove.txt    One path per line, relative to the partition root, to delete.
   props.txt     "key=value" to set or "-key" to remove, applied to the partition's
@@ -863,8 +865,11 @@ stage_apps() {
             kept=$((kept + 1)); continue
         fi
         info "- [apps] $part/$name"
-        # BLOBS=: the blobs are fetched (downloaded and extracted on the first run) before compile.sh.
-        for b in ${M_BLOBS[i]}; do bash "$ROOT/scripts/blobs.sh" fetch "$b" >&2 || fail "blobs of \"$b\" (module \"$part/$name\") unavailable."; done
+        # BLOBS= (29/12/2026): blobs in place (recipe, and every stored file against the SHA256SUMS made
+        # when they were stored) go on as they are; otherwise the package is downloaded here, only the
+        # listed files extracted and stored with their SHA-256. Never --prune: the donor's full extraction
+        # (the clean base the modules patch) must stay. HYOS_BLOBS_MODE=remote: GitHub Actions instead.
+        for b in ${M_BLOBS[i]}; do bash "$ROOT/scripts/blobs.sh" fetch "$b" "--${HYOS_BLOBS_MODE:-local}" >&2 || fail "blobs of \"$b\" (module \"$part/$name\") unavailable."; done
         rm -rf -- "$bdir"; mkdir -p -- "$bdir/out"
         ( cd -- "$dir" && HYOS_BUILD_DIR=$bdir HYOS_OUTPUT_DIR="$bdir/out" HYOS_PORT_DIR="$output/fs" \
             HYOS_PARTITION_DIR="$output/fs/$part" HYOS_MODULE_DIR=$dir HYOS_DEVICE=$device HYOS_EXTRACT_LINEAGE=${SRC_DIR[lineage]:-} HYOS_VENDOR_BASE=${BASE[vendor]:-} \

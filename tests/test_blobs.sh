@@ -63,6 +63,15 @@ grep -q 'local extraction' "$out/ORIGIN.txt" || failed 'origin text'
 [[ $(blobs path testdev) == "$out" ]] || failed 'path'
 blobs fetch testdev && grep -q 'already in place' "$work/err" || failed 'reuse'
 
+# In place means the recipe and every stored file against the SHA256SUMS generated when they were
+# stored: a changed file is fetched again; a store from before SHA256SUMS is checked once and gets one.
+[[ -f $out/SHA256SUMS ]] && (cd "$out" && sha256sum --quiet -c SHA256SUMS) || failed 'generated SHA256SUMS'
+printf 'changed' > "$out/vendor/lib64/liba.so"
+if blobs path testdev; then failed 'a changed blob taken as in place'; fi
+blobs fetch testdev && [[ $(cat "$out/vendor/lib64/liba.so") == lib-a ]] || failed 'a changed blob not fetched again'
+rm -f "$out/SHA256SUMS"
+[[ $(blobs path testdev) == "$out" && -f $out/SHA256SUMS ]] || failed 'old store without SHA256SUMS'
+
 # A changed recipe makes the blobs stale; a wrong hash is refused and nothing is replaced.
 printf 'lib-a2' > "$x/vendor/lib64/liba.so"
 printf '# changed\n' >> "$d/proprietary-files.txt"

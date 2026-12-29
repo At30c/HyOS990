@@ -98,7 +98,17 @@ Each way ends in `out/blobs/<device>/` with:
 - the listed files, in the partition tree;
 - `device-blob.conf`;
 - `ORIGIN.txt`, naming the way the files arrived;
-- `.ready`, holding the recipe hash. If the recipe changes, `path` fails until the next `fetch`.
+- `.ready`, holding the recipe hash. If the recipe changes, `path` fails until the next `fetch`;
+- `SHA256SUMS` (29/12/2026), generated from the stored files. `fetch` and `path` take the blobs as in
+  place only when the recipe matches *and* every stored file matches it; a changed or missing file
+  makes `fetch` get them again. A store from before that date is checked once against the recipe
+  list and gets its `SHA256SUMS`.
+
+In the port, a module with `BLOBS=` (the MIVI camera: `BLOBS=rodin nezha`) follows the same rule
+before its `compile.sh`: blobs in place go on as they are; missing ones are fetched **on this machine**
+(`--local`: the package downloaded, only the listed files extracted and stored with their SHA-256).
+`HYOS_BLOBS_MODE=remote` makes the port use GitHub Actions instead. The port never passes `--prune`:
+the donor's full extraction is the clean base the other modules patch, and it must stay.
 
 The tools are in the `blobs` and `blobs-remote` groups of `scripts/dependencies.sh`.
 
