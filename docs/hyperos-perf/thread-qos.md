@@ -111,6 +111,20 @@ run (`dumpsys gfxinfo com.android.systemui`, SurfaceFlinger `--timestats`):
 an idle fast core, then the fast core with the most room, ahead of the EMS policy (whose PERF choice
 compares the capacity at the current clock, so an idle big core at its lowest clock lost to a busy
 little cluster). When the service releases a drawing level, the thread keeps that placement while
-each of its sleeps is shorter than `sticky_ms` (100 ms; an animation sleeps 16-42 ms between frames),
-without margins or preemption. New tunables `prime_first` (Y) and `sticky_ms` (0 turns it off), new
-counter `stickies`. Built on the `kernel-990.yml` workflow; not tested on the device yet.
+each of its sleeps is shorter than `sticky_ms` (1000 ms, at most 2000; 0 turns it off), without
+margins or preemption. New tunables `prime_first` (Y) and `sticky_ms`, new counter `stickies`.
+
+Test kernel (Actions `kernel-990.yml` run 52428574253, slot image `967d5883…` with only the Image
+swapped and the running device tree as a raw dtb section, since the loader's test path wants an FDT
+and the slot image carries a Samsung DT table; one-shot `test_boot.img`, slot `_a` confirmed in misc
+`9f`). The tunables were changed live between runs of the same test:
+
+| Test kernel | Island window janky | SystemUI over 16.7 / 33 / 50 ms | SystemUI p99 | SF missed frames | SystemUI threads on the Mongoose / little cores |
+|---|---|---|---|---|---|
+| `prime_first=Y`, `sticky_ms=100` | 6.8% | 18.0% / 8.0% / 4.7% | 150 ms | 111 | about 60% / 18% |
+| `prime_first=N`, `sticky_ms=100` | 10.7% | 26.5% / 10.6% / 5.0% | 105 ms | 100 | about 45% / 15% |
+| `prime_first=Y`, `sticky_ms=1000` | 2.3% | 7.3% / 2.8% / 1.3% | 57 ms | 32 | 81-87% / 3% |
+
+The owner felt the same order ("improved", "seems worse", "improved a bit more"). With 1000 ms the big
+cores averaged about 1.1 GHz. Battery cost not measured: SystemUI's main and render threads now stay
+on the Mongoose cores while the screen keeps drawing.

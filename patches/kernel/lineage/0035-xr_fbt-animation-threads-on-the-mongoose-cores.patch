@@ -13,9 +13,13 @@ A drawing thread (levels 8 and 9) now takes an idle core of the biggest cluster 
 idle fast core, then the fast core with the most room. The PERF policy compared the capacity at the
 current clock, so an idle big core at its lowest clock lost to a little core at its highest. When
 the service releases the level, the thread keeps that placement while it keeps drawing (each sleep
-shorter than sticky_ms, 100 by default); no margins and no preemption for it. Tunables prime_first
+shorter than sticky_ms, 1000 by default); no margins and no preemption for it. Tunables prime_first
 and sticky_ms (0 turns the sticky placement off), counter stickies.
 
+Test kernel on y2slte (one boot, same island test, glass material): island frames janky 12% -> 2.3%,
+SystemUI frames over 16.7 ms 20.8% -> 7.3%, p99 200 -> 57 ms; the SystemUI threads ran 81-87% of the
+time on the Mongoose cores. sticky_ms 100 gave 6.8% and 18.0%; the A76 cores first (prime_first=N)
+10.7% and 26.5%.
 
 --- a/drivers/xiaomi/xr_fbt/xr_fbt.c
 +++ b/drivers/xiaomi/xr_fbt/xr_fbt.c
@@ -36,7 +40,7 @@ and sticky_ms (0 turns the sticky placement off), counter stickies.
  bool hyos_qos_prefer_fast __read_mostly = true;
  bool hyos_qos_preempt __read_mostly = true;
 +bool hyos_qos_prime_first __read_mostly = true;
-+int hyos_qos_sticky_ms __read_mostly = 100;
++int hyos_qos_sticky_ms __read_mostly = 1000;
  struct cpumask hyos_qos_fast_cpus __read_mostly;
 +struct cpumask hyos_qos_prime_cpus __read_mostly;
  static atomic_t boosts = ATOMIC_INIT(0);
@@ -50,7 +54,7 @@ and sticky_ms (0 turns the sticky placement off), counter stickies.
  
 +static int ms_set(const char *val, const struct kernel_param *kp)
 +{
-+	return param_set_uint_minmax(val, kp, 0, 1000);
++	return param_set_uint_minmax(val, kp, 0, 2000);
 +}
 +
 +static const struct kernel_param_ops ms_ops = {
