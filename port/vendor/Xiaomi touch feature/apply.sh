@@ -8,6 +8,8 @@
 # - the sec_ts nodes, with the same access as the LineageOS touch HAL (hal_lineage_touch_default):
 #   read sysfs_sec_touchscreen, read/write sysfs_touchscreen_writable (cmd);
 # - writing to logd. Platform types carry the vendor policy version.
+# - reading vendor_default_prop: ro.vendor.hyos.touch_width (props.txt), the panel width that scales the
+#   HyperOS edge suppression to set_grip_data (29/12/2026).
 # - system_server: the same sec_ts access, for the HyosTouchPower (double tap) and HyosFodTouch
 #   bridges of services.jar (27/11/2026: "denied { write } ... sysfs_touchscreen_writable").
 set -Eeuo pipefail
@@ -17,7 +19,7 @@ cil=$sel/vendor_sepolicy.cil fc=$sel/vendor_file_contexts sc=$sel/vendor_service
 [[ -f $cil && -f $fc && -f $sc ]] || fail 'vendor policy or contexts missing.'
 grep -q 'HYOS990-TOUCHFEATURE' "$cil" && fail 'hyos_touchfeature rules already present (applied twice?)'
 v=$(tr -d '[:space:]' < "$sel/plat_sepolicy_vers.txt"); v=${v//./_}
-for t in init binder_device servicemanager system_server system_app platform_app priv_app sysfs logdw_socket logd; do
+for t in init binder_device servicemanager system_server system_app platform_app priv_app sysfs logdw_socket logd vendor_default_prop; do
     grep -q "[( ]${t}_$v[) ]" "$sel/plat_pub_versioned.cil" || fail "platform type missing: ${t}_$v"
 done
 for t in sysfs_sec_touchscreen sysfs_touchscreen_writable; do
@@ -69,6 +71,7 @@ sed "s/@V@/$v/g" >> "$cil" <<'CIL'
 (allow hyos_touchfeature sysfs_touchscreen_writable (file (ioctl read write getattr lock append map open watch watch_reads)))
 (allow hyos_touchfeature logdw_socket_@V@ (sock_file (write)))
 (allow hyos_touchfeature logd_@V@ (unix_dgram_socket (sendto)))
+(allow hyos_touchfeature vendor_default_prop_@V@ (file (read getattr map open)))
 ; HyosTouchPower (D2TW) and HyosFodTouch run in system_server and write the same cmd node
 (allow system_server_@V@ sysfs_sec_touchscreen (dir (search)))
 (allow system_server_@V@ sysfs_sec_touchscreen (file (ioctl read getattr lock map open watch watch_reads)))

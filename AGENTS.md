@@ -9256,3 +9256,24 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
 - Checks: NDK compile of hyos_esim (and a link against the phone's libraries), live test of both
   directions as root on y2slte (tray 2 ABSENT, eSIM back with TIM in LTE after ~9 s). Not built; the
   Settings switch path waits for a build.
+
+## 29/12/2026 — Display and touch options: "Adaptive refresh rate Pro" hidden, edge suppression on the S20+
+
+- Owner's question about "Taxa de atualização adaptativa Pro" and "ignore accidental touch on the
+  edges" (shown on the M21s, not on the S20+). Neither depends on the device features file: the first on
+  `ro.display.enable_pwm_switch` (nezha product build.prop), the second on bit `0x4` of
+  `ro.vendor.touchfeature.type` (donor ODM). Details in `docs/refresh-rate-120hz.md` and
+  `docs/touchfeature-aidl.md`.
+- New `platforms/exynos990/port/product/No PWM dimming switch` (`ro.display.enable_pwm_switch=false`): the
+  switch has no hardware behind it on the S20+ and, on, would vote an empty ARR mode list.
+- `modules/exynos990/touchfeature`: `TOUCH_EDGE_MODE` 0xf (`setModeLongValue`, the HyperOS edge
+  rectangles) becomes `set_grip_data,1,<edge>,<dead>,<dead>,0`, scaled with the new
+  `ro.vendor.hyos.touch_width` (`port/vendor/Xiaomi touch feature/props.txt`, from `PANEL_WIDTH`; the HAL
+  domain gained read access to `vendor_default_prop`).
+- New `devices/y2s/port/vendor/Edge touch suppression` (`ro.vendor.touchfeature.type=4`) and
+  `devices/f41/port/odm/No edge touch suppression` (clears bit `0x4` of the donor value: the M21s
+  device tree has no grip concept 2, so its driver refuses `set_grip_data`).
+- Checks: live on y2slte, `set_grip_data,1,60,200,200,1600` made the owner's touches near both edges get
+  ignored, then `set_grip_data,1,60,0,0,0`; NDK compile of the HAL; the f41 apply.sh on copies (183 -> 179,
+  247 -> 243); `scripts/port.sh plan` for y2slte and f41; `tests/test_port.sh` passed. Not built: the
+  Settings path waits for a build.

@@ -108,3 +108,31 @@ sec_ts_fn.c`), written to `/sys/class/sec/tsp/cmd` and checked in `cmd_result`, 
   `set_scan_rate`); the result is checked in `cmd_status`. Other modes, `setModeLongValue` (edge
   data), package names and callbacks are accepted and kept without driver effect.
   `getModeValues` returns {cur, default, max, min} (assumed order).
+
+## Edge suppression ("ignore accidental touch on the edges", 29/12/2026)
+
+- Visibility: Settings `SettingsFeatures.isSupportEdgeSuppression()` needs bit `0x4` of
+  `ro.vendor.touchfeature.type` set and bit `0x40` clear; `miui.util.ITouchFeature.hasSupportEdgeMode()`
+  (bit `0x4`) also turns on the miui-services `EdgeSuppressionManager`. `support_edge_handgrip` in the
+  device features is a different option (grip), false on nezha and amethyst. The S20+ had the property
+  unset (hidden option); the M21s gets 183 (amethyst) or 247 (rodin) from the donor ODM (shown, but
+  the M21s touch driver has no grip concept 2, so it did nothing).
+- Data: `BaseEdgeSuppression.syncDataToKernel` calls `setEdgeMode(targetId, 0xf, list, size)`, i.e.
+  `setModeLongValue(touchId, 0xf, length, int[])`, with rectangles of 8 ints `{type, position, x1, y1,
+  x2, y2, time, node}` in display coordinates: type 2 absolute, 1 condition, 0 corner; position 0 top,
+  1 bottom, 2 left, 3 right (`SuppressionRect$LeftRect`: x 0..size, `RightRect`: x width-size..width;
+  `TopRect`/`BottomRect` only in landscape). Order: absolute rectangles, condition rectangles, corners.
+- Samsung side: `set_grip_data,1,<edge zone>,<dead zone up x>,<dead zone down x>,<split y>` (sec_ts,
+  needs `grip_concept & 0x2`; landscape `2,1,<edge>,<dead>`, `2,0` clears it). Tested by hand on the
+  S20+: `set_grip_data,1,60,200,200,1600` (driver: `0xAB 00,3C`, `0xAC C8,C8,06,40`) dropped the touches
+  within about 1 cm of both edges; `set_grip_data,1,60,0,0,0` restored no dead zone. Before, the driver
+  kept zeros (`sec_ts_set_grip_type: re-init grip(0), edh:0, edg:0`): nothing on HyperOS sets grip data.
+- HAL (`applyEdge`): the long edges of the panel (left/right rectangles in portrait, top/bottom in
+  landscape), absolute width as the dead zone, the larger of condition and absolute as the edge zone,
+  scaled from the display size to `ro.vendor.hyos.touch_width` (`PANEL_WIDTH` of device.conf), sent as
+  `set_grip_data,1,...,0`; no widths: `set_grip_data,1,60,0,0,0`. Corners have no Samsung counterpart.
+  The driver re-applies the stored values after an IC reset (`sec_ts_set_grip_type`).
+- Modules: `port/vendor/Xiaomi touch feature` (HAL, `props.txt`, read access to `vendor_default_prop`),
+  `devices/y2s/port/vendor/Edge touch suppression` (`ro.vendor.touchfeature.type=4`),
+  `devices/f41/port/odm/No edge touch suppression` (clears bit `0x4` of the donor value). The Settings
+  path (the option, the rectangles the framework sends, the scale) waits for a build.

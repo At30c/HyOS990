@@ -116,3 +116,22 @@ Owner's report on 0.4.4: the panel stays at 120 Hz with 60 Hz chosen in Settings
 - Tested on the S20+ (27/12, KernelSU test module binding the patched library before the HWC starts, then a reboot):
   SurfaceFlinger lists group 4 and 5; 120 → 60 → 120 → 60 at FHD+ sets modes 1, 3, 1, 3; QHD+ sets mode 0 and FHD+
   mode 3 again; no refused policy.
+
+## "Adaptive refresh rate Pro" (29/12/2026)
+
+Display & brightness offers "Taxa de atualização adaptativa Pro" on the S20+ because the nezha product
+build.prop sets `ro.display.enable_pwm_switch=true`; the M21s donors (amethyst, rodin) do not. On nezha it
+switches the LTPO panel between PWM dimming and DC dimming (its Settings description: "true enables PWM,
+false switches back to DC"):
+
+- Settings (`MiuiDisplaySettings`, preference `mimotion_pwm_enable`) stores Secure `mimotion_pwm_enable`
+  (2 = PWM/"Pro" on, 1 = DC) and sends `DisplayFeatureManager.setScreenEffect(20, on ? 0 : 1)`.
+- `DisplayModeDirectorImpl.updateSystemRequestVote` (miui-services) votes
+  `PRIORITY_SYSTEM_REQUESTED_MODES` with the ARR modes (PWM) or the DC modes; `LocalDisplayAdapter` puts a
+  mode in the ARR list when its refresh rate differs from its vsync rate (variable refresh), otherwise in
+  the DC list.
+- On the S20+ every mode is a DC-list mode (no ARR, `hasArrSupport false`), the HyOS990 DisplayFeature HAL
+  ignores effect 20, and the panel has no DC dimming: off (as found, value 1) the switch did nothing (vote
+  `[1, 2, 3, 4]`, all FHD+ modes); on, it would have voted an empty ARR list.
+- `platforms/exynos990/port/product/No PWM dimming switch` sets `ro.display.enable_pwm_switch=false`:
+  Settings hides the switch and `DisplayModeDirectorImpl` (`mEnablePwmSwitch`) makes no such vote.

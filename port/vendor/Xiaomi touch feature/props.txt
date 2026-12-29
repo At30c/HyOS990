@@ -1,0 +1,4 @@
+# Panel width in the touch controller's coordinates (the native panel resolution of
+# devices/<device>/device.conf): the HAL scales the HyperOS edge suppression widths, which come in
+# display pixels (FHD+ or WQHD+), to it for set_grip_data (modules/exynos990/touchfeature, applyEdge).
+ro.vendor.hyos.touch_width=${HYOS_DEV_PANEL_WIDTH}

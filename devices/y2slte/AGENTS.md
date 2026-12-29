@@ -1227,3 +1227,8 @@ newest last.
   With the owner's approval a test build of the new hyos_esim ran as root: `--to-psim` (0x21, 0x11,
   0x20) put slot 2 on the empty tray (`ril.simslottype2=0`, ABSENT, TIM gone), `--to-esim` brought the
   eSIM back (LOADED, TIM voice and data in LTE after ~9 s). Test binary removed. Code in the root AGENTS.
+- 29/12/2026 — "Adaptive refresh rate Pro" traced (PWM/DC dimming switch of nezha; no hardware behind it
+  here, `mimotion_pwm_enable` was 1) and hidden in a module. Edge suppression: with the owner's approval
+  `set_grip_data,1,60,200,200,1600` was written live to the sec_ts cmd node (accepted, the owner confirmed
+  that touches near both edges were ignored), then `set_grip_data,1,60,0,0,0`; the USB link dropped once
+  in between. Modules and HAL in the root AGENTS; the Settings option waits for a build.

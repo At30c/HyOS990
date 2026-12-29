@@ -810,3 +810,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
 - 28/12/2026 — After the S20+ test of the face HAL, the `FACE_UNLOCK=samsung` branch of `product/Panel calibration`
   (face sensor entry `1:8:255`) and `port/system/Samsung face unlock in the framework` were deleted (root
   `AGENTS.md`). This device was already on `FACE_UNLOCK=hyos`, so its images do not change.
+- 29/12/2026 — The "ignore accidental touch on the edges" option shown on the M21s comes from bit 0x4 of the
+  donor ODM `ro.vendor.touchfeature.type` (amethyst 183, rodin 247); the M21s device tree sets no
+  `sec,grip_concept` (sec_ts default 1), so `set_grip_data` is refused and the option did nothing.
+  `devices/f41/port/odm/No edge touch suppression` clears that bit (others kept). Not built.
