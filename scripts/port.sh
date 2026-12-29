@@ -1,6 +1,3 @@
-    while IFS= read -r ldir; do
-        [[ -z $ldir || ! -d $ldir/port ]] || LAYERS+=("device ${ldir##*/}:$ldir/port")
-    done <<< "$HYOS_DEVICE_LAYERS"
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # HyOS990: port stage. Assembles the port partitions from the extractions (HyperOS and the
