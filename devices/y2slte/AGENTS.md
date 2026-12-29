@@ -1176,3 +1176,20 @@ newest last.
   in `out/analysis/s20-donor-isa/`. Still to check for a new donor: the native libraries of its product apps. Visual
   level of the candidates (HyperOS 4 builds): nezha V1 6/6 and V2 4/4/4 (ULTRA, the highest), amethyst V1 3/3 and V2
   2/2/2 with background blur unsupported, rodin V1 4/4 and V2 2/2/2.
+- 28/12/2026 — Hyper Island stutter (owner's report, worse with the glass material). Phone on 0.4.4 (20261228 ZIP),
+  FHD+ 60 Hz (`peak_refresh_rate=60` in the settings), glass props from persistent props in /data
+  (`background_blur_supported`, `bionic_material_supported`, `advanced_visual_release` 6, `status_default`), no image
+  sets them. Read-only measurements with the owner repeating the gestures (gfxinfo, SurfaceFlinger `--timestats`
+  enabled for the test and disabled after, GPU and core samplers): GPU 12% busy; SystemUI main and render threads 84%
+  of the time on the A55 cores during the island's continuous animation; glass 12% janky island frames, frosted
+  5.9%. With the owner's approval the two threads were pinned live (`taskset`, undone after): cores 4-7 2.1%, the
+  Mongoose cores alone 8.1% (they fought SurfaceFlinger). Load average 14 is the TEEGRIS kernel threads in D state;
+  memory tight (88 MB free, 3.7 GB swap).
+- 28/12/2026 — Kernel patch `0035` (branch `xr-fbt-anim`) as a one-boot test kernel: `test_boot_xrfbt2.img`
+  (`f4a70eed…`, Image of Actions run 52428574253 in the 0.4.4 slot image `967d5883…`, running device tree as raw dtb)
+  in `/cache/shitbootloader/test_boot.img` after checking slot `_a` confirmed (misc `9f`); booted in about 75 s with
+  `sbl.test=1`. Results by live tunables: Mongoose first and `sticky_ms=1000` gave 2.3% janky island frames and 7.3%
+  SystemUI frames over 16.7 ms (p99 57 ms, 32 SurfaceFlinger missed frames), the owner felt it improved but still lags
+  under heavy load; `sticky_ms=100` 6.8%/18.0%; the A76 cores first 10.7%/26.5% ("seems worse"). The first test image
+  (Samsung DT table in the dtb section) was refused by the loader and the phone booted the normal kernel. The next
+  reboot returns to the 0.4.4 kernel. Files in `out/diagnostics/xr-fbt-0035/`.

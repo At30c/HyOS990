@@ -9168,3 +9168,22 @@ the Qualcomm missi systems (runtime-dispatched atomics) and the MediaTek ones (b
 inline `ldapr` in daemons that run on every core. A scan of the rodin (MediaTek) and nezha (Qualcomm) HyperOS 4
 systems for anything newer (SVE/SME, i8mm, bf16, RCpc2, PAC, MTE, MOPS...) found the same runtime-dispatched code in
 both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
+
+## 28/12/2026 — Hyper Island stutter: kernel workflow for the Exynos 990 and patch 0035 (test branch)
+
+- Owner's report: the Hyper Island animations stutter, worse with the glass material. Measured on y2slte (details and
+  tables in `docs/hyperos-perf/thread-qos.md` and `devices/y2slte/AGENTS.md`): not the GPU (12% busy), but the
+  SystemUI main and render threads on the A55 cores during the island's continuous animation; `SchedBoostService`
+  boosts only the island transitions. A donor change would not help (the glass is drawn by the same SystemUI code).
+- New `.github/workflows/kernel-990.yml` (on main): `scripts/lineage_kernel.sh` for one Exynos 990 device on a runner,
+  dependencies through `./build.sh <device> --to deps` (the script checks the kernel and build groups; the first run
+  52427705441 stopped there), artifact with Image, dtb.img, the dtbo images and origin.txt. Run 52428574253: 22 min.
+- Kernel patch `0035` (`xr_fbt`: drawing threads on an idle Mongoose core first, then an idle fast core, then the fast
+  core with the most room; after `SchedBoostService` releases them they keep that placement while each sleep is
+  shorter than `sticky_ms`, 1000 ms; tunables `prime_first`, `sticky_ms`, counter `stickies`). Tested on y2slte as a
+  one-boot test kernel: island janky frames 12% -> 2.3%, SystemUI frames over 16.7 ms 20.8% -> 7.3%. It stays on the
+  branch `xr-fbt-anim` (not in the main series, so not in a build yet); battery cost not measured.
+- ShitBootloader's test path needs a raw FDT in the dtb section (`image_dtb` checks `d00dfeed`); the 4.19 slot image
+  carries a Samsung DT table there, so a 4.19 test image takes the running `/sys/firmware/fdt` as its dtb
+  (`scripts/bootimg.sh boot-repack ... --kernel Image --dtb running.fdt`). The first image without it was refused and
+  the phone booted the normal kernel (no slot try spent, loader 0.3.7).
