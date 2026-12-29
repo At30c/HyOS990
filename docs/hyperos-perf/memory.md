@@ -122,6 +122,45 @@ sched, frequency, atrace gfx/view/wm and the SurfaceFlinger frame timeline; `tra
   smooth (7 vs 2, no reclaim). `Memory reclaim for zram` now writes 200 (low about 200 MB, high about 360 MB free).
 - Also seen: the Samsung sensors HAL `HubConnection` thread uses 2-4 s of a little core per 22 s.
 
+## 29/12: the watermark never reached the kernel; TikTok and BitChord
+
+The owner: everything that plays media stutters (TikTok, BitChord), and has since the start of the project; the Hyper
+Island too, with the frosted material as well. On 0.4.4 (y2slte, phone up 9 h) `watermark_scale_factor` was the kernel
+default 10. `vendor.watermark_scale_factor=200` was in `/vendor/build.prop`, but init loads that file as `vendor_init`,
+and `vendor_wmark_prop` is a platform property type (init and system_server may set it), so init dropped the line at
+every boot and the HyperOS trigger never ran. The 25/12 numbers above were all measured with the value set live. The
+property now comes from the system module `Memory tuning for 8 GB` (`/system/build.prop`, loaded as init, which may set
+any property); `Memory reclaim for zram` keeps the swappiness (160 on the phone, as intended).
+
+About 2.5 min of TikTok and BitChord per run, the owner scrolling (`/proc/vmstat` deltas, SurfaceFlinger timestats):
+
+| | Watermark 10 (as shipped) | 150 (live) | 150 + lmkd limits (below) |
+|---|---|---|---|
+| Window | 154 s | 344 s | 161 s |
+| Direct reclaim stalls | 4744 (31/s) | 6482 (19/s) | 21 (0.1/s) |
+| Swap-ins | 1983 pages/s | 1512 pages/s | 1186 pages/s |
+| Major faults | 2205/s | 1732/s | 1424/s |
+| Janky frames, all layers | 11.7 % | 7.1 % | 8.4 % |
+
+- In the first run lmkd killed nothing while 1.2 GB came back from zram and 1.8 GB went to it; SurfaceFlinger missed
+  152 frames waiting for a CPU. The video decoder is the Exynos hardware one (`c2.exynos.h264.decoder`), not software:
+  media apps simply allocate a lot at once, and with a 7 MB gap between the low and high watermarks every burst fell
+  into direct reclaim.
+- The third run is not a clean comparison: the recents were cleared at its start (HyperOS `OneKeyClean`, about 20
+  processes killed), and lmkd again killed nothing. The owner felt the memory was the problem. The limits tried there
+  are the AOSP lmkd ones that the amethyst and rodin product build.prop carry and this phone lacks (no `ro.lmk.*` at
+  all; per the owner, on stock Xiaomi phones they come with the vendor, which the port replaces): `thrashing_limit` 30,
+  `thrashing_limit_decay` 50, `swap_free_low_percentage` 20, `swap_util_max` 90, `psi_complete_stall_ms` 150, set as
+  `persist.device_config.lmkd_native.*` (lmkd reloads them by itself; they survive a reboot). Not in a module.
+- The system knows its RAM: the Samsung bootloader passes `androidboot.ddr_size=8` and `dram_info=01,07,00,8G`, and the
+  HyperOS `PeriodicCleanerService` (miui-services.jar) computes 8 GB and picks its 8 GB tables. ActivityManager keeps
+  `max_cached_processes` at 1000 (HyperOS leaves the cached app limit to its own cleaners and lmkd).
+- A raised minimum clock on the big cores (live `scaling_min_freq`) did not hold: the LineageOS power HAL
+  (`pixel-libperfmgr`) wrote its defaults back after 16 s.
+- Also seen: the Broadcom GNSS driver work queue (`kworker/u18:*-bcm477x_wq`) plus `spi14` use about a quarter of a
+  little core with no location request active, and `HubConnection` about 10 % of one (Google Play Services activity
+  recognition streams sensors).
+
 ## Still open
 
 - The Hyper Island exit animation itself (SystemUI): its janky frames did not change in these runs
@@ -130,6 +169,8 @@ sched, frequency, atrace gfx/view/wm and the SurfaceFlinger frame timeline; `tra
 - The M21s lmkd build was not checked for the reason 55 path, and its vendor writes swappiness 80 on boot
   (`init.exynos9611.rc`); its module already scales the watermarks to 4 GB.
 - The FHD+ resolution against the full-screen buffer burst on every return home (owner to try).
-- The Samsung sensors HAL `HubConnection` load.
+- The Samsung sensors HAL `HubConnection` load, and the GNSS work queue load with location off.
+- Whether the AOSP lmkd limits of the other Xiaomi phones (29/12) go into a module, against the 25/12 choice of fewer
+  kills; check the first build with the watermark fix before deciding.
 - SystemUI still takes many swap-ins (its anonymous memory ages out while other apps run; everything is in the root
   memory cgroup, no per-app memcg); memcg v1 has no `memory.low` to protect it.

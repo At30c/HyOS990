@@ -1193,3 +1193,18 @@ newest last.
   under heavy load; `sticky_ms=100` 6.8%/18.0%; the A76 cores first 10.7%/26.5% ("seems worse"). The first test image
   (Samsung DT table in the dtb section) was refused by the loader and the phone booted the normal kernel. The next
   reboot returns to the 0.4.4 kernel. Files in `out/diagnostics/xr-fbt-0035/`.
+- 29/12/2026 — Media stutter (owner: TikTok, BitChord and everything with a codec, since the start; the island also
+  with the frosted material). Phone still on the one-boot `0035` test kernel. Read-only first: the island threads sat
+  on the Mongoose cores at their lowest clock (546 MHz in 91 % of samples; `0035` gives sticky threads no frequency
+  margin); a live `scaling_min_freq` floor (owner's approval) was undone by the `pixel-libperfmgr` power HAL after 16 s.
+  Memory was the main cause: in about 2.5 min of TikTok and BitChord, 4744 direct reclaim stalls (31/s), 1.2 GB swapped
+  in and 1.8 GB out, 11.7 % janky frames, no lmkd kill; video on the Exynos hardware decoder. `watermark_scale_factor`
+  was 10 because init drops `vendor.watermark_scale_factor` from `/vendor/build.prop` (fixed in the port, see the root
+  AGENTS). With the owner's approval: `watermark_scale_factor` 150 live (19 stalls/s, 7.1 %), then the AOSP lmkd limits
+  of the amethyst/rodin product props as `persist.device_config.lmkd_native.*` (`thrashing_limit` 30,
+  `thrashing_limit_decay` 50, `swap_free_low_percentage` 20, `swap_util_max` 90, `psi_complete_stall_ms` 150): 0.1
+  stalls/s and 8.4 % janky, but the recents were cleared at the start of that run and lmkd killed nothing, so it is not
+  a clean comparison; the owner felt the difference. The lmkd properties persist across reboots (still set); the
+  watermark returns to 10 on reboot until a build with the fix. Also seen: `bcm477x_wq` + `spi14` about a quarter of a
+  little core with location off, `HubConnection` about 10 % (Play Services activity recognition), Instagram's main
+  thread 10 % in the background.

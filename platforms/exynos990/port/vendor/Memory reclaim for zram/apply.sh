@@ -17,9 +17,11 @@
 # 20 full-screen buffers at once. 200 (2 %; low about 200 MB, high about 360 MB free with the AOSP extra_free_kbytes
 # from the screen size) cut the SystemUI frames over 50 ms from 43 to 13 and the launcher ones from 23 to 5 under
 # pressure. It is not written here: vendor rc commands run as vendor_init, which may write the vendor proc_swappiness
-# but not the platform proc_watermark_scale_factor (the first test vendor kept 10). props.txt sets
-# vendor.watermark_scale_factor, which the HyperOS init.rc ("Performance_UnfairMem") writes as init; the same property is
-# the base of its disabled UnfairMemoryAllocation (miui-services.jar).
+# but not the platform proc_watermark_scale_factor (the first test vendor kept 10). The system module
+# "Memory tuning for 8 GB" sets vendor.watermark_scale_factor, which the HyperOS init.rc ("Performance_UnfairMem") writes
+# as init; the same property is the base of its disabled UnfairMemoryAllocation (miui-services.jar). It cannot live in
+# this module's props.txt either: init loads /vendor/build.prop as vendor_init, which may not set the platform
+# vendor_wmark_prop, and dropped the line at every boot (29/12/2026).
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 swappiness=160
@@ -33,7 +35,7 @@ n=$(grep -c "swappiness\\|watermark_scale_factor" "$rc" || true)
 awk -v s="$swappiness" '
     $0 == "    write /proc/sys/vm/swappiness 60" {
         print "    # HYOS990-RECLAIM: swappiness as the stock Samsung sswap (the vendor wrote 60 over the HyperOS 100);"
-        print "    # watermark_scale_factor comes from vendor.watermark_scale_factor (props.txt)."
+        print "    # watermark_scale_factor comes from vendor.watermark_scale_factor (system build.prop)."
         print "    write /proc/sys/vm/swappiness " s
         next
     }

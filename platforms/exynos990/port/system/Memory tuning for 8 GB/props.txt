@@ -20,3 +20,10 @@ persist.sys.mmms.cwpm.thread=102400
 # 22 s trace and half of the SystemUI frames janky. 262144 pages (1 GB) kills the cached apps again when the file cache
 # really runs low: in the same state the direct reclaim fell to 14 s and the janky SystemUI frames to 19 %.
 persist.sys.mmms.file.thrashing.page.thread=262144
+# kswapd watermark gap of 2 % of RAM (low about 200 MB, high about 360 MB free; the measurements are in
+# platforms/exynos990/port/vendor/Memory reclaim for zram/apply.sh). The HyperOS init.rc writes this property to
+# /proc/sys/vm/watermark_scale_factor as init ("on property:vendor.watermark_scale_factor=*", Performance_UnfairMem).
+# It has to come from a system-side build.prop: vendor_wmark_prop is a platform property type, and init loads
+# /vendor/build.prop as vendor_init, which may not set it, so the same line in the vendor module was dropped at every
+# boot (found on 29/12/2026: 0.4.4 ran with the kernel default 10).
+vendor.watermark_scale_factor=200

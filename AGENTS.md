@@ -9187,3 +9187,19 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   carries a Samsung DT table there, so a 4.19 test image takes the running `/sys/firmware/fdt` as its dtb
   (`scripts/bootimg.sh boot-repack ... --kernel Image --dtb running.fdt`). The first image without it was refused and
   the phone booted the normal kernel (no slot try spent, loader 0.3.7).
+
+## 29/12/2026 — kswapd watermark moved to the system build.prop
+
+- Owner's report: everything that plays media (TikTok, BitChord) stutters, the Hyper Island too, even with the frosted
+  material. Measured on y2slte 0.4.4 (`docs/hyperos-perf/memory.md`, `devices/y2slte/AGENTS.md`): heavy swapping and
+  direct reclaim (31 stalls per second, 1.2 GB swapped in over 2.5 min of TikTok), and `watermark_scale_factor` at the
+  kernel default 10.
+- Cause: `vendor.watermark_scale_factor=200` of `platforms/exynos990/port/vendor/Memory reclaim for zram` sat in
+  `/vendor/build.prop`, which init loads as `vendor_init`; `vendor_wmark_prop` is a platform property type, so init
+  dropped the line at every boot since 25/12 and the HyperOS `init.rc` trigger never wrote the kernel value. The
+  property moved to `platforms/exynos990/port/system/Memory tuning for 8 GB/props.txt` (`/system/build.prop`, loaded as
+  init, which may set any property); the vendor module's `props.txt` was removed and its comments updated (it keeps the
+  swappiness edit). Live with 150: direct reclaim 31 -> 19 per second, janky frames 11.7 -> 7.1 %.
+- Checks: `bash -n` on the changed `apply.sh`, `tests/test_port.sh` passed. Not built (next build carries it). Pending:
+  confirm `watermark_scale_factor` 200 after boot on that build; decide on the AOSP lmkd limits tried live (left on the
+  phone as `persist.device_config.lmkd_native.*`).
