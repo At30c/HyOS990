@@ -1,0 +1,70 @@
+# HyOS990: LineageOS kernel of an Exynos 990 device (scripts/lineage_kernel.sh) on a GitHub runner,
+# for a test kernel without a whole ROM build. The artifact holds Image, dtb.img, the dtbo images,
+# origin.txt and SHA256SUMS; nothing is released. A test kernel for the ShitBootloader slot is made
+# from it on the PC (scripts/kernel_slot.sh --slot-only, or the Image swapped into a slot image).
+name: Kernel 990
+run-name: kernel 990 ${{ inputs.device }} ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: Exynos 990 device (devices/<device>/device.conf)
+        required: true
+        default: y2slte
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      DEVICE: ${{ inputs.device }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc; df -h /
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: out/.cache/ccache-kernel
+          key: ccache-990-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-990-
+
+      - name: Dependencies
+        run: bash scripts/dependencies.sh install kernel
+
+      - name: Build
+        run: |
+          set -o pipefail
+          bash scripts/lineage_kernel.sh "$DEVICE" 2>&1 | tee kernel.log
+
+      - name: Errors
+        if: failure()
+        run: grep -nE "error:|undefined symbol|multiple definition|Error [0-9]|patch failed" kernel.log | head -80 || true
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: out/.cache/ccache-kernel
+          key: ccache-990-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-990-log
+          path: kernel.log
+          retention-days: 14
+
+      - name: Kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-990-${{ inputs.device }}
+          path: out/kernel/out-lineage/${{ inputs.device }}
+          retention-days: 14
