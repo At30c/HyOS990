@@ -35,8 +35,9 @@ jobs:
           key: ccache-990-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-990-
 
+      # scripts/lineage_kernel.sh checks the kernel and build groups, as in build.yml.
       - name: Dependencies
-        run: bash scripts/dependencies.sh install kernel
+        run: ./build.sh "$DEVICE" --to deps
 
       - name: Build
         run: |
