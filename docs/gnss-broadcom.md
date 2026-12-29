@@ -53,17 +53,35 @@ noisier than a normal start, which keeps time and the last position; the view of
 | 3 | Cleared, orbit data, gpsd restarted | 222.3 s |
 | 4 | Cleared, orbit data, gpsd restarted | 86.1 s |
 | 5 | Cleared, orbit data, lock files fixed | about 54 s from the first engine start (the session after it: 2.0 s) |
+| 6 | Cleared, orbit data, lock files, reference cell fixed (below) | 2.6 s (the next sessions 1.96 s and 1.76 s) |
 
 Signal at the window: top-4 average C/N0 about 30-34 dB-Hz, GPS, BeiDou and Galileo used in the fix, L5 too.
 
+## Reference cell (fixed in a module)
+
+The network assistance needs a reference cell, and the chip only ever got an all-zero one
+(`proxy__agps_ril_set_ref_location: type(2), mcc(0), mnc(0), lac(0), cid(0)`): gpsd took its `SUPL` wake lock at
+every start, dropped it within 0.3-3.4 s and opened no connection. The cause is the slot of the physical SIM, powered
+down by `system/Physical SIM toggle`: the Samsung RIL keeps reporting a registered UMTS cell for it with MCC and MNC
+000 (`GET_CELL_INFO_LIST [PHONE0]`, alpha `000000`, -113 dBm). `GnssLocationProvider.requestRefLocation` takes the
+registered cells of every phone and prefers GSM, then UMTS, then LTE, so that cell won over the LTE cell of the eSIM.
+The path itself takes LTE: the framework JNI accepts types 1, 2 and 4 for a HIDL HAL, the Samsung HAL copies the
+reference unchanged into the legacy Broadcom library, and gpsd builds LTE and NR location IDs (its strings:
+`GLSUPL_CELL_INFO_LTE`, `GLSUPL_CELL_INFO_NR`). The legacy library also has a Samsung path for LTE references
+(`proxy_gps_set_seh_ref_location`, type 9), which only the Samsung framework used.
+
+Fix: `getCidFromCellIdentity` returns -1 (its existing "no usable cell" value) for a cell without a valid country
+(MCC missing or 000), so the registered LTE cell is used. Tested live (patched services.jar of the phone
+bind-mounted, zygote restarted): the HAL got type 4 with the real MCC, MNC, CI, TAC and PCI, gpsd fetched its
+assistance from the Broadcom server over HTTP (uid 1021 to `104.18.2.90:80`, the address of `gllto.glpals.com`), and
+the first fix after `delete_aiding_data` took 2.6 s (run 6). No connection to `supl.google.com:7275` was needed.
+Module `platforms/exynos990/port/system/GNSS reference cell from the active SIM` (after the signature and SehLights
+patches of services.jar).
+
 ## Still open
 
-- SUPL never connects: gpsd takes its `SUPL` wake lock at every start and drops it within 0.3-3.4 s, and no TCP
-  connection to `supl.google.com:7275` appeared. The first reference cell the HAL gets is all zeros
-  (`proxy__agps_ril_set_ref_location: type(2), mcc(0), mnc(0), lac(0), cid(0)`), while telephony has the registered
-  LTE cell of the eSIM (slot 2, the data and default subscription); later requests use a saved reference whose
-  values are not logged.
 - gpsd logs only to logcat (tag `gpsd`, debug level); `LogDirectory` and `LogEnabled="true"` in gps.xml did not
   start file logging.
-- Check both modules on the first build that carries them (orbit data downloaded at boot or on the hourly request,
-  lock files 0660 after a Format Data).
+- Check the three modules on the first build that carries them (orbit data downloaded at boot or on the hourly
+  request, lock files 0660 after a Format Data, reference cell type 4).
+- The same fake cell may reach other users of `getAllCellInfo` (for example `LocaleTracker` of phone 0).

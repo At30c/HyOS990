@@ -9222,3 +9222,20 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
 - Checks: the orbit-data `apply.sh` on a copy of the phone's gps_debug.conf (applied, second run refused), `bash -n`,
   `scripts/port.sh plan --device y2slte` lists both modules, `tests/test_port.sh` passed. Not built. Pending: SUPL
   (zero reference cell), verify both modules on a build.
+
+## 29/12/2026 — GNSS reference cell from the active SIM (services.jar)
+
+- The Broadcom assistance never ran because the chip got an all-zero reference cell: the slot of the powered-down
+  physical SIM reports a registered UMTS cell with MCC/MNC 000 (Samsung RIL, PHONE0), and AOSP
+  `GnssLocationProvider.requestRefLocation` prefers UMTS over the LTE cell of the eSIM. gpsd supports LTE/NR location
+  IDs and the JNI and the Samsung HAL pass type 4 through unchanged (`docs/gnss-broadcom.md`).
+- New `platforms/exynos990/port/system/GNSS reference cell from the active SIM` (compile.sh, after
+  `system/Samsung SehLights compatibility`, `REQUIRES=GNSS_CHIP=bcm4775`, SIGN=true): `getCidFromCellIdentity` returns
+  -1 for a cell whose MCC is missing or 000. A second run on its own output is refused (the method already calls
+  `getMccString`; smali comments do not survive the dex).
+- Tested live with the owner's approval (the phone's services.jar patched the same way, bind-mounted, zygote
+  restarted): reference cell type 4 with real values, gpsd fetched its assistance from the Broadcom server over HTTP,
+  first fix after `delete_aiding_data` at a window in 2.6 s (54-222 s before).
+- Checks: compile.sh on the phone's services.jar (4 dex, same class count, META-INF kept, only classes2.dex grows by
+  56 bytes), second run refused, `scripts/port.sh plan --device y2slte` (order: signature 10, SehLights 20, this 21),
+  `tests/test_port.sh` passed. Not built.

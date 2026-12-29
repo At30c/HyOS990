@@ -1217,3 +1217,9 @@ newest last.
   cleared before runs 2-5): TTFF 100.7, 142.6, 222.3, 86.1 s, then about 54 s after the lock fix. SUPL never
   connected; the first reference cell sent to the HAL is all zeros. The bind mounts end at the next reboot.
   `docs/gnss-broadcom.md`; modules in the root AGENTS.
+- 29/12/2026 — GPS reference cell: PHONE0 (the powered-down physical SIM) reports a registered UMTS cell 000/000 and
+  the GNSS code preferred it, so the chip never got a usable cell. With the owner's approval the phone's services.jar
+  was patched (`getCidFromCellIdentity` refuses MCC missing/000), bind-mounted with the gps_debug.conf in init's mount
+  namespace and the zygote restarted (boot completed, no new errors): reference cell type 4 with real values, gpsd
+  opened an HTTP connection to the Broadcom server, TTFF 2.6 s after clearing the aiding data at a window, then 1.96
+  and 1.76 s. The mounts end at the next reboot. Module in the root AGENTS.
