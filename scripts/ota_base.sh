@@ -164,7 +164,7 @@ echo "- Downloading the published $version ($filename, ${#parts[@]} parts, $size
 : > "$zip"
 for p in "${parts[@]}"; do
     [[ $p == http*://* ]] || p="$part_base$p"
-    curl -fL --retry 5 --retry-delay 10 -o "$work/part" -- "$p" || fail "download failed: $p"
+    hyos_download "$work/part" "$p" || fail "download failed: $p"
     cat -- "$work/part" >> "$zip"; rm -f -- "$work/part"
 done
 [[ $(stat -c %s -- "$zip") == "$size" ]] || fail "$filename: size $(stat -c %s -- "$zip"), the manifest says $size."

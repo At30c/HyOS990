@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Checks the transitive closure, the missing-dependency diagnosis and the NDK integrity.
 set -Eeuo pipefail
+export HYOS_DOWNLOAD_ARIA2=0  # the mocked transfer is curl (hyos_download prefers aria2c)
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$root/scripts/dependencies.sh"
 mkdir -p "$HYOS_OUT_DIR/tests"

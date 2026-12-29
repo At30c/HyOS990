@@ -436,6 +436,30 @@ export PATH="$HYOS_TOOLS_DIR/blobs/bin:$HYOS_TOOLS_DIR/audio/bin:$HYOS_TOOLS_DIR
 
 hyos_fail() { printf 'Error: %s\n' "$*" >&2; return 1; }
 
+# hyos_download OUTPUT URL [URL...] (29/12/2026): one large file over HTTPS into OUTPUT, resumable.
+# aria2c, when installed (HYOS_DOWNLOAD_ARIA2=0 turns it off), splits it over 16 connections and every
+# URL given (mirrors of one file): a single connection is often throttled (the Xiaomi hosts: 5.8 MB/s
+# probed, ~0.6 MB/s sustained). Without aria2c, or when it gives up, one curl stream takes the first URL
+# (a curl partial is resumed; a partial aria2c wrote in pieces is dropped first). Only for files whose
+# bytes never change: a server that rebuilds its archive on every request (Gitiles +archive, the Android
+# Clang) needs one stream. aria2c writes its progress to stderr; the caller checks the hash.
+hyos_download() {
+    local out=$1 u; shift
+    (($#)) || { hyos_fail 'hyos_download: no URL'; return 1; }
+    for u in "$@"; do [[ $u == https://* ]] || { hyos_fail "hyos_download: not an HTTPS URL: $u"; return 1; }; done
+    mkdir -p -- "$(dirname -- "$out")"
+    if [[ ${HYOS_DOWNLOAD_ARIA2:-1} != 0 ]] && command -v aria2c > /dev/null; then
+        aria2c --max-connection-per-server=16 --split=16 --min-split-size=16M --file-allocation=none \
+            --continue=true --max-tries=10 --retry-wait=10 --connect-timeout=30 --console-log-level=warn \
+            --summary-interval=30 --download-result=hide --auto-file-renaming=false --allow-overwrite=true \
+            --dir="$(dirname -- "$out")" --out="$(basename -- "$out")" -- "$@" >&2 && return 0
+        printf 'aria2c gave up on %s: one curl stream instead\n' "$(basename -- "$out")" >&2
+    fi
+    [[ ! -f $out.aria2 ]] || rm -f -- "$out" "$out.aria2"
+    curl --fail --location --proto '=https' --proto-redir '=https' --retry 5 --retry-delay 10 \
+        --connect-timeout 30 --continue-at - --output "$out" -- "$1"
+}
+
 hyos_dependencies_for() {
     local provider=$1 action=${2:-check} catalog=${3:-https://catalog}
     HYOS_REQUIRED=()
@@ -670,8 +694,7 @@ hyos_install_tool() {
         cp -- "$cached" "$staging/asset"
     else
         printf 'Downloading %s: %s\n' "$tool" "$HYOS_ASSET_URL"
-        curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 \
-            --connect-timeout 30 --output "$staging/asset" "$HYOS_ASSET_URL"
+        hyos_download "$staging/asset" "$HYOS_ASSET_URL"
     fi
     checksum=$(sha256sum < "$staging/asset")
     [[ ${checksum%% *} == "$HYOS_ASSET_HASH" ]] || { hyos_fail "Wrong SHA-256 for $tool."; return 1; }
@@ -787,8 +810,7 @@ hyos_install_audio_ndk() {
     staging=$(mktemp -d "$HYOS_TOOLS_DIR/.ndk.XXXXXX"); HYOS_STAGING=$staging
     digest=$( [[ -f $cache ]] && sha256sum < "$cache" || true)
     if [[ ${digest%% *} != "$HYOS_ASSET_HASH" ]]; then
-        curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 \
-            --connect-timeout 30 --output "$staging/asset.zip" "$HYOS_ASSET_URL"
+        hyos_download "$staging/asset.zip" "$HYOS_ASSET_URL"
         digest=$(sha256sum < "$staging/asset.zip")
         [[ ${digest%% *} == "$HYOS_ASSET_HASH" ]] || { hyos_fail 'Wrong SHA-256 for the audio NDK.'; return 1; }
         mv -- "$staging/asset.zip" "$cache"
@@ -861,8 +883,7 @@ hyos_install_apk_tool() {
     else
         staging=$(mktemp -d "$HYOS_TOOLS_DIR/.install.XXXXXX"); HYOS_STAGING=$staging
         printf 'Downloading %s: %s\n' "$tool" "$HYOS_ASSET_URL"
-        curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 \
-            --connect-timeout 30 --output "$staging/asset" "$HYOS_ASSET_URL"
+        hyos_download "$staging/asset" "$HYOS_ASSET_URL"
         checksum=$(sha256sum < "$staging/asset")
         [[ ${checksum%% *} == "$HYOS_ASSET_HASH" ]] || { hyos_fail "Wrong SHA-256 for $tool."; return 1; }
         mv -- "$staging/asset" "$asset"

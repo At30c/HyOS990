@@ -44,8 +44,7 @@ base="$base_dir/${HYOS_WSL_BASE_URL##*/}"
 mkdir -p "$base_dir"
 if [[ ! -f $base ]]; then
     echo "Downloading ${HYOS_WSL_BASE_URL##*/}" >&2
-    curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 --continue-at - \
-        --progress-bar --output "$base.part" "$HYOS_WSL_BASE_URL"
+    hyos_download "$base.part" "$HYOS_WSL_BASE_URL"
     mv -- "$base.part" "$base"
 fi
 echo "$HYOS_WSL_BASE_SHA256  $base" | sha256sum -c --quiet || fail "SHA-256 mismatch: $base (delete it and run again)"

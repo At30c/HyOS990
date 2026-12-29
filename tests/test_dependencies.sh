@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -Eeuo pipefail
 export HYOS_DEPS_FORCE=1 HYOS_LOG_DISABLE=1
+export HYOS_DOWNLOAD_ARIA2=0  # the mocked transfer is curl (hyos_download prefers aria2c)
 ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

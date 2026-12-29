@@ -9323,3 +9323,23 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   `tests/test_port.sh` pass. Docs: `docs/blobs.md`, `docs/ims-esim.md`, `docs/ci.md`, README, CLAUDE.md.
 - In the running 0.4.5 build, the MIVI module and the Gboard already logged "already in place (SHA-256
   checked)" for rodin, nezha and nezha_global.
+
+## 29/12/2026 — aria2c for the downloads still on one curl stream (hyos_download)
+
+- Owner: use aria2c to speed up the downloads. The HyperOS ROMs (`scripts/downloader.sh`,
+  `scripts/blobs.sh`) and `scripts/actions_artifact.sh` already used it; one curl stream remained for the
+  LineageOS vendor (`scripts/lineage_vendor.sh`), the published OTA parts of the incremental base
+  (`scripts/ota_base.sh`, every Actions build), the catalog's tool assets and the audio NDK
+  (`scripts/dependencies.sh`) and the WSL base image (`scripts/wsl_image.sh`).
+- New `hyos_download OUTPUT URL [URL...]` in `scripts/dependencies.sh`: aria2c over 16 connections (and
+  every mirror URL given), resumable, progress on stderr; without aria2c (`HYOS_DOWNLOAD_ARIA2=0` turns
+  it off), or when it gives up, one curl stream (its partial resumed; an aria2c partial dropped first);
+  HTTPS URLs only; the caller still checks the hash. The Android Clang download stays on curl: Gitiles
+  rebuilds that archive on every request, so pieces of different requests would not fit.
+- Measured on the owner's line: the 1.2 GB LineageOS y2s vendor, curl one stream 1.35 MB/s (~15 min),
+  `hyos_download` 93 s (~12 MiB/s), SHA-256 matching.
+- Checks: both paths on a small file (same bytes, nothing on stdout), a non-HTTPS URL refused;
+  `tests/test_audio_dependencies.sh` and `tests/test_downloader.sh` pass (the curl-mocking tests set
+  `HYOS_DOWNLOAD_ARIA2=0`). `tests/test_dependencies.sh` stops at its apt-mock case ("apt.log: No such
+  file") with and without this change (checked on `b2bcfa5` in a worktree): an older failure, not
+  investigated here.

@@ -82,8 +82,7 @@ zip=${input:-"$downloads/$vendor_version.zip"}
 if [[ ! -f $zip ]]; then
     [[ -z $input ]] || fail "$input not found."
     info "Downloading $vendor_version.zip"
-    curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 \
-        --output "$zip.part" "$vendor_url" || fail 'download failed (the nightly may have left the mirror).'
+    hyos_download "$zip.part" "$vendor_url" || fail 'download failed (the nightly may have left the mirror).'
     mv -- "$zip.part" "$zip"
 fi
 sha256sum --check --status <<< "$vendor_sha256  $zip" || fail "$zip does not match ${HYOS_DEV_VENDOR_CATALOG}_SHA256."
