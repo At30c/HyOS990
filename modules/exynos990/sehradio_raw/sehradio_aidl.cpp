@@ -18,6 +18,7 @@
 //   hyos_esim <slot1|slot2> <hexadecimal bytes...>     e.g. hyos_esim slot2 15 14 00 06 01 10
 //   hyos_esim --sim-onoff <slot1|slot2> <mode>
 //   hyos_esim --esim-boot
+//   hyos_esim --to-esim | --to-psim     slot 2 to the eSIM or to physical tray 2 (Settings "enable eSIM" switch)
 #include <android/binder_ibinder.h>
 #include <android/binder_manager.h>
 #include <android/binder_parcel.h>
@@ -43,6 +44,13 @@ static constexpr binder_flags_t kFlags = FLAG_ONEWAY | 0x10000000;
 // SimSwitchManager command: 15 14 00 06 01 <action>.
 static constexpr uint8_t kSimOff = 0x21;
 static constexpr uint8_t kToEsim = 0x10;
+// Esim -> Psim (SimSwitchManager.switchSimSlot of the stock TelephonyUI, G986BXXSDEVB1: 0x11 for
+// "Esim -> Psim", 0x10 for "Psim -> Esim", between power off 0x21 and power on 0x20 on slot index 1).
+static constexpr uint8_t kToPsim = 0x11;
+// Set by the TeleService (radio_prop): "1" when the user turned the eSIM off, so the boot service
+// leaves channel 2 on tray 2; and the request that starts the switch services (hyos990-esim.rc).
+static constexpr const char* kUserOff = "persist.radio.hyos.esim_off";
+static constexpr const char* kRequest = "persist.radio.hyos.esim_switch";
 static constexpr uint8_t kSimOn = 0x20;
 
 static void logMessage(int priority, const char* fmt, ...) {
@@ -171,6 +179,10 @@ static int esimBoot() {
     std::string type = prop("ril.simslottype2");
     logMessage(ANDROID_LOG_INFO, "slot 2: state=%s, ril.simslottype2=%s", sim2.c_str(), type.c_str());
     if (type == "1") return 0;
+    if (prop(kUserOff) == "1") {
+        logMessage(ANDROID_LOG_INFO, "eSIM turned off by the user (%s=1); channel kept on tray 2", kUserOff);
+        return 0;
+    }
     if (sim2 != "ABSENT") {
         logMessage(ANDROID_LOG_INFO, "physical SIM in tray 2 (%s); channel kept", sim2.c_str());
         return 0;
@@ -187,13 +199,39 @@ static int esimBoot() {
     return switched ? 0 : 1;
 }
 
+// Slot 2 to the eSIM or to tray 2, in the stock order: power off, switch, wait for ril.simslottype2,
+// power on. Clears the request property so the next request with the same value triggers again.
+static int switchSlot2(bool toEsim) {
+    const char* target = toEsim ? "1" : "0";
+    const char* where = toEsim ? "the eSIM" : "tray 2";
+    int rc = 0;
+    if (prop("ril.simslottype2") == target) {
+        logMessage(ANDROID_LOG_INFO, "slot 2 already on %s (ril.simslottype2=%s)", where, target);
+    } else if (!slot2Command(kSimOff)) {
+        rc = 1;
+    } else {
+        sleep(2);
+        if (!slot2Command(toEsim ? kToEsim : kToPsim)) rc = 1;
+        for (int i = 0; rc == 0 && i < 10 && prop("ril.simslottype2") != target; i++) sleep(1);
+        bool switched = rc == 0 && prop("ril.simslottype2") == target;
+        if (!slot2Command(kSimOn)) rc = 1;
+        if (!switched) rc = 1;
+        logMessage(rc == 0 ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, "switch to %s %s (simslottype2=%s)", where,
+                   rc == 0 ? "confirmed" : "not confirmed", prop("ril.simslottype2").c_str());
+    }
+    __system_property_set(kRequest, "");
+    return rc;
+}
+
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--esim-boot") return esimBoot();
+    if (argc == 2 && std::string(argv[1]) == "--to-esim") return switchSlot2(true);
+    if (argc == 2 && std::string(argv[1]) == "--to-psim") return switchSlot2(false);
     if (argc == 4 && std::string(argv[1]) == "--sim-onoff")
         return setSimOnOff(argv[2], atoi(argv[3])) ? 0 : 1;
     if (argc < 3) {
         fprintf(stderr, "usage: %s <slot1|slot2> <hex bytes...>\n       %s --sim-onoff <slot> <mode>\n"
-                        "       %s --esim-boot\n", argv[0], argv[0], argv[0]);
+                        "       %s --esim-boot\n       %s --to-esim|--to-psim\n", argv[0], argv[0], argv[0], argv[0]);
         return 2;
     }
     std::vector<uint8_t> bytes;

@@ -402,3 +402,31 @@ SIM) is refused by the framework and gets the reason when it becomes active and 
 Live on 02/12/2026: after the call, the effective types of subscription 2 dropped 2G
 (`filteredRaf = UMTS|...|LTE_CA`) and the eSIM went from OUT_OF_SERVICE to IN_SERVICE on LTE within
 20 s; the script (codes 93/94) ran as shell and left the value in place.
+
+## 29/12/2026: turning the eSIM off from Settings
+
+Report: the eSIM could not be turned off from the mobile network settings, only from the Xiaomi LPA
+(profile disable). The switch ("Ativar eSIM", `mButtonEnableEsim`) runs `setEsimState` in an
+AsyncTask; through `QcMiuiEsimManager$QcAidlEsimInner.setEsimStateEx` it reached `HyosEsimSamsung`,
+which only accepted the state the modem already used: turning the eSIM off returned -1
+(`trackerEsimEvent action = disable_esim, result = -1`) and the switch flipped back.
+
+On the TSDS S20+ "eSIM off" is channel 2 on physical tray 2 (empty here). The stock command for that
+direction comes from `SimSwitchManager.switchSimSlot` of the stock `TelephonyUI` (G986BXXSDEVB1, read
+from the public y2s dump `Android-Dumps/samsung/y2s`, not stored): `15 14 00 06 01 11` for
+"Esim -> Psim" and `... 10` for "Psim -> Esim", between power off `21` and power on `20`, on slot
+index 1.
+
+- `hyos_esim` (modules/exynos990/sehradio_raw) gained `--to-esim` and `--to-psim` (power off, switch,
+  wait up to 10 s for `ril.simslottype2`, power on; then it clears the request property), and the boot
+  mode leaves channel 2 on tray 2 when `persist.radio.hyos.esim_off=1`.
+- `vendor/eSIM on slot 2`: services `hyos_esim_on`/`hyos_esim_off` in `hyos990-esim.rc`, started by
+  `persist.radio.hyos.esim_switch=esim|psim` (`radio_prop`: the phone process may set it, the
+  `hyos_esim` domain may set it back, checked in the device policy).
+- `system/TeleService on the Samsung RIL`: `HyosEsimSamsung.setState` writes the choice to
+  `persist.radio.hyos.esim_off`, sends the request and, on a worker thread, waits up to 30 s for
+  `ril.simslottype2`; on the main thread (several HyperOS callers: hot swap, recovery at boot) it
+  only sends the request. `is_enable_esim_for_user` is updated as before.
+- Validated live with a test build of `hyos_esim` run as root: to tray 2 (`ril.simslottype2=0`,
+  slot 2 `ABSENT`, TIM gone) and back to the eSIM (`LOADED`, TIM voice and data in LTE after about
+  9 s). The Settings switch path (TeleService and the rc triggers) waits for a build.

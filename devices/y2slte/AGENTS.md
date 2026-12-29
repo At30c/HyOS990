@@ -1223,3 +1223,7 @@ newest last.
   namespace and the zygote restarted (boot completed, no new errors): reference cell type 4 with real values, gpsd
   opened an HTTP connection to the Broadcom server, TTFF 2.6 s after clearing the aiding data at a window, then 1.96
   and 1.76 s. The mounts end at the next reboot. Module in the root AGENTS.
+- 29/12/2026 — eSIM switch: the Settings switch could not turn the eSIM off (TeleService returned -1).
+  With the owner's approval a test build of the new hyos_esim ran as root: `--to-psim` (0x21, 0x11,
+  0x20) put slot 2 on the empty tray (`ril.simslottype2=0`, ABSENT, TIM gone), `--to-esim` brought the
+  eSIM back (LOADED, TIM voice and data in LTE after ~9 s). Test binary removed. Code in the root AGENTS.

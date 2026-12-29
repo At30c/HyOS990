@@ -13,10 +13,12 @@
 # choice in the Qualcomm modem NV item uim_hw_config through the qcrilmsgtunnel OEM hook, which
 # has no qcril behind it on the Exynos modem (RADIO_NOT_AVAILABLE). getCurrentSimType() and
 # setEsimStateEx() now go to com.android.phone.HyosEsimSamsung when ril.simslottype2 is set
-# (Samsung RIL): current type from ril.simslottype2, the switch accepted when the modem already
-# uses the requested state (is_enable_esim_for_user updated, so the Xiaomi LPA lists the profiles
-# and the subscription becomes embedded). Source: java/ (smali/ generated from it with the stubs
-# in stubs/ through javac, android-d8 and apktool); edits in hooks.pl. HyOS990 project code.
+# (Samsung RIL): current type from ril.simslottype2; a different state is requested from the vendor
+# service through persist.radio.hyos.esim_switch (hyos_esim --to-esim/--to-psim, vendor/eSIM on
+# slot 2) and confirmed on ril.simslottype2 (since 29/12/2026; before, only the state the modem
+# already used was accepted). is_enable_esim_for_user is updated, so the Xiaomi LPA lists the
+# profiles and the subscription becomes embedded. Source: java/ (smali/ generated from it with the
+# stubs in stubs/ through javac -target 8, android-d8 and apktool); edits in hooks.pl. HyOS990 project code.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 ROOT=${HYOS_ROOT_DIR:?}

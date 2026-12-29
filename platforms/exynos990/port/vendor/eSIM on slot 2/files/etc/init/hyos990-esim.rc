@@ -9,3 +9,26 @@ service hyos_esim /vendor/bin/hyos_esim --esim-boot
 
 on property:sys.boot_completed=1
     start hyos_esim
+
+# Settings "enable eSIM" switch (system/TeleService on the Samsung RIL, HyosEsimSamsung): the phone
+# process sets persist.radio.hyos.esim_switch (radio_prop) and these services move slot 2 to the eSIM
+# or to physical tray 2 with the stock Samsung command; hyos_esim clears the property when done.
+service hyos_esim_on /vendor/bin/hyos_esim --to-esim
+    class late_start
+    user radio
+    group radio
+    disabled
+    oneshot
+
+service hyos_esim_off /vendor/bin/hyos_esim --to-psim
+    class late_start
+    user radio
+    group radio
+    disabled
+    oneshot
+
+on property:persist.radio.hyos.esim_switch=esim
+    start hyos_esim_on
+
+on property:persist.radio.hyos.esim_switch=psim
+    start hyos_esim_off

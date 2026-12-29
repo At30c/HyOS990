@@ -9239,3 +9239,20 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
 - Checks: compile.sh on the phone's services.jar (4 dex, same class count, META-INF kept, only classes2.dex grows by
   56 bytes), second run refused, `scripts/port.sh plan --device y2slte` (order: signature 10, SehLights 20, this 21),
   `tests/test_port.sh` passed. Not built.
+
+## 29/12/2026 — eSIM off and on from the Settings switch
+
+- Owner's report: the eSIM could not be turned off from the mobile network settings (it could from the
+  Xiaomi LPA). `HyosEsimSamsung` accepted only the state the modem already used (`disable_esim`,
+  result -1). Details in `docs/ims-esim.md`.
+- `modules/exynos990/sehradio_raw/sehradio_aidl.cpp`: `--to-esim`/`--to-psim` (stock SimSwitchManager
+  sequence; "Esim -> Psim" is 0x11, read from the stock TelephonyUI of the public y2s dump) and the
+  boot mode respects `persist.radio.hyos.esim_off=1`.
+- `platforms/exynos990/port/vendor/eSIM on slot 2`: services `hyos_esim_on`/`hyos_esim_off` started by
+  `persist.radio.hyos.esim_switch` (rc).
+- `port/system/TeleService on the Samsung RIL`: `HyosEsimSamsung.setState` requests the switch and waits
+  for `ril.simslottype2` off the main thread; smali regenerated (javac -target 8, android-d8,
+  apktool); new stub `android.os.Looper`.
+- Checks: NDK compile of hyos_esim (and a link against the phone's libraries), live test of both
+  directions as root on y2slte (tray 2 ABSENT, eSIM back with TIM in LTE after ~9 s). Not built; the
+  Settings switch path waits for a build.
