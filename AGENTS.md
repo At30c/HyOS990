@@ -9343,3 +9343,21 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   `HYOS_DOWNLOAD_ARIA2=0`). `tests/test_dependencies.sh` stops at its apt-mock case ("apt.log: No such
   file") with and without this change (checked on `b2bcfa5` in a worktree): an older failure, not
   investigated here.
+
+## 29/12/2026 — Edge option: the ODM value hid it (moved to an ODM module)
+
+- Owner's report on 0.4.5: "ignore accidental touch on the edges" still missing on the S20+. Read on the
+  phone as root: `ro.vendor.touchfeature.type` 247 from `/odm/etc/build.prop` (nezha OS4.0.7.0), with our
+  4 in `/vendor/build.prop` overridden. The 29/12 diagnosis was wrong: `getprop` without root was denied
+  and returned nothing, read as "unset". The option needs bit `0x4` and not `0x40`; decompiling the nezha
+  `miui-framework.jar` names `0x40` `ITouchFeature.shouldRemoveEdgeSettings()` (also `0x1` double tap
+  wake-up, `0x2` global touch direction, `0x4` edge mode, `0x8` driver debug level); Security Center reads
+  `0x20` (Game Turbo touch v2); SecurityCoreAdd repeats the `0x4`/`0x40` test.
+- `devices/y2s/port/vendor/Edge touch suppression` removed; new `devices/y2s/port/odm/Edge touch
+  suppression` (priority 40, `apply.sh`): sets `0x4` and clears `0x40` of the ODM value, keeping the other
+  bits (247 to 183, the amethyst value); without the property it adds 4; two lines are refused.
+- Checks: `apply.sh` on a copy of the real nezha ODM build.prop (247 to 183, the other lines unchanged,
+  reapplication keeps 183), without the property (4) and with two lines (refused); `port.sh plan` lists it
+  for y2s and y2slte (not f41); `tests/test_port.sh` and `tests/test_exec_modes.sh` pass. Docs:
+  `docs/touchfeature-aidl.md`, `port/vendor/Xiaomi touch feature/module.conf`, CLAUDE.md.
+- Pending: a live test (183 through resetprop) and the next build.

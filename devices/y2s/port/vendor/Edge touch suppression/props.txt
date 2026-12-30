@@ -1,3 +1,0 @@
-# Only bit 0x4 (edge mode): the other bits of the Xiaomi touch feature mask (double tap, debug level,
-# global touch direction...) stay off, as before; D2TW keeps its own path (HyosTouchPower).
-ro.vendor.touchfeature.type=4

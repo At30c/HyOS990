@@ -114,9 +114,16 @@ sec_ts_fn.c`), written to `/sys/class/sec/tsp/cmd` and checked in `cmd_result`, 
 - Visibility: Settings `SettingsFeatures.isSupportEdgeSuppression()` needs bit `0x4` of
   `ro.vendor.touchfeature.type` set and bit `0x40` clear; `miui.util.ITouchFeature.hasSupportEdgeMode()`
   (bit `0x4`) also turns on the miui-services `EdgeSuppressionManager`. `support_edge_handgrip` in the
-  device features is a different option (grip), false on nezha and amethyst. The S20+ had the property
-  unset (hidden option); the M21s gets 183 (amethyst) or 247 (rodin) from the donor ODM (shown, but
-  the M21s touch driver has no grip concept 2, so it did nothing).
+  device features is a different option (grip), false on nezha and amethyst. Bit `0x40` is
+  `ITouchFeature.shouldRemoveEdgeSettings()`: nezha (THP touch controller, which rejects edge touches by
+  itself) and rodin set 247 (`0xf7`) in their ODM build.prop, amethyst sets 183 (`0xb7`, the same without
+  `0x40`). On the S20+ the property was 247 from nezha's ODM all along: on 29/12/2026 `getprop` without
+  root was denied and returned nothing, which was misread as unset, and the first module (4 in
+  `/vendor/build.prop`) had no effect because the ODM value overrides it (owner: option missing on 0.4.5).
+  Other bits read by the nezha apps: `0x1` double tap wake-up, `0x2` global touch direction, `0x8` driver
+  debug level (all in `miui.util.ITouchFeature`), `0x20` Game Turbo touch settings v2 (Security
+  Center). The M21s gets 183 (amethyst) or 247 (rodin) from the donor ODM (shown with amethyst, but the
+  M21s touch driver has no grip concept 2, so it did nothing).
 - Data: `BaseEdgeSuppression.syncDataToKernel` calls `setEdgeMode(targetId, 0xf, list, size)`, i.e.
   `setModeLongValue(touchId, 0xf, length, int[])`, with rectangles of 8 ints `{type, position, x1, y1,
   x2, y2, time, node}` in display coordinates: type 2 absolute, 1 condition, 0 corner; position 0 top,
@@ -133,6 +140,6 @@ sec_ts_fn.c`), written to `/sys/class/sec/tsp/cmd` and checked in `cmd_result`, 
   `set_grip_data,1,...,0`; no widths: `set_grip_data,1,60,0,0,0`. Corners have no Samsung counterpart.
   The driver re-applies the stored values after an IC reset (`sec_ts_set_grip_type`).
 - Modules: `port/vendor/Xiaomi touch feature` (HAL, `props.txt`, read access to `vendor_default_prop`),
-  `devices/y2s/port/vendor/Edge touch suppression` (`ro.vendor.touchfeature.type=4`),
+  `devices/y2s/port/odm/Edge touch suppression` (sets `0x4` and clears `0x40` of the ODM value: 247 to 183),
   `devices/f41/port/odm/No edge touch suppression` (clears bit `0x4` of the donor value). The Settings
   path (the option, the rectangles the framework sends, the scale) waits for a build.

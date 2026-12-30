@@ -1259,3 +1259,7 @@ newest last.
   gps_debug.conf); `ro.vendor.touchfeature.type` 247 (edge bit 0x4 set); `ro.display.enable_pwm_switch` false;
   eSIM on slot 2 LOADED. Still to test by the owner: the edge option in Settings (and the HAL `edge:` log), the
   eSIM switch off/on in Settings, and a GPS fix (reference cell).
+- 29/12/2026 — Edge option missing on 0.4.5 (owner). Read as root: `ro.vendor.touchfeature.type` 247 from the
+  nezha ODM (bit `0x40`, `shouldRemoveEdgeSettings`, hides it), the vendor module's 4 overridden; the earlier
+  "unset" was a denied non-root `getprop`. Fixed in the port (`devices/y2s/port/odm/Edge touch suppression`,
+  247 to 183); not built.
