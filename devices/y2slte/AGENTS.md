@@ -1249,3 +1249,13 @@ newest last.
     0.4.4 artifact) `15d8ed0e…2e2b`; kernel ZIP `7a3bf24f…6e33`.
   - Contains the 29/12 fixes: kswapd watermark, GNSS orbit data, lock files and reference cell, eSIM
     Settings switch, PWM switch hidden, edge suppression. Not installed yet.
+- 29/12/2026 — **0.4.5 installed** (owner's approval) from the local incremental: pushed to
+  `/data/ota_package/` (SHA-256 checked on the phone), applied with `update_engine_client` (offset 769,
+  the four payload headers of `ota_info_from_0.4.4.txt`): `kSuccess` in 160 s. The postinstall ran this time
+  (`hyos_kernel_slot: kernel for slot b written to prism`, the 0.4.4 OTA had none). The owner rebooted: slot
+  `_b`, `ro.hyos.version` 0.4.5, timestamp 1798569343, merge done (`Update state: none`).
+  Read-only checks after the boot: `watermark_scale_factor` 200; both `*.pipe.to_jni.lock` files system:system
+  0660 (created at 23:02); `lto2.dat` downloaded again one minute after the boot (179659 bytes, PSDS server in
+  gps_debug.conf); `ro.vendor.touchfeature.type` 247 (edge bit 0x4 set); `ro.display.enable_pwm_switch` false;
+  eSIM on slot 2 LOADED. Still to test by the owner: the edge option in Settings (and the HAL `edge:` log), the
+  eSIM switch off/on in Settings, and a GPS fix (reference cell).
