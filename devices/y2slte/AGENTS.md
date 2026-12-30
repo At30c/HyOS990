@@ -1270,3 +1270,7 @@ newest last.
   (default `set_grip_data,1,35,0,0,0`, custom `set_grip_data,1,64,1,1,0`); the owner felt no difference on plain
   taps, as expected (condition zones). The touch feature module now labels the properties with nezha's
   `vendor_touchfeature_prop`; not built. The live rule and value end at the next reboot.
+- 30/12/2026 — eSIM switch did nothing on 0.4.5 (owner): init had dropped the vendor rc triggers ("unexported
+  property trigger", 0.4.5 boot log). Moved to the system rc of `system/eSIM switch triggers`. Live test with a
+  root loop standing in for the rc (owner's approval): off and on from Settings both switched slot 2 in 3 s and
+  Settings confirmed. Not built.

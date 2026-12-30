@@ -12,7 +12,9 @@ on property:sys.boot_completed=1
 
 # Settings "enable eSIM" switch (system/TeleService on the Samsung RIL, HyosEsimSamsung): the phone
 # process sets persist.radio.hyos.esim_switch (radio_prop) and these services move slot 2 to the eSIM
-# or to physical tray 2 with the stock Samsung command; hyos_esim clears the property when done.
+# or to physical tray 2 with the stock Samsung command. The property triggers that start them live in
+# the system partition (platforms/exynos990/port/system/eSIM switch triggers): init drops a vendor rc
+# trigger on a property vendor_init may not read ("unexported property trigger", 0.4.5 boot log).
 service hyos_esim_on /vendor/bin/hyos_esim --to-esim
     class late_start
     user radio
@@ -26,9 +28,3 @@ service hyos_esim_off /vendor/bin/hyos_esim --to-psim
     group radio
     disabled
     oneshot
-
-on property:persist.radio.hyos.esim_switch=esim
-    start hyos_esim_on
-
-on property:persist.radio.hyos.esim_switch=psim
-    start hyos_esim_off

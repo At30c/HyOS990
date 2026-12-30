@@ -9380,3 +9380,21 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   nezha levels are condition zones (grip rejection) with 0 to 5 px absolute zones, so plain edge taps still
   work. `com.android.se` crashed twice right after the zygote restart (side effect, not seen otherwise).
   Docs: `docs/touchfeature-aidl.md`, CLAUDE.md. The exact label waits for the build.
+
+## 30/12/2026 — eSIM switch: init triggers moved to the system partition
+
+- Owner's report on 0.4.5: turning the eSIM off from Settings did nothing. TeleService logged the request
+  (`eSIM switch: state 1 requested; slot 2 to tray 2`) and gave up after 30 s; `hyos_esim_off` never ran.
+  The 0.4.5 boot log (CACHE slot-1) has `init: /vendor/etc/init/hyos990-esim.rc: 30: ParseTriggers() failed:
+  unexported property trigger found: persist.radio.hyos.esim_switch` (and 33): a vendor rc may only trigger on
+  properties vendor_init can read, and `radio_prop` is not one. The 29/12 test ran `hyos_esim` by hand, so it
+  missed this. Also, `hyos_esim` may only read `radio_prop`, so its reset of the request was refused.
+- New `platforms/exynos990/port/system/eSIM switch triggers` (priority 40, `REQUIRES=ESIM_SLOT=2`):
+  `/system/etc/init/hyos990-esim-switch.rc` with the two triggers, each `setprop ... idle` then `start
+  hyos_esim_on|off`, so a persistent value does not start a switch at the next boot. The triggers were removed
+  from `platforms/exynos990/port/vendor/eSIM on slot 2/files/etc/init/hyos990-esim.rc` (services kept).
+- Checks: `port.sh plan` lists the module for y2slte (not f41); `tests/test_port.sh` passes. Live test on the
+  S20+ (owner's approval): a root loop doing what the new rc does (reset to `idle`, `setprop ctl.start`);
+  off from Settings moved slot 2 to tray 2 in 3 s and Settings confirmed (slot 2 ABSENT), on brought the eSIM
+  back (TIM READY, LOADED). The init trigger itself is checked at the next boot. Docs: `docs/ims-esim.md`,
+  CLAUDE.md.

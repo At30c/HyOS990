@@ -1,0 +1,9 @@
+# HyOS990 (platforms/exynos990/port/system/eSIM switch triggers): the Settings eSIM switch writes
+# persist.radio.hyos.esim_switch; the services are defined in /vendor/etc/init/hyos990-esim.rc.
+on property:persist.radio.hyos.esim_switch=esim
+    setprop persist.radio.hyos.esim_switch idle
+    start hyos_esim_on
+
+on property:persist.radio.hyos.esim_switch=psim
+    setprop persist.radio.hyos.esim_switch idle
+    start hyos_esim_off

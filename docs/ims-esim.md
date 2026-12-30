@@ -426,8 +426,8 @@ index 1.
   wait up to 10 s for `ril.simslottype2`, power on; then it clears the request property), and the boot
   mode leaves channel 2 on tray 2 when `persist.radio.hyos.esim_off=1`.
 - `vendor/eSIM on slot 2`: services `hyos_esim_on`/`hyos_esim_off` in `hyos990-esim.rc`, started by
-  `persist.radio.hyos.esim_switch=esim|psim` (`radio_prop`: the phone process may set it, the
-  `hyos_esim` domain may set it back, checked in the device policy).
+  `persist.radio.hyos.esim_switch=esim|psim` (`radio_prop`: the phone process may set it; the
+  `hyos_esim` domain may only read it, so its own reset is refused).
 - `system/TeleService on the Samsung RIL`: `HyosEsimSamsung.setState` writes the choice to
   `persist.radio.hyos.esim_off`, sends the request and, on a worker thread, waits up to 30 s for
   `ril.simslottype2`; on the main thread (several HyperOS callers: hot swap, recovery at boot) it
@@ -435,3 +435,13 @@ index 1.
 - Validated live with a test build of `hyos_esim` run as root: to tray 2 (`ril.simslottype2=0`,
   slot 2 `ABSENT`, TIM gone) and back to the eSIM (`LOADED`, TIM voice and data in LTE after about
   9 s). The Settings switch path (TeleService and the rc triggers) waits for a build.
+- 30/12/2026, on 0.4.5 the switch did nothing: the 0.4.5 boot log has `init: /vendor/etc/init/hyos990-esim.rc:
+  30: ParseTriggers() failed: unexported property trigger found: persist.radio.hyos.esim_switch` (and line 33):
+  init drops a vendor rc trigger on a property vendor_init may not read, so TeleService set `psim` and gave
+  up after 30 s. The two triggers moved to `platforms/exynos990/port/system/eSIM switch triggers`
+  (`/system/etc/init/hyos990-esim-switch.rc`, init's own context, `REQUIRES=ESIM_SLOT=2`); each resets the
+  request to `idle` before starting the service, so a persistent value does not start a switch at the next
+  boot. The services stay in the vendor rc. Tested live with a root loop doing what the new rc does (reset to
+  `idle`, `setprop ctl.start hyos_esim_off|on`): off from Settings moved slot 2 to tray 2 in 3 s
+  (`0x21`, `0x11`, `0x20`; `ril.simslottype2=0`, slot 2 ABSENT) and Settings confirmed; on brought the eSIM
+  back (`0x21`, `0x10`, `0x20`; TIM READY then LOADED). The init trigger itself is checked at the next boot.
