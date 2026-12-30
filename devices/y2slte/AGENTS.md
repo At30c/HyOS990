@@ -1263,3 +1263,10 @@ newest last.
   nezha ODM (bit `0x40`, `shouldRemoveEdgeSettings`, hides it), the vendor module's 4 overridden; the earlier
   "unset" was a denied non-root `getprop`. Fixed in the port (`devices/y2s/port/odm/Edge touch suppression`,
   247 to 183); not built.
+- 29-30/12/2026 — With 183 set live (owner's approval, `resetprop`) the option was still missing: Settings was denied
+  the property (`vendor_default_prop` on the LineageOS vendor), and so was system_server at boot. With a temporary
+  `ksud sepolicy patch` (system_app and system_server read `vendor_default_prop`) and a zygote restart (owner's
+  approval) the option appeared, its screen opened (it crashed before the restart) and the levels reached sec_ts
+  (default `set_grip_data,1,35,0,0,0`, custom `set_grip_data,1,64,1,1,0`); the owner felt no difference on plain
+  taps, as expected (condition zones). The touch feature module now labels the properties with nezha's
+  `vendor_touchfeature_prop`; not built. The live rule and value end at the next reboot.

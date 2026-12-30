@@ -124,6 +124,21 @@ sec_ts_fn.c`), written to `/sys/class/sec/tsp/cmd` and checked in `cmd_result`, 
   debug level (all in `miui.util.ITouchFeature`), `0x20` Game Turbo touch settings v2 (Security
   Center). The M21s gets 183 (amethyst) or 247 (rodin) from the donor ODM (shown with amethyst, but the
   M21s touch driver has no grip concept 2, so it did nothing).
+- Property access: the LineageOS vendor labels unknown vendor properties `vendor_default_prop`, which
+  system_app and system_server may not read, so Settings and the framework `ITouchFeature` got 0 (no
+  option, `EdgeSuppressionManager` off, no `edge:` in the HAL log; seen on 0.4.5 with the value set to 183
+  live: "Access denied finding property" from Settings). With it off, the Security Core edge screen
+  (`com.miui.miinput.edge.EdgeSuppressionActivity`) also crashed: `MiuiInputManager.getEdgeSuppressionSize()`
+  returned null. `port/vendor/Xiaomi touch feature` now declares nezha's `vendor_touchfeature_prop` (public
+  vendor property) with its five contexts (`vendor.touchfeature.`, `ro.vendor.touchfeature.type`,
+  `persist.vendor.touchfeature.`, `ro.vendor.touch.touchscheduler.enable`,
+  `ro.vendor.touch.touchflinger.enable`) and nezha's readers (system_server, system_app, platform_app,
+  surfaceflinger, shell; vendor_init sets them).
+- Levels (nezha `framework-ext-res` `edge_suppression_config.xml` and the `edge_suppresson_*` arrays of
+  `nezha.xml`): every level is mostly a condition zone (palm and grip rejection) with an absolute zone of
+  0 to 5 px, so plain taps near the edges still work, as on Xiaomi phones; a wide dead zone would also
+  break the edge back gesture. Live on the S20+: default sent `set_grip_data,1,35,0,0,0`, custom with
+  `edge_size` 64.18 sent `set_grip_data,1,64,1,1,0` (chip `0xAB 00,40`, `0xAC 01,01,00,00`).
 - Data: `BaseEdgeSuppression.syncDataToKernel` calls `setEdgeMode(targetId, 0xf, list, size)`, i.e.
   `setModeLongValue(touchId, 0xf, length, int[])`, with rectangles of 8 ints `{type, position, x1, y1,
   x2, y2, time, node}` in display coordinates: type 2 absolute, 1 condition, 0 corner; position 0 top,

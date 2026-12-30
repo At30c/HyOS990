@@ -9361,3 +9361,22 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   for y2s and y2slte (not f41); `tests/test_port.sh` and `tests/test_exec_modes.sh` pass. Docs:
   `docs/touchfeature-aidl.md`, `port/vendor/Xiaomi touch feature/module.conf`, CLAUDE.md.
 - Pending: a live test (183 through resetprop) and the next build.
+- Same day, after setting 183 live on the S20+ (owner's approval, `resetprop`): the option still missing.
+  Settings logged "Access denied finding property ro.vendor.touchfeature.type": the LineageOS vendor labels
+  it `vendor_default_prop` (`getprop -Z`), which system_app and system_server may not read, so both read 0;
+  the framework `ITouchFeature` reads it once at construction, so `EdgeSuppressionManager` was off too and
+  the HAL never got edge zones. `port/vendor/Xiaomi touch feature/apply.sh` now declares nezha's
+  `vendor_touchfeature_prop` (property, vendor and vendor public property type), its five
+  `vendor_property_contexts` entries and nezha's grants limited to this policy: vendor_init read/set,
+  system_server, system_app, platform_app, surfaceflinger, shell and hyos_touchfeature read. All five keys are
+  checked before any is written; the module fails if the vendor already declares the type.
+- Checks: applied to copies of the real y2slte and f41 port vendor policies (contexts added, reapplication
+  refused) and compiled with secilc together with the platform, system_ext, product and ODM policies (rc 0,
+  both); `tests/test_port.sh` passes. Live test on the S20+ (owner's approval; temporary `ksud sepolicy
+  patch` letting system_app and system_server read `vendor_default_prop`, then a zygote restart): the option
+  appeared in Additional settings; before the restart its screen (Security Core) crashed on a null
+  `getEdgeSuppressionSize()`, after it `EdgeSuppressionManager` started, the screen opened and every level
+  reached the driver (default `set_grip_data,1,35,0,0,0`, custom 64.18 `set_grip_data,1,64,1,1,0`). The
+  nezha levels are condition zones (grip rejection) with 0 to 5 px absolute zones, so plain edge taps still
+  work. `com.android.se` crashed twice right after the zygote restart (side effect, not seen otherwise).
+  Docs: `docs/touchfeature-aidl.md`, CLAUDE.md. The exact label waits for the build.
