@@ -51,6 +51,9 @@ sed -e "s/@V@/$v/g" -e "s/^@APPS@\$/$apps/" >> "$cil" <<'CIL'
 (roletype object_r hyos_misys_service)
 (typeattributeset service_manager_type (hyos_misys_service))
 (allow hal_camera_default hyos_misys_service (service_manager (add find)))
+; The MIVI core raises the priority of its request threads (binder threads of hyos_micam_service were
+; denied sys_nice in the 0.4.5 field check, 30/12/2026).
+(allow hal_camera_default self (capability (sys_nice)))
 @APPS@
 (type hyos_micam_data_file)
 (roletype object_r hyos_micam_data_file)

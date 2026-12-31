@@ -9420,3 +9420,37 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   denials (`vendor.perfservice` find, `sys_nice`).
 - Checks: `port.sh plan` lists the new module for y2slte and f41 (priority 40); `tests/test_port.sh` passes. Docs: `docs/field-check-20261230.md`,
   `docs/face-hal.md`, CLAUDE.md, device logs.
+
+## 31/12/2026 — Face logs (libFaceService tag, kernel 0036) and two camera denials
+
+- Owner's request after the 30/12 field check ("pode fazer os três ajustes"). The per-frame `FaceServiceCallback`
+  line ("sendOnAcquired vendorCode=11", about every 35 ms during a scan) is a tag of the Samsung `libFaceService`,
+  not of our HAL: `log.tag.FaceServiceCallback=W` added to `vendor/Samsung face unlock` props on `devices/y2s` and
+  `devices/f41` (the other lines of the face process are session setup and stay).
+- New kernel patch `patches/kernel/lineage/0036-tzdev-rate-limit-the-face-trusted-app-log.patch`: the TEEGRIS log
+  forwarding (`drivers/misc/tzdev/core/iwlog.c`) rate limits the lines of the SEC_FR trusted app (`sec_fr : ` and
+  the `_fr : ` prefix of a split line) to 40 every 5 s with the usual "tzdev sec_fr log: N callbacks suppressed";
+  other trusted apps unchanged. In the 0.4.5 field check that app wrote 20245 of 23202 kernel log lines (about 30
+  per camera frame) and the log covered 38 s. Series README: the `0033`/`0034` rows, left above the title, moved
+  into the table with the new `0036` row. Only the Exynos 990 series; the M21s kernel has its own `tz_iwlog.c`.
+- `port/vendor/HyperOS performance HAL`: cameraserver's `vendor.perfservice` lookup comes from the Xiaomi libgui
+  extension (`libguiextension::getPerfService` for `MiSurfaceStub::notifyFrameSched`), not from a camera boost, and
+  the nezha policy does not allow it either: `(dontaudit cameraserver_<v> vendor_perf_service (service_manager
+  (find)))`, `cameraserver` added to the platform type check. An `allow` was tested live first (find and binder
+  call worked, camera unchanged) and dropped to keep the donor's behaviour.
+- `platforms/exynos990/port/vendor/Xiaomi MIVI camera`: `(allow hal_camera_default self (capability (sys_nice)))`.
+  Our `hyos990-micam.rc` already gives the service `capabilities SYS_NICE` (rodin's `camerahalserver`), but SELinux
+  refused it to the MIVI request threads.
+- Checks: kernel built locally (`scripts/lineage_kernel.sh y2slte`, exit 0, Image `186ed28f…`); the full policy of
+  both ports (plat, system_ext, product, vendor, odm CIL, as init compiles it) builds with `secilc` with the new
+  rules; `tests/test_port.sh` passes; `port.sh plan` lists the three modules unchanged for y2slte and f41. Device
+  test on the S20+ (owner's approval) with the one-boot test kernel `out/diagnostics/tzdev-0036/test_boot_0036.img`
+  (0.4.5 slot image with the new Image and the running device tree) plus the rules and six log tags applied live:
+  six face unlocks authenticated in 0.6 to 1.4 s with about 170 face process lines each and no per-frame line;
+  160 `sec_fr` kernel lines with 1061 dropped; the HyperOS camera on lenses 0, 2 and 4 took a photo
+  (`succeed = true`) with no `sys_nice` or perfservice denial. Not built into an image yet.
+- Seen during the camera test, not changed: `hal_camera_default` searching `/data/local/tmp` (`PreviewAlgoFwkT`),
+  cameraserver reading `vendor_default_prop` and searching `/data/vendor/camera`, the camera app's `getattr` on
+  `anon_inodefs`.
+- Docs: `docs/field-check-20261230.md`, `docs/face-hal.md`, `patches/kernel/lineage/README.md`, CLAUDE.md, device
+  logs.

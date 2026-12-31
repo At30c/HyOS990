@@ -6,6 +6,7 @@
 # - clients: every app (BoostFramework runs in app processes, e.g. the launcher and SecurityCenter
 #   seen looking up IPerf on 27/11/2026), system_server, radio and the HyperOS vendor.perfservice
 #   (system_ext): find and binder call;
+# - cameraserver: its libgui lookup of vendor.perfservice stays denied, as on nezha (dontaudit);
 # - /dev/hyperos_perf (hyperos_perf kernel driver) labeled hyos_perf_device, written only by the
 #   HAL; ueventd makes it system:system 0660;
 # - writing to logd. Platform types carry the vendor policy version.
@@ -17,7 +18,7 @@ uev="$HYOS_PARTITION_DIR/etc/ueventd.rc"
 [[ -f $cil && -f $fc && -f $sc && -f $uev ]] || fail 'vendor policy, contexts or ueventd.rc missing.'
 grep -q 'HYOS990-PERF' "$cil" && fail 'hyos_perf rules already present (applied twice?)'
 v=$(tr -d '[:space:]' < "$sel/plat_sepolicy_vers.txt"); v=${v//./_}
-for t in init binder_device servicemanager system_server radio logdw_socket logd; do
+for t in init binder_device servicemanager system_server radio cameraserver logdw_socket logd; do
     grep -q "[( ]${t}_$v[) ]" "$sel/plat_pub_versioned.cil" || fail "platform type missing: ${t}_$v"
 done
 sed "s/@V@/$v/g" >> "$cil" <<'CIL'
@@ -60,6 +61,11 @@ sed "s/@V@/$v/g" >> "$cil" <<'CIL'
 ; system_ext policy) forwards BoostFramework hints to IPerf; it was denied finding it on 29/11/2026.
 (allow vendor_perfservice hyos_perf_service (service_manager (find)))
 (allow vendor_perfservice hyos_perf (binder (call transfer)))
+; In cameraserver, the Xiaomi libgui extension (libguiextension::getPerfService, for
+; MiSurfaceStub::notifyFrameSched) looks up vendor.perfservice (system_ext type vendor_perf_service);
+; the nezha policy does not allow it either, so only the denial is hidden (8 a day in the 0.4.5 field
+; check, 30/12/2026; the camera works the same with or without it, tested live on 31/12/2026).
+(dontaudit cameraserver_@V@ vendor_perf_service (service_manager (find)))
 (allow hyos_perf hyos_perf_device (chr_file (ioctl write getattr lock append map open)))
 (allow hyos_perf logdw_socket_@V@ (sock_file (write)))
 (allow hyos_perf logd_@V@ (unix_dgram_socket (sendto)))

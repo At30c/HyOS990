@@ -818,3 +818,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   INFO; the F415F libraries carry the same tags), tested on the S20+ only (`docs/field-check-20261230.md`). The new
   base module `system/Secure element background start` changes nothing here unless the vendor declares an OMAPI
   feature. Not built.
+- 31/12/2026 — `vendor/Samsung face unlock` props: `log.tag.FaceServiceCallback=W` (libFaceService's per-frame line,
+  same library tag on the F415F); base `vendor/HyperOS performance HAL` hides cameraserver's libgui lookup of
+  `vendor.perfservice` (`dontaudit`, policy checked with `secilc` for this port too). Kernel patch `0036` is only in
+  the Exynos 990 series; the 9611 kernel (`drivers/misc/tzdev/tz_iwlog.c`) is not changed. Not built or tested here.

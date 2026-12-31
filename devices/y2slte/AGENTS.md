@@ -1285,3 +1285,14 @@ newest last.
   left the face unlock unchanged with 168 lines for a scan. Both are in the port now (`port/system/Secure element
   background start`, face module props); not built. The allowlist entry added live stays in
   `/data/system/deviceidle.xml` (harmless once the sysconfig ships); the log tags end at the next reboot.
+- 31/12/2026 — One-boot test kernel with patch `0036` (sec_fr kernel log rate limit), built locally on the 0.4.5
+  tree: `out/diagnostics/tzdev-0036/test_boot_0036.img` (`ce386d92…`, Image `186ed28f…`, 0.4.5 slot image
+  `c7f36603…` with the running device tree as raw dtb) in `/cache/shitbootloader/test_boot.img` after checking slot
+  `_b` confirmed (misc `9f`); booted with `sbl.test=1` (owner's approval). This was also the first start of the
+  0.4.5 loader written to `boot` (`kernel_trial` slot `_b`, not started by a test kernel: the trial runs at the next
+  normal start). Live with `ksud sepolicy patch`: cameraserver find/call on `vendor.perfservice` and
+  `hal_camera_default` `sys_nice`; six face `log.tag` props at `W`. Results: six face unlocks authenticated in 0.6 to
+  1.4 s, about 170 face process lines each (no `FaceServiceCallback`), 160 `sec_fr` kernel lines and 1061 dropped;
+  the camera (lenses 0, 2, 4) took a photo with no `sys_nice` or perfservice denial. In the port: the log tag, the
+  patch, `sys_nice`, and a `dontaudit` (not the allow) for the perfservice lookup, as on nezha. The next reboot
+  returns to the 0.4.5 kernel; the live rules and tags end there.

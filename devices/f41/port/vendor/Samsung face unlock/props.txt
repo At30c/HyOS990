@@ -11,3 +11,6 @@ log.tag.sec_fr_AImageClient=W
 log.tag.sec_fr_FaceRecognizer=W
 log.tag.sec_fr_FaceCameraClient=W
 log.tag.sec_fr_FaceWorkerManager=W
+# FaceServiceCallback is libFaceService's own tag (not our HAL): its "sendOnAcquired vendorCode=11" line came on every
+# camera frame of a scan (about every 35 ms) after the five tags above were set (31/12/2026).
+log.tag.FaceServiceCallback=W

@@ -164,6 +164,10 @@ The Samsung engine logs every frame at INFO under the `sec_fr_*` tags: on 30/12/
 about 585 lines a second from the HAL process, which pushed everything else out of logcat within minutes. Both
 face modules set `log.tag.sec_fr_engine_teegris`, `sec_fr_AImageClient`, `sec_fr_FaceRecognizer`,
 `sec_fr_FaceCameraClient` and `sec_fr_FaceWorkerManager` to `W` (warnings and errors kept). Tested live on the S20+
-with `setprop`: the unlock was unchanged and a 2.4 s scan left 168 lines, mostly session setup. The SEC_FR trusted
-app still prints every invoke into the kernel log (`SW> sec_fr : TA_InvokeCommandEntryPoint`), and the HAL's own
-`FaceServiceCallback` line is still logged per frame. See `docs/field-check-20261230.md`.
+with `setprop`: the unlock was unchanged and a 2.4 s scan left 168 lines, mostly session setup. Since 31/12/2026
+`log.tag.FaceServiceCallback=W` too: that per-frame line ("sendOnAcquired vendorCode=11") is `libFaceService`'s own
+tag, not ours. The SEC_FR trusted app printed about 30 lines per camera frame into the kernel log through the
+TEEGRIS log forwarding; the S20+ kernel rate limits them (patch `0036` of `patches/kernel/lineage`, 40 lines every
+5 s, then a "tzdev sec_fr log: N callbacks suppressed" line). Tested on a one-boot test kernel: six unlocks of
+0.6 to 1.4 s with about 170 lines each, all session setup. The M21s kernel (`tz_iwlog.c`) is not changed. See
+`docs/field-check-20261230.md`.

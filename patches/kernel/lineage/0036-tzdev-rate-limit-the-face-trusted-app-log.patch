@@ -1,0 +1,55 @@
+From: HyOS990 <hyos990@hyos990>
+Date: Thu, 31 Dec 2026 10:00:00 -0300
+Subject: [PATCH 36/36] tzdev: rate limit the face recognition trusted app log
+
+The TEEGRIS log forwarding prints every line of the secure world into the kernel log. The Samsung
+face recognition trusted app (sec_fr) prints about 30 lines for every camera frame of a face scan
+(seccam protection, frame format, exposure, detection state): in the 0.4.5 field check the kernel
+log held 20245 of its lines out of 23202 and covered only the last 38 s, so nothing older survived
+a face unlock. Its lines are now rate limited to 40 every 5 s (enough for the session start and the
+first frame), followed by the usual "callbacks suppressed" count; the other trusted apps are not
+limited (docs/field-check-20261230.md).
+
+--- a/drivers/misc/tzdev/core/iwlog.c
++++ b/drivers/misc/tzdev/core/iwlog.c
+@@ -13,6 +13,7 @@
+ 
+ #include <linux/atomic.h>
+ #include <linux/kthread.h>
++#include <linux/ratelimit.h>
+ #include <linux/string.h>
+ #include <linux/spinlock.h>
+ #include <linux/wait.h>
+@@ -50,6 +51,23 @@
+ 
+ static struct task_struct *tz_iwlog_kthread;
+ 
++/*
++ * HyOS990: the Samsung face recognition trusted app (sec_fr) prints about 30 lines for every camera
++ * frame of a face scan, about 2000 lines for one unlock, and with them the kernel log kept only the
++ * last 38 s. Its lines are rate limited (40 every 5 s, then the count of the dropped ones); the other
++ * trusted apps (keymaster, fingerprint...) print as before.
++ */
++static DEFINE_RATELIMIT_STATE(tz_iwlog_sec_fr_rs, 5 * HZ, 40);
++
++static bool tz_iwlog_line_allowed(const char *line)
++{
++	/* "_fr : " is the same prefix after a line split between two reads. */
++	if (!strnstr(line, "sec_fr : ", 16) && strncmp(line, "_fr : ", 6))
++		return true;
++
++	return ___ratelimit(&tz_iwlog_sec_fr_rs, "tzdev sec_fr log");
++}
++
+ static void tz_iwlog_buffer_print(const char *buf, unsigned int count)
+ {
+ 	struct tz_iwlog_print_state *ps;
+@@ -92,7 +110,7 @@
+ 
+ 		ps->line[ps->line_len] = 0;
+ 
+-		bytes_printed = 0;
++		bytes_printed = tz_iwlog_line_allowed(ps->line) ? 0 : ps->line_len;
+ 		while (bytes_printed < ps->line_len) {
+ 			tmp = printk(TZ_IWLOG_PREFIX "%s\n", &ps->line[bytes_printed]);
+ 			if (!tmp)

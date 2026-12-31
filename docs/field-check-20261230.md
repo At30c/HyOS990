@@ -45,12 +45,21 @@ recorded here.
    SEC_FR trusted app also prints every invoke into the kernel log (`SW> sec_fr : TA_InvokeCommandEntryPoint`), so
    dmesg covered 38 s. This flood erased the logs of the data outage below. Live test (owner's approval):
    `setprop log.tag.<tag> W` for the five per-frame tags; the unlock was unchanged (1.8 s) and a 2.4 s scan left
-   168 lines, mostly session setup. Fix: the five `log.tag.sec_fr_*=W` in the props of both face modules. The
-   kernel side (TEEGRIS log forwarding) and the HAL's own per-frame `FaceServiceCallback` line are not changed.
-4. Minor SELinux denials worth a look: `cameraserver` cannot find `vendor.perfservice` (no camera boost),
-   `hal_camera_default` (our camera service) is denied `sys_nice`, system_server's `miui.bg` reads a `max_freq`
-   labeled `sysfs`; SurfaceFlinger and SystemUI cannot read `vendor_frc_prop` (frame rate conversion, absent here,
-   harmless). 90 % of the 5115 denials in the window were TikTok touching CPU files (correctly refused).
+   168 lines, mostly session setup. Fix: the five `log.tag.sec_fr_*=W` in the props of both face modules. Follow-up
+   on 31/12/2026: the remaining per-frame line, `FaceServiceCallback` ("sendOnAcquired vendorCode=11", about every
+   35 ms), is a tag of the Samsung `libFaceService` itself, not of our HAL, and became a sixth `log.tag` prop; the
+   kernel side became patch `0036` of the LineageOS kernel series (the `sec_fr` lines of the TEEGRIS log
+   forwarding rate limited to 40 every 5 s). Tested together on a one-boot test kernel (31/12/2026): six face
+   unlocks, all authenticated in 0.6 to 1.4 s, about 170 lines each (session setup only), and 160 `sec_fr` lines
+   in the kernel log with 1061 dropped.
+4. Minor SELinux denials worth a look: `cameraserver` cannot find `vendor.perfservice` (31/12/2026: the lookup
+   comes from the Xiaomi libgui extension, `getPerfService` for `notifyFrameSched`, not from a camera boost; the
+   nezha policy does not allow it either, so it is now a `dontaudit` in `vendor/HyperOS performance HAL`),
+   `hal_camera_default` (our camera service) is denied `sys_nice` (31/12/2026: allowed in `vendor/Xiaomi MIVI
+   camera`; the service already had `capabilities SYS_NICE` in its rc, as rodin's `camerahalserver`),
+   system_server's `miui.bg` reads a `max_freq` labeled `sysfs`; SurfaceFlinger and SystemUI cannot read
+   `vendor_frc_prop` (frame rate conversion, absent here, harmless). 90 % of the 5115 denials in the window were
+   TikTok touching CPU files (correctly refused).
 
 ## Not the ROM
 
