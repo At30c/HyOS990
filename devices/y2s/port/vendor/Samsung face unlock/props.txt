@@ -2,3 +2,12 @@
 # vendor base and the front camera; y2slte is not in the library's list, and with its RGB-only
 # configuration the SEC_FR trusted app refused every frame (tested on the SM-G985F, 25/12/2026).
 ro.vendor.hyos.face_dev=y2s
+
+# The Samsung face engine logs every frame at INFO: about 585 lines a second from the face HAL process during a scan
+# on the S20+ (30/12/2026), which pushed everything else out of logcat within minutes and cost logd CPU. W keeps its
+# warnings and errors; tested live on the S20+ with setprop (30/12/2026): the unlock was unchanged and a 2.4 s scan left 168 lines, mostly session setup.
+log.tag.sec_fr_engine_teegris=W
+log.tag.sec_fr_AImageClient=W
+log.tag.sec_fr_FaceRecognizer=W
+log.tag.sec_fr_FaceCameraClient=W
+log.tag.sec_fr_FaceWorkerManager=W

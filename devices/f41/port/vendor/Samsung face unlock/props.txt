@@ -2,3 +2,12 @@
 # as exynos9611 (its Exynos configuration factory); HyOS990 leaves the first empty and the kernel gives the second
 # as "Exynos 9611", which matches none (27/12/2026, F415FXXS3CXD1 library read).
 ro.hardware.chipname=exynos9611
+
+# The Samsung face engine logs every frame at INFO: about 585 lines a second from the face HAL process during a scan
+# on the S20+ (30/12/2026), which pushed everything else out of logcat within minutes and cost logd CPU. W keeps its
+# warnings and errors; the F415F libraries carry the same tags; not tested on the M21s (tested on the S20+ on 30/12/2026).
+log.tag.sec_fr_engine_teegris=W
+log.tag.sec_fr_AImageClient=W
+log.tag.sec_fr_FaceRecognizer=W
+log.tag.sec_fr_FaceCameraClient=W
+log.tag.sec_fr_FaceWorkerManager=W

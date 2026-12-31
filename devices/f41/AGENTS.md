@@ -814,3 +814,7 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   donor ODM `ro.vendor.touchfeature.type` (amethyst 183, rodin 247); the M21s device tree sets no
   `sec,grip_concept` (sec_ts default 1), so `set_grip_data` is refused and the option did nothing.
   `devices/f41/port/odm/No edge touch suppression` clears that bit (others kept). Not built.
+- 30/12/2026 — `vendor/Samsung face unlock` props: five `log.tag.sec_fr_*=W` (the Samsung engine logs every frame at
+  INFO; the F415F libraries carry the same tags), tested on the S20+ only (`docs/field-check-20261230.md`). The new
+  base module `system/Secure element background start` changes nothing here unless the vendor declares an OMAPI
+  feature. Not built.

@@ -1274,3 +1274,14 @@ newest last.
   property trigger", 0.4.5 boot log). Moved to the system rc of `system/eSIM switch triggers`. Live test with a
   root loop standing in for the rc (owner's approval): off and on from Settings both switched slot 2 in 3 s and
   Settings confirmed. Not built.
+- 30/12/2026 — Field check after a day away from home (owner), read-only collection 23 h after the 0.4.5 boot
+  (`docs/field-check-20261230.md`): no tombstone or ANR, GPS mean first fix 6.1 s over 43 fixes, battery mostly
+  use (TikTok, 7 h of Spotify over Bluetooth, 930 MB of mobile data). A 64 min data stall (11:54 to 12:58) on
+  great LTE signal was the carrier's cell; the 16 radio power-offs were the owner's airplane mode. Found:
+  `com.android.se` crashing at every boot (eSE-only vendor) with com.miui.tsmclient's jobs hanging, the face
+  engine log flood, the CN network validation servers, a saved common-name hotspot failing authentication.
+- 30/12/2026 — Live tests (owner's approval): `dumpsys deviceidle whitelist +com.android.se` and `am startservice`
+  started the SecureElement service and tsmclient's job ended by itself; `setprop log.tag.sec_fr_*=W` (five tags)
+  left the face unlock unchanged with 168 lines for a scan. Both are in the port now (`port/system/Secure element
+  background start`, face module props); not built. The allowlist entry added live stays in
+  `/data/system/deviceidle.xml` (harmless once the sysconfig ships); the log tags end at the next reboot.

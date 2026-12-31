@@ -157,3 +157,13 @@ by the owner through OrangeFox): the owner reported everything working, enrollme
 and unlock, so the RGB + 2PD frames reach the engine through the HAL as with the HIDL service. With both devices on
 the HAL, the HIDL path was deleted the same day (the `services.jar` module, the `config_biometric_sensors` face
 entries of `Stock display calibration` and `Panel calibration`, and the `samsung` value of `FACE_UNLOCK`).
+
+## Logging
+
+The Samsung engine logs every frame at INFO under the `sec_fr_*` tags: on 30/12/2026 a scan on the S20+ produced
+about 585 lines a second from the HAL process, which pushed everything else out of logcat within minutes. Both
+face modules set `log.tag.sec_fr_engine_teegris`, `sec_fr_AImageClient`, `sec_fr_FaceRecognizer`,
+`sec_fr_FaceCameraClient` and `sec_fr_FaceWorkerManager` to `W` (warnings and errors kept). Tested live on the S20+
+with `setprop`: the unlock was unchanged and a 2.4 s scan left 168 lines, mostly session setup. The SEC_FR trusted
+app still prints every invoke into the kernel log (`SW> sec_fr : TA_InvokeCommandEntryPoint`), and the HAL's own
+`FaceServiceCallback` line is still logged per frame. See `docs/field-check-20261230.md`.

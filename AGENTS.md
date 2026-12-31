@@ -9398,3 +9398,25 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   off from Settings moved slot 2 to tray 2 in 3 s and Settings confirmed (slot 2 ABSENT), on brought the eSIM
   back (TIM READY, LOADED). The init trigger itself is checked at the next boot. Docs: `docs/ims-esim.md`,
   CLAUDE.md.
+
+## 30/12/2026 — Field check of 0.4.5: SecureElement start and face engine logs
+
+- Owner's day away from home with the S20+ on 0.4.5; read-only collection 23 h after the boot, findings in
+  `docs/field-check-20261230.md` (stable, battery mostly use, GPS mean first fix 6.1 s; a 64 min data stall on
+  great LTE signal was the carrier's cell, the radio power-offs were the owner's airplane mode).
+- `com.android.se` crashed at every boot (`BackgroundServiceStartNotAllowedException` in `SEApplication.onCreate`):
+  the HyperOS app is persistent only with `android.hardware.se.omapi.uicc`, which the LineageOS vendor does not
+  declare (eSE only). With no `secure_element`, com.miui.tsmclient's jobs hung until timeout (1 h 56 min of
+  wakelock on 30/12). New `port/system/Secure element background start` (priority 40): sysconfig
+  `system/etc/sysconfig/hyos990-secure-element.xml` with `allow-in-power-save` for `com.android.se`. Live test
+  (owner's approval, `dumpsys deviceidle whitelist +com.android.se`, `am startservice`): service up,
+  `secure_element` found, tsmclient's job ended with `jobFinished` after a one-minute OMAPI burst.
+- The Samsung face engine logged about 585 lines a second during a scan (logcat main buffer down to 2.6 min, logd
+  22 min of CPU). `devices/y2s` and `devices/f41` `vendor/Samsung face unlock` props now set the five per-frame
+  `log.tag.sec_fr_*` to `W` (vendor_init may set `log_tag_prop`). Live test on the S20+ (owner's approval,
+  `setprop`): unlock unchanged, 168 lines for a 2.4 s scan. Not tested on the M21s (same tags in its libraries).
+- Found, not changed: NetworkStack validation through the CN overlay's `connect.rom.miui.com` and `baidu.com`
+  probes (`product/overlay/NetworkStackOverlay.apk`, immutable), the TEEGRIS kernel log of SEC_FR, minor camera
+  denials (`vendor.perfservice` find, `sys_nice`).
+- Checks: `port.sh plan` lists the new module for y2slte and f41 (priority 40); `tests/test_port.sh` passes. Docs: `docs/field-check-20261230.md`,
+  `docs/face-hal.md`, CLAUDE.md, device logs.

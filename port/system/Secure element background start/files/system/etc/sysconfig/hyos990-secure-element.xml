@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    HyOS990: com.android.se starts SecureElementService from Application.onCreate. Without the
+    android.hardware.se.omapi.uicc feature the app is not persistent, so that start needs this allowlist
+    entry (port/system/Secure element background start, docs/field-check-20261230.md).
+-->
+<config>
+    <allow-in-power-save package="com.android.se" />
+</config>
