@@ -1296,3 +1296,12 @@ newest last.
   the camera (lenses 0, 2, 4) took a photo with no `sys_nice` or perfservice denial. In the port: the log tag, the
   patch, `sys_nice`, and a `dontaudit` (not the allow) for the perfservice lookup, as on nezha. The next reboot
   returns to the 0.4.5 kernel; the live rules and tags end there.
+- 31/12/2026 — Live tests (owner's approval) for `port/product/AOSP network validation` and the tsmclient debloat:
+  KernelSU module `hyos990_netvalidation_test` (`out/diagnostics/networkstack-aosp/ksu-module.zip`, version 2: the
+  overlay bind mounted over `/product/overlay/NetworkStackOverlay.apk` from `post-fs-data.sh`, because the module's
+  `/product` mount sits below the `mi_ext` overlayfs of `/product/overlay`) and `pm uninstall -k --user 0
+  com.miui.tsmclient`. Results: overlay `9ee9d502…` enabled, Wi-Fi and TIM data validated through
+  `connectivitycheck.gstatic.com`/`www.google.com` (HTTP 178/310 ms, HTTPS 659/535 ms); no crash; NFC settings
+  fine; payment service Google Pay. Two reboots (the first one also ended the `0036` test kernel and was the
+  first start of the 0.4.5 loader). **Remove the KernelSU module after the next build** (`ksud module uninstall
+  hyos990_netvalidation_test`, reboot); tsmclient may come back for user 0 at a reboot until the build removes it.

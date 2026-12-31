@@ -1,2 +1,6 @@
 # com.xiaomi.finddevice, including the APK build artifacts.
 priv-app/MIUIFindDeviceCN
+# com.miui.tsmclient (Mi NFC cards: China transit and bank cards). An OMAPI client: with no secure element service
+# its jobs hung until timeout (1 h 56 min of wakelock in the 0.4.5 field check, docs/field-check-20261230.md);
+# removed at the owner's request on 31/12/2026. The M21s platform already removes it too (warning there).
+app/MITSMClient

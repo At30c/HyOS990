@@ -822,3 +822,6 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   same library tag on the F415F); base `vendor/HyperOS performance HAL` hides cameraserver's libgui lookup of
   `vendor.perfservice` (`dontaudit`, policy checked with `secilc` for this port too). Kernel patch `0036` is only in
   the Exynos 990 series; the 9611 kernel (`drivers/misc/tzdev/tz_iwlog.c`) is not changed. Not built or tested here.
+- 31/12/2026 — Base `product/AOSP network validation` applies here too (the amethyst overlay has the same China URLs);
+  base `product/Debloat` now removes `app/MITSMClient`, which the platform module already removed, so that module
+  warns. Not built or tested here.

@@ -32,14 +32,18 @@ recorded here.
    and `am startservice` brought the service up (`secure_element` found); tsmclient made a burst of about 300
    OMAPI calls in one minute (the eSE refuses its basic channel, its applets are Chinese wallet ones) and its job
    then ended with `jobFinished` after 1 min 41 s. Fix: `port/system/Secure element background start` (a
-   sysconfig `allow-in-power-save` entry for `com.android.se`). Removing tsmclient (China-only cards) would also
-   remove the burst; left to the owner.
+   sysconfig `allow-in-power-save` entry for `com.android.se`). Removing tsmclient (China-only cards) also
+   removes the burst: done on 31/12/2026 at the owner's request (`app/MITSMClient` in `port/product/Debloat`; hidden
+   live for user 0 on the S20+: no crash, the NFC settings work, Google Pay stays the payment service).
 2. **Network validation against Chinese servers.** NetworkMonitor probes `http(s)://connect.rom.miui.com/generate_204`
    (Alibaba Cloud, Singapore) and `https://www.baidu.com`, with `v.qq.com`, `m.baidu.com` and `www.aliyun.com` as
    fallbacks; the HTTPS probes took 1.4 to 2.3 s from Brazil on a good network. They come from the CN
    `product/overlay/NetworkStackOverlay.apk` (`com.android.networkstack.overlay.miui`, immutable; also in the
    amethyst donor); the `captive_portal_*` settings are empty and lose to the overlay anyway. Without its URL
-   resources NetworkStack uses the AOSP Google ones. Not changed yet.
+   resources NetworkStack uses the AOSP Google ones. Fixed on 31/12/2026 by `port/product/AOSP network validation`
+   (the overlay rebuilt without its `config_captive_portal_*` resources, `config_dhcp_client_hostname` kept); tested
+   on the S20+ with a KernelSU test module: Wi-Fi and mobile data validated through
+   `connectivitycheck.gstatic.com` (HTTP 178 and 310 ms) and `www.google.com` (HTTPS 659 and 535 ms).
 3. **Face engine log flood.** During a scan the face HAL process wrote about 585 lines a second (mostly INFO from
    the Samsung `sec_fr_*` tags), so the 12 MB main buffer covered 2.6 min and logd used 22 min of CPU in 23 h; the
    SEC_FR trusted app also prints every invoke into the kernel log (`SW> sec_fr : TA_InvokeCommandEntryPoint`), so

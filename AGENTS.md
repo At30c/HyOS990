@@ -9454,3 +9454,29 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   `anon_inodefs`.
 - Docs: `docs/field-check-20261230.md`, `docs/face-hal.md`, `patches/kernel/lineage/README.md`, CLAUDE.md, device
   logs.
+
+## 31/12/2026 — tsmclient removed and network validation through the AOSP Google servers
+
+- Owner's request ("pode remover o tsmclient e trocar os servidores de validação"), after the 30/12 field check.
+- `port/product/Debloat/remove.txt`: `app/MITSMClient` (`com.miui.tsmclient`, China transit and bank cards, an OMAPI
+  client whose jobs hung without the secure element service). The M21s platform module `No Qualcomm, Chinese and
+  payment apps` already removes it; it runs after the base debloat there, so it warns that the path is gone.
+- New `port/product/AOSP network validation` (priority 40, `SIGN=true`, both devices: nezha and amethyst carry the
+  same overlay): `compile.sh` rebuilds `product/overlay/NetworkStackOverlay.apk` (`com.android.networkstack.overlay.miui`,
+  overlayable `NetworkStackConfig`) without its `config_captive_portal_*` strings, arrays and public ids
+  (`connect.rom.miui.com`, Baidu, QQ, Aliyun), keeping `config_dhcp_client_hostname=true`; it fails if the overlay no
+  longer targets NetworkStack, if `connect.rom.miui.com` is gone (donor changed), or if a China URL or the DHCP value
+  is left. NetworkMonitor then falls back to the `captive_portal_*` settings and to the NetworkStack defaults
+  (`http://connectivitycheck.gstatic.com/generate_204`, `https://www.google.com/generate_204`, fallbacks
+  `http://www.google.com/gen_204`, `http://play.googleapis.com/generate_204`, read from the installed NetworkStack).
+  `mi_ext` has no copy of this overlay, so the product.img file is the one mounted.
+- Checks: the module's `compile.sh` run on the donor overlay and signed with `scripts/sign_apk.sh` (release key;
+  `out/diagnostics/networkstack-aosp/`, `9ee9d502…`); decoded result holds only the DHCP bool; `port.sh plan` lists it
+  for y2slte and f41; `tests/test_port.sh` passes. Live on the S20+ (owner's approval): KernelSU module
+  `hyos990_netvalidation_test`. Its `/product` mount is hidden under the first-stage `mi_ext` overlayfs of
+  `/product/overlay`, so the module bind mounts the APK there from `post-fs-data.sh`. After a reboot the overlay was
+  enabled and Wi-Fi and mobile data validated through Google (HTTP 178/310 ms, HTTPS 659/535 ms, against 1.4 to 2.3 s
+  for the China HTTPS probes). tsmclient hidden with `pm uninstall -k --user 0` (HyperOS restored it once across a
+  reboot, nothing in the log says what did): no crash; GameBooster logs a caught `NameNotFoundException` for it; the
+  NFC settings work and Google Pay is the payment service. Not built.
+- Docs: `docs/field-check-20261230.md`, CLAUDE.md, device logs.
