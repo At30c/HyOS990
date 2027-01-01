@@ -9535,3 +9535,24 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   `DEVICE` layers (the lock screen stays GPU composed for its blur). S20+: HyperOS scheme, temperature and reading mode
   changes go to the DisplayFeature HAL and the mDNIe, no matrix. Not built.
 - Docs: `docs/displayfeature-aidl.md` (new section), device logs, CLAUDE.md.
+
+## 01/01/2027 — IMiCharge: wireless charging only where `device.conf` declares it; battery protection node on the M21s
+
+- Why: the owner saw "Opções de carregamento" with "Carregamento sem fios reverso" on the M21s, which has no coil.
+  SecurityCenter decides from `isWirelessChargingSupported` (code 37), which the HAL answered 1 everywhere;
+  `sec_battery` registers the `wireless` supply and `wc_tx_en` on every Samsung phone, so sysfs cannot tell. The same
+  check found the M21s `batt_full_capacity` at `root:root 0664`: the HAL (user system) never set the protection limit
+  there (EACCES, SELinux allowed it). The HAL also returned the S20+ `charge_full_design` (4500000) on every device.
+- Changes: `modules/exynos990/micharge/micharge_service.cpp`: `--wireless` turns on codes 37, 30, 32, 49,
+  `isFunctionSupported("wireless_reverse")` and the reverse keys (off by default), `charge_full_design` read from the
+  driver, the registration log names the wireless state. `port/vendor/Xiaomi charge HAL`: `apply.sh` adds
+  `--wireless` to the init service when `HYOS_DEV_WIRELESS_CHARGING` is `yes`; `hyos990-micharge.rc` chowns
+  `batt_full_capacity` to system on boot. New optional `device.conf` key `WIRELESS_CHARGING` (yes or empty,
+  validated in `scripts/device.sh`, documented in `docs/porting.md`); `devices/y2s/device.conf` sets it (y2slte
+  inherits).
+- Checks: `bash -n` of `apply.sh` and `device.sh`; `compile.sh` builds the HAL and its symbol check passes; the rc
+  step gives the plain line without the key and `--wireless` with it. M21s live (tmpfs bind, service restart, the old
+  binary compared the same way): the battery page entry and the reverse group are gone with the new HAL; after a live
+  chown the HAL wrote `batt_full_capacity <- 100`. Not built; on the S20+, `charge_full_design` and the reverse
+  charging tile still to check after a build.
+- Docs: `docs/micharge-aidl.md`, `docs/porting.md`, `devices/f41/AGENTS.md`, CLAUDE.md.

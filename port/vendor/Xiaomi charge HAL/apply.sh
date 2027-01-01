@@ -89,3 +89,13 @@ sed "s/@V@/$v/g" >> "$cil" <<'CIL'
 CIL
 grep -q '^vendor\.xiaomi\.hardware\.micharge\.IMiCharge/default ' "$sc" && fail 'IMiCharge service context already present.'
 printf 'vendor.xiaomi.hardware.micharge.IMiCharge/default u:object_r:hyos_micharge_service:s0\n' >> "$sc"
+# Wireless charging (01/01/2027): the HAL offers Qi charging and PowerShare (reverse) only with --wireless, passed
+# here when device.conf declares WIRELESS_CHARGING=yes. sec_battery registers the wireless power supply and wc_tx_en
+# on Samsung phones without a coil too, and the M21s showed the SecurityCenter reverse charging group.
+rc=$HYOS_PARTITION_DIR/etc/init/hyos990-micharge.rc
+svc='service vendor.hyos-micharge /vendor/bin/hw/vendor.xiaomi.hardware.micharge-service.hyos990'
+grep -qxF "$svc" "$rc" || fail "init service line not found in $rc."
+if [[ ${HYOS_DEV_WIRELESS_CHARGING:-} == yes ]]; then
+    sed -i "s#^$svc\$#$svc --wireless#" "$rc"
+    grep -qxF "$svc --wireless" "$rc" || fail '--wireless not added to the init service.'
+fi

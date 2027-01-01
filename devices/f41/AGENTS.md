@@ -848,3 +848,29 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   `hyos990_colormodes_test` adding the RRO to a tmpfs copy of `/product/overlay`. After the reboot: overlay enabled,
   saved mode 1 but resolved mode 0, saturation 1.0, identity matrix, every layer `DEVICE` outside the lock screen
   (its blur is GPU composed). The test module is marked for removal and `display_color_mode` is 0 again (kept).
+- 01/01/2027 — **Device features review (owner), second pass.** The first pass only looked at the keys picked by
+  hand; the owner found the wireless charging option still there, so the whole list was mapped: every key of
+  `amethyst.xml` (comments stripped, 133 booleans on) searched in the dex of the 575 APKs/JARs of the port
+  (`out/analysis/devfeatures-full/map.txt`, 75 readers). Changes in `Device features/features-amethyst.txt`:
+  `support_display_expert_mode` (expert screen sends HAL mode 26, ignored), `support_displayfeature_gamemode` and
+  `support_videobox_display_effect` (their ScreenEffect modes are ignored by the HAL), `support_a2dp_latency` (aptX
+  Adaptive only) off; `support_touchfeature_gamemode` off (no `fix_active_mode` in the touch cmd_list);
+  `cpu_max_freq` 230 (About phone showed "Octa-core Max 2,5GHz"; `/proc/cpumaxfreq` does not exist here, so
+  Settings uses the key). Live check: the XML bound over `/product` is only read when zygote preloads
+  `miui.util.FeatureParser`, so a bind needs a zygote restart (`setprop ctl.restart zygote`); after it About phone
+  shows 2,3 GHz and the color screen lost the advanced/gamut entries. Left as they are, with the reason: `xo_therm`
+  9 points to a missing zone (the PowerKeeper XO check stays off; another zone would bring thresholds made for a
+  Qualcomm sensor), the SAR values and `display_width` are amethyst's, the camera keys wait for the camera.
+  Still visible and doing nothing: "Temperatura de cor" (HAL mode 23, the picked color as ARGB), the Game Turbo
+  Wi-Fi latency (MiuiWifiService sends `SET_LATENCY_LEVEL` through the Qualcomm supplicant extension, refused:
+  `Failed to excute cmd : GET_LATENCY_LEVEL`), VoIP/stereo/24-bit recording untested (`r_submix` present, the
+  recorder has `CAPTURE_VOICE_COMMUNICATION_OUTPUT`; the input profile is 16-bit only). FM radio (S610 tuner,
+  `/dev/radio0`) dropped by the owner.
+- 01/01/2027 — **IMiCharge: no wireless charging here, and the battery protection limit now reaches the driver.**
+  The HAL answered `isWirelessChargingSupported` 1 on every device, so the battery page showed "Opções de
+  carregamento" with "Carregamento sem fios reverso". Wireless is now opt-in (`--wireless` from
+  `WIRELESS_CHARGING=yes`, S20+ only). `batt_full_capacity` is `root:root 0664` here and the HAL runs as system:
+  every protection write failed with EACCES since 27/12 (SELinux allowed it); the module's init file chowns it on
+  boot. Tested live (tmpfs bind, service restart, old binary compared the same way): the entry is gone with the new
+  HAL; after a live chown SecurityCenter wrote `batt_full_capacity <- 100`. Smart charging was selected and set back
+  to "Carregar totalmente". `docs/micharge-aidl.md`. Not built.

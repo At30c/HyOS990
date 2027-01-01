@@ -95,3 +95,31 @@ To check: switch on the tile, then run `cat /sys/class/power_supply/battery/wc_t
 `1`) and `logcat -s HyOS-MiCharge` (expect `reverse wireless charging on`). The auto stop level
 (`Settings.Global wireless_reverse_charging`, 30 % by default) is not mapped to the Samsung
 `wc_tx_stop_capacity` yet.
+
+## Wireless charging only where the phone has it (01/01/2027)
+
+The M21s/F41 showed SecurityCenter's "Charging options" entry with the reverse wireless charging group,
+and it has no coil. SecurityCenter asks `isWirelessChargingSupported` (code 37, through
+`xh/c0.n0()`) and the battery page shows the entry when any of six checks is true
+(`xh/u.E()`: that one, the wireless silence bit `0x80` of `persist.vendor.smartchg` and four
+others); the HAL answered 1 on every device. `sec_battery` registers the `wireless` power supply
+and `wc_tx_en` on Samsung phones without a coil too, so the HAL cannot tell from sysfs.
+
+- `device.conf` key `WIRELESS_CHARGING=yes` (the S20+; `scripts/device.sh` accepts yes or empty,
+  `docs/porting.md`). The module's `apply.sh` then adds `--wireless` to the init service.
+- Without `--wireless`: code 37 returns 0, `isFunctionSupported("wireless_reverse")` 0, codes 30/32
+  and the `reverse_chg_mode`/`wireless_reverse` keys "" and setting them (or code 49) fails. The
+  HAL logs `registered (wireless charging: yes|no)`.
+- `charge_full_design` now comes from the driver (`battery/charge_full_design`: 6000000 on the
+  M21s) instead of the fixed 4500000 of the S20+; still to be read on the S20+.
+- The M21s vendor leaves `battery/batt_full_capacity` `root:root 0664`, so the battery protection
+  limit never reached the driver there (`open ... batt_full_capacity: Permission denied` in the HAL
+  log; SELinux allowed it). The init file now `chown system system` the node `on boot`.
+
+Tested live on the M21s (binary served from a tmpfs bound over the vendor path, service restarted;
+the old binary compared the same way): with the old HAL the battery page lists "Opções de
+carregamento" and that page shows only "Carregamento sem fios reverso"; with the new one the entry is
+gone. After a live `chown`, opening SecurityCenter wrote `batt_full_capacity <- 100`. The smart
+charging mode ("Carregamento inteligente") is SecurityCenter's own protection manager (high
+temperature, night, long charge), which calls `smart_chg` only when one of them triggers. Not built;
+the S20+ flag still to check after a build.

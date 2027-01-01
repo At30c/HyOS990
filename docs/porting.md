@@ -132,6 +132,7 @@ PORT_CONFIG=platforms/<platform>/port.conf
 | `AVB_DIR`, `AVB_VBMETA` | Factory vbmeta (patched to flags 3) and footer templates of boot and dtbo |
 | `BOOTLOADER_MENU` | (optional) `yes`: `package.sh` puts the ShitBootloader menu (repository in `HYOS_SBL_DIR`, default `../ShitBootloader`) as `/init` of the boot.img, on the same kernel, without kexec. Not together with the kernel slots of the Exynos 990 platform |
 | `NFC_CHIP`, `HAPTICS`, `ESIM_SLOT`, `GNSS_CHIP` | Hardware that turns platform modules on through `REQUIRES=` (`slsi`, `cs40l25`, `2`, `bcm4775` on the S20+); empty: the device does not have it |
+| `WIRELESS_CHARGING` | (optional) `yes`: Qi charging and reverse wireless charging (PowerShare); the IMiCharge HAL offers them to HyperOS only then, because `sec_battery` registers the wireless power supply on Samsung phones without a coil too (S20+: `yes`) |
 | `PANEL_WIDTH`, `PANEL_HEIGHT` | Native panel mode in pixels (FOD scaling, touch scaling, `persist.sys.miui_default_resolution`) |
 | `PANEL_DENSITY` | HyperOS density (`ro.sf.lcd_density`); pick the one that gives about 392 dp, the width nezha is drawn for (588 on a 1440 px panel) |
 | `PANEL_RESOLUTION_SWITCH` | Widths of the Settings resolution switch, native first (`1440 1080`) |

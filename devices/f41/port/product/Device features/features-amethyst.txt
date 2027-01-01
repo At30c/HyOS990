@@ -26,3 +26,31 @@ config_aon_screen_off_available=false
 -is_only_support_keycode_goto
 # The Xiaomi AI apps are removed (No Xiaomi AI): XiaoAi is not the main assistant.
 support_main_xiaoai=false
+# 01/01/2027 (owner's review of the amethyst features): hardware the M21s lacks.
+# No telephoto camera (64 MP main, 8 MP ultra-wide, 5 MP depth).
+is_support_optical_zoom=false
+# The smart cover window needs the Hall sensor (support_hall_sensor is false above).
+support_small_win_cover=false
+# The Super AMOLED panel has no HDR or Dolby Vision: no HDR/Dolby brightness boost, gallery HDR display or HDR
+# video enhancement.
+support_dolby_version_brighten=false
+support_hdr_hbm_brighten=false
+support_gallery_hdr=false
+support_hdr_enhance=false
+# Game Turbo touch settings (owner's approval, 01/01/2027): the HyOS990 touch feature HAL maps TOUCH_GAME_MODE to the
+# sec_ts fix_active_mode command, which the M21s touch driver does not have (cmd_list), and only stores the other
+# game touch modes (sensitivity, tracking...), so none of those settings had an effect here.
+support_touchfeature_gamemode=false
+# Screen effects the HyOS990 DisplayFeature HAL ignores (owner's approval, 01/01/2027): the expert color screen sends
+# its nine values as HAL mode 26, and the Game Turbo screen effects (game HDR) and the video toolbox picture effects
+# send their own ScreenEffect modes; the HAL only maps the color scheme, reading mode and monochrome to the mDNIe, so
+# these screens changed nothing.
+support_display_expert_mode=false
+support_displayfeature_gamemode=false
+support_videobox_display_effect=false
+# Bluetooth low latency only shows for aptX Adaptive headsets (zmi_latency); the Samsung stack has no aptX Adaptive
+# encoder.
+support_a2dp_latency=false
+# About phone shows the CPU as "Octa-core Max <cpu_max_freq / 100> GHz": the Exynos 9611 big cores reach 2.3 GHz
+# (amethyst: 250).
+cpu_max_freq=230

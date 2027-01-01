@@ -1,5 +1,5 @@
-// HyOS990: vendor.xiaomi.hardware.micharge.IMiCharge/default (AIDL V2) for the Galaxy S20+
-// (y2s/y2slte) on the Samsung sec_battery driver, by At30c, GPL-3.0-or-later.
+// HyOS990: vendor.xiaomi.hardware.micharge.IMiCharge/default (AIDL V2) on the Samsung sec_battery
+// driver (Galaxy S20+ y2s/y2slte, Galaxy M21s/F41), by At30c, GPL-3.0-or-later.
 //
 // HyperOS (miui-framework.jar miui.util.IMiCharge, used by system_server, SecurityCenter and
 // PowerKeeper) builds every transaction by hand. Codes, from the donor
@@ -16,9 +16,13 @@
 //   level % through batt_full_capacity, (level << 16) | 0x3 does the same for the navigation
 //   mode, 0x10 / 0x2 release it (100). Other smart_chg functions (outdoor 0x5/0x4, low battery
 //   fast 0x9, low temperature 0x101) have no Samsung equivalent and are only stored.
-//   Wireless reverse charging (Wireless PowerShare): wc_tx_en.
+//   Wireless reverse charging (Wireless PowerShare): wc_tx_en, only with --wireless, which the init
+//   service passes when device.conf declares WIRELESS_CHARGING. sec_battery registers the wireless
+//   power supply and wc_tx_en on Samsung phones without a coil too, so the HAL cannot tell; without
+//   the flag isWirelessChargingSupported is false and SecurityCenter hides the reverse charging
+//   group (the M21s showed it, 01/01/2027).
 //   Battery readings: capacity, temp, voltage_now, current_now (mA -> uA), battery_cycle,
-//   fg_asoc (state of health), charge_full, charge_type (quick charge type).
+//   fg_asoc (state of health), charge_full, charge_full_design, charge_type (quick charge type).
 // Keys without an equivalent return "" (the client treats that as unsupported) and setters for
 // them are accepted and kept in memory, so a read-back returns what was set.
 #include <android/binder_ibinder.h>
@@ -51,6 +55,7 @@ static std::mutex gLock;
 static std::map<std::string, std::string> gStored;  // values set for keys without a node
 static int gCommonLevel = 0;                        // battery protection level, 0 = off
 static int gNavigationLevel = 0;                    // navigation protection level, 0 = off
+static bool gWireless = false;                      // --wireless: Qi charging and PowerShare present
 
 static std::string readNode(const std::string& path) {
     int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
@@ -129,10 +134,9 @@ static std::string getPath(const std::string& key) {
     if (key == "smart_chg") return stored(key).empty() ? "0" : stored(key);
     if (key == "board_sensor_temp" || key == "sconfig" || key == "ambient_sensor_temp")
         return readNode(kThermal + key);
-    if (key == "charge_full_design") return "4500000";  // SM-G985F/G986B: 4500 mAh
     if (key == "cycle_count") return battery("battery_cycle");
     if (key == "soh") return battery("fg_asoc");
-    if (key == "reverse_chg_mode" || key == "wireless_reverse") return battery("wc_tx_en");
+    if (key == "reverse_chg_mode" || key == "wireless_reverse") return gWireless ? battery("wc_tx_en") : "";
     if (key.find('/') == std::string::npos && key.find("..") == std::string::npos) {
         std::string value = battery(key.c_str());
         if (!value.empty()) return value;
@@ -143,7 +147,7 @@ static std::string getPath(const std::string& key) {
 static bool setPath(const std::string& key, const std::string& value) {
     if (key == "smart_chg") return smartCharge(value);
     if (key == "reverse_chg_mode" || key == "wireless_reverse")
-        return writeNode(kBattery + "wc_tx_en", value == "0" ? "0" : "1");
+        return gWireless && writeNode(kBattery + "wc_tx_en", value == "0" ? "0" : "1");
     LOG(ANDROID_LOG_DEBUG, "setMiChargePath(%s, %s) kept", key.c_str(), value.c_str());
     store(key, value);
     return true;
@@ -166,8 +170,8 @@ static std::string getter(transaction_code_t code) {
         case 24: return stored("sb_state").empty() ? "0" : stored("sb_state");
         // getWirelessChargingStatus: in HyperOS "wireless charging" is the reverse (TX) mode of the
         // Control Center tile (MIUISystemUIPlugin WirelessChargingUtil); "1" = on, "0" = off.
-        case 30: return battery("wc_tx_en");
-        case 32: return battery("wc_tx_en");                  // getWirelessReverseStatus
+        case 30: return gWireless ? battery("wc_tx_en") : "";
+        case 32: return gWireless ? battery("wc_tx_en") : "";  // getWirelessReverseStatus
         default: return "";
     }
 }
@@ -213,8 +217,8 @@ static binder_status_t onTransact(AIBinder*, transaction_code_t code, const APar
         case 34: case 36: case 38: return replyInt(out, 0);  // isDPConnected, isUSB32, isWiressFwUpdateSupported
         case 35:                              // isFunctionSupported(String)
             if (!readString(in, &key)) return STATUS_BAD_VALUE;
-            return replyInt(out, key == "smart_chg" || key == "wireless_reverse" ? 1 : 0);
-        case 37: return replyInt(out, 1);    // isWirelessChargingSupported (S20+: Qi and PowerShare)
+            return replyInt(out, key == "smart_chg" || (gWireless && key == "wireless_reverse") ? 1 : 0);
+        case 37: return replyInt(out, gWireless ? 1 : 0);  // isWirelessChargingSupported
         case 43: case 52: case 54: case 56:  // setMiChargePath and the set*CommonInfo(String, String)
             if (!readString(in, &key) || !readString(in, &value)) return STATUS_BAD_VALUE;
             return replyInt(out, setPath(key, value) ? 0 : -1);
@@ -230,6 +234,7 @@ static binder_status_t onTransact(AIBinder*, transaction_code_t code, const APar
             bool enabled = false;
             if (AParcel_readBool(in, &enabled) != STATUS_OK) return STATUS_BAD_VALUE;
             LOG(ANDROID_LOG_INFO, "reverse wireless charging %s", enabled ? "on" : "off");
+            if (!gWireless) return replyInt(out, -1);
             return replyInt(out, writeNode(kBattery + "wc_tx_en", enabled ? "1" : "0") ? 0 : -1);
         }
         case 39: case 40: case 41: case 42: case 45: case 47: case 48: case 50:
@@ -247,7 +252,8 @@ static binder_status_t onTransact(AIBinder*, transaction_code_t code, const APar
 static void* onCreate(void* args) { return args; }
 static void onDestroy(void*) {}
 
-int main() {
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; i++) gWireless = gWireless || strcmp(argv[i], "--wireless") == 0;
     ABinderProcess_setThreadPoolMaxThreadCount(2);
     ABinderProcess_startThreadPool();
     AIBinder_Class* clazz = AIBinder_Class_define(kDescriptor, onCreate, onDestroy, onTransact);
@@ -255,7 +261,7 @@ int main() {
     AIBinder_markVintfStability(binder);
     binder_exception_t st = AServiceManager_addService(binder, kInstance);
     if (st != EX_NONE) { LOG(ANDROID_LOG_ERROR, "addService %s failed: %d", kInstance, st); return 1; }
-    LOG(ANDROID_LOG_INFO, "%s registered", kInstance);
+    LOG(ANDROID_LOG_INFO, "%s registered (wireless charging: %s)", kInstance, gWireless ? "yes" : "no");
     ABinderProcess_joinThreadPool();
     return 1;
 }
