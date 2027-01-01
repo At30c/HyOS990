@@ -9509,3 +9509,7 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   `releases/latest` manifests answer 0.4.6 with the 0.4.3 incremental. Old local files deleted first with the
   owner's approval (0.4.5 OTA packages, the 29/12 recovery and kernel ZIPs, bases 0.4.4 and 0.4.5: 19 GB).
   beta-status and changelog updated (156 MB from 0.4.3).
+- Same day, at the owner's request: the draft release `inputs-lineage-y2s-20261121` of At30c/HyOS990 (the 21/11
+  LineageOS nightly kept for Actions, 1.2 GB, no git tag) was deleted; the builds use the 19/12 nightly, still on the
+  LineageOS mirror and kept locally in `out/downloads/lineage/y2s/`. `scripts/dependencies.sh`, `docs/ci.md` and
+  `docs/lineage-base.md` updated. When the 19/12 nightly leaves the mirror, Actions builds need a new draft copy.

@@ -7,9 +7,9 @@ the first boot fails, it is fixed from the logs, as with virtual A/B.
 ## Facts (checked on 24–25/11/2026)
 
 The 21/11 nightly below left the LineageOS mirror, which keeps about three weekly builds per device.
-Since 14/12/2026 a copy is kept as an asset of the draft release `inputs-lineage-y2s-20261121` of
-At30c/HyOS990 (never published: it holds proprietary Samsung files), which the Actions build
-downloads. Newer nightlies are not a drop-in replacement: 28/11 still has the same stack (5 files
+From 14/12/2026 to 01/01/2027 a copy was kept as an asset of the draft release `inputs-lineage-y2s-20261121`
+of At30c/HyOS990 (never published: it holds proprietary Samsung files), which the Actions build downloaded; it was
+deleted at the owner's request once the 19/12 nightly was the base. Newer nightlies are not a drop-in replacement: 28/11 still has the same stack (5 files
 differ: recovery, `vendor_file_contexts`, `libmedia_omx.so` and `libexynosdisplay.so` with an HWC
 change LineageOS reverted for the 990 on 30/11), but from the 28-29/11 device commits on the
 nightlies use gralloc4 (allocator and mapper 4.0, no `gralloc.universal990`) and Exynos Codec2

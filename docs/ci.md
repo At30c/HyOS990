@@ -55,7 +55,7 @@ on the owner's machine). One `ubuntu-24.04` job (6 h limit) runs, in order:
    `blobs.sh fetch nezha --local` downloads that package and takes the nezha camera blobs, and
    `./build.sh <device> --from extract --to extract` extracts it (the download stage is skipped) and
    the pinned LineageOS vendor, whose ZIP comes from a draft release of this repository when one
-   keeps it (`inputs-lineage-y2s-20261121` for the 21/11 nightly, which left the LineageOS mirror;
+   keeps it (none since 01/01/2027, when the 21/11 nightly's `inputs-lineage-y2s-20261121` was deleted;
    drafts are only visible with push access, hence `contents: write`; nothing is pushed) and
    otherwise, since 23/12/2026, from the official mirror (`HYOS_LINEAGE_VENDOR_URL`, the 19/12
    nightly of `bases-0.4.0`), SHA-256 checked either way; the donor package stays for the

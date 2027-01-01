@@ -360,9 +360,10 @@ declare -A HYOS_SOURCE=([lpunpack]=android-tools [lpmake]=android-tools [mkfs.er
 # MFC Codec2 support and fixes since 97369af7bbd6, the commit of the 21/11 nightly).
 # Official LineageOS 24.0 y2s nightly whose vendor is the LineageOS vendor base
 # (scripts/lineage_vendor.sh). Nightlies leave the mirror after a few weeks: the local copy in
-# out/downloads/lineage/y2s/ is the reference; the URL only serves while it is listed. A copy is kept as an
-# asset of the draft release "inputs-lineage-y2s-20261121" of At30c/HyOS990 (never published: proprietary
-# Samsung files), which .github/workflows/build.yml downloads. Newer nightlies (since 28-29/11/2026) moved to
+# out/downloads/lineage/y2s/ is the reference; the URL only serves while it is listed. When a nightly leaves
+# the mirror, a copy can be kept as an asset of a draft release of At30c/HyOS990 (never published: proprietary
+# Samsung files), which .github/workflows/build.yml downloads; the 21/11 one ("inputs-lineage-y2s-20261121") was
+# deleted on 01/01/2027 and the 19/12 nightly has no such copy yet (still on the mirror). Newer nightlies (since 28-29/11/2026) moved to
 # gralloc4 and Codec2, which the graphics, OMX and camera modules do not support yet.
 HYOS_LINEAGE_VENDOR_VERSION=lineage-24.0-20261219-nightly-y2s-signed
 HYOS_LINEAGE_VENDOR_URL=https://mirrorbits.lineageos.org/full/y2s/20261219/lineage-24.0-20261219-nightly-y2s-signed.zip
