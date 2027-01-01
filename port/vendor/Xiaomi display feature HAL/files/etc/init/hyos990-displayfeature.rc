@@ -5,3 +5,8 @@ service vendor.hyos-displayfeature /vendor/bin/hw/vendor.xiaomi.hardware.display
     class hal
     user system
     group system graphics
+
+# Sunlight mode (SCREEN_SUNLIGHT) writes the mDNIe lux node, which the M21s/F41 LineageOS vendor leaves root:root 0664
+# while it hands mode, whiteRGB and the others to system (01/01/2027).
+on boot
+    chown system system /sys/class/mdnie/mdnie/lux

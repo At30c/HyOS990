@@ -116,3 +116,23 @@ The HAL now maps both to the Samsung `whiteRGB` offsets (`whiteOffsets`): the pr
   (local build, boot written with dd and read back, HAL bound live) the owner saw the temperature work in
   Saturated and Original PRO as well (01/01/2027).
 - S20+: the 990 driver stores the offsets (`props.def_wrgb_ofs`) without a mode check; to be checked there.
+
+## Sunlight mode (01/01/2027)
+
+HyperOS sunlight mode ("Luz do sol", `miui-services` `SunlightController`: manual brightness below
+`mThresholdSunlightNit`, more than 12000 lux for 5 s) only raised the brightness, through
+`DisplayPowerControllerImpl.notifySunlightStateChange(boolean)`; nothing reached this HAL. The Samsung mDNIe has an
+outdoor table selected by its `lux` node from 40000 (`get_hbm_index`; `hbm_table` = `LOCAL_CE` on the M21s ea8076;
+`props.hbm` on the 990 driver), which One UI uses in direct sun.
+
+- `port/system_ext/Sunlight mode outdoor contrast` (priority 43, after `No Qualcomm servicetracker`, which rebuilds the
+  same `miui-services.jar`): `notifySunlightStateChange` also calls
+  `DisplayFeatureManager.setScreenEffect(SCREEN_SUNLIGHT 8, active, 0)`.
+- The HAL maps `SCREEN_SUNLIGHT` to `lux` 40000 / 0. The M21s vendor leaves `lux` `root:root 0664` (the other mDNIe
+  nodes go to system), so the init file chowns it on boot.
+
+Tested live on the M21s (HAL and jar bound, zygote restarted): `service call displayfeature 1 i32 8 i32 1 i32 0 null`
+(the same `IDisplayFeatureManager.setScreenEffect` the patched method calls) gave `setFeature(display 0, mode 8, value
+1)`, `lux <- 40000`, the driver log `lux_store: 40000` and `lux` 1 (outdoor table); value 0 set it back. The first try
+failed with EACCES on `lux` until the chown. system_server booted with the rebuilt jar. Still to see in direct sun:
+the controller itself sending it.

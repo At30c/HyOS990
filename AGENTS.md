@@ -9591,3 +9591,17 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   and its Wi-Fi option on, a Clash Royale match forced the mode on at game start and released it at exit, by itself.
   Not built; S20+ to check.
 - Docs: `port/README.md`, `devices/f41/AGENTS.md`, CLAUDE.md.
+
+## 01/01/2027 — Sunlight mode with the Samsung mDNIe outdoor table
+
+- Why: the owner's review of the M21s features. HyperOS sunlight mode only raised the brightness; the Samsung mDNIe
+  outdoor contrast table (lux node from 40000, One UI's direct sun mode) stayed off.
+- Changes: new base module `port/system_ext/Sunlight mode outdoor contrast` (priority 43, SIGN): `compile.sh` rebuilds
+  `system_ext/framework/miui-services.jar` (after `No Qualcomm servicetracker`) with
+  `DisplayPowerControllerImpl.notifySunlightStateChange(Z)` also sending
+  `DisplayFeatureManager.setScreenEffect(8, active, 0)`. DisplayFeature HAL: `SCREEN_SUNLIGHT` (8) writes the mDNIe
+  `lux` node (40000 / 0); `hyos990-displayfeature.rc` chowns `lux` to system on boot (root-owned on the M21s).
+- Checks: the module builds on the M21s jar (servicetracker edit kept, same class count, the call in place); the HAL
+  builds. M21s live: the service call path reached the HAL, `lux_store: 40000`, outdoor table on, off again with 0;
+  system_server booted with the rebuilt jar. Not built; direct sun test (the controller itself) and the S20+ pending.
+- Docs: `docs/displayfeature-aidl.md`, `port/README.md`, `devices/f41/AGENTS.md`, CLAUDE.md.

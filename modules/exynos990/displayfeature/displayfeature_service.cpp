@@ -52,7 +52,7 @@ static constexpr int kNightLevels = 11;  // NIGHT_LEVEL_6500K .. NIGHT_LEVEL_250
 
 // Xiaomi modes (miui.hardware.display.DisplayFeatureManager).
 enum { SCREEN_ADAPT = 0, SCREEN_ENHANCE = 1, SCREEN_STANDARD = 2, SCREEN_EYECARE = 3, SCREEN_MONOCHROME = 4,
-       SCREEN_UNLIMITED_COLOR = 23, SCREEN_TEXTURE_COLOR = 31 };
+       SCREEN_SUNLIGHT = 8, SCREEN_UNLIMITED_COLOR = 23, SCREEN_TEXTURE_COLOR = 31 };
 // Reading mode color (Settings.System screen_texture_color_type, sent as SCREEN_TEXTURE_COLOR by
 // DisplayFeatureManagerService.setPaperColors): 0 colors, 1 light colors, 2 black and white.
 enum { PAPER_COLOR_GRAY = 2 };
@@ -126,6 +126,12 @@ static void setFeature(int displayId, int mode, int value, int cookie) {
         }
         case SCREEN_UNLIMITED_COLOR:
             writeNode("whiteRGB", whiteOffsets(value));
+            break;
+        case SCREEN_SUNLIGHT:
+            // Sunlight mode (01/01/2027; sent by system_ext/Sunlight mode outdoor contrast): the
+            // mDNIe outdoor table (hbm_table, LOCAL_CE on the M21s ea8076) takes over from 40000
+            // lux on the lux node, the One UI direct sun threshold; 0 goes back to the scheme.
+            writeNode("lux", value > 0 ? "40000" : "0");
             break;
         case SCREEN_EYECARE: {
             int level = nightLevel(value);

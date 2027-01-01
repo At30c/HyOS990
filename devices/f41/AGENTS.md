@@ -891,3 +891,10 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   value:b:true`). A Clash Royale match: level 4 at game start ("Android Wi-Fi low latency mode forced on"), level 1 at
   exit ("released"); WifiLockManager mode 4 with power save off in between, 0 after. Competition mode also sends touch
   modes 2/4/5/7 to the touch feature HAL, which only stores them.
+- 01/01/2027 — **Sunlight mode turns on the mDNIe outdoor table** (base module `system_ext/Sunlight mode outdoor
+  contrast` and DisplayFeature HAL mode 8, both bound live). `service call displayfeature 1 i32 8 i32 1 i32 0 null`
+  wrote `lux` 40000 (`lux_store: 40000`, `lux` 1, the ea8076 `LOCAL_CE`); the first try failed because `lux` is
+  `root:root` here (live chown, then the module's init file). The module was built on the phone's own
+  `miui-services.jar` (`03f8946e…`, with the servicetracker edit): `out/port/f41-lineage` holds an unmodified jar
+  (`f1f38161…`, apps stage pending there). Direct sun test pending (it was night); the light sensor reads about 600 lux
+  under a flashlight, the controller needs 12000.
