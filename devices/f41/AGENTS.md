@@ -825,3 +825,21 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
 - 31/12/2026 — Base `product/AOSP network validation` applies here too (the amethyst overlay has the same China URLs);
   base `product/Debloat` now removes `app/MITSMClient`, which the platform module already removed, so that module
   warns. Not built or tested here.
+- 01/01/2027 — **Game FPS drops: whole-screen GPU composition from the Android "boosted" color mode** (owner: Clash
+  Royale drops as if performance fell; One UI holds 60). Phone on 0.4.4. Per-sample logger (session scratchpad
+  `gamesample2.sh`, `gpusample.sh`: game layer frames from `dumpsys SurfaceFlinger --latency`, clocks, temperatures,
+  cooling states, EMS global boost, the three busiest game threads with their CPU, `/sys/kernel/gpu/gpu_busy`):
+  - match 1: 40.7 FPS on average, 34% of the samples locked at 30 (the game falls back to 30 after missed
+    frames), `Mainloop` always on the big cores at ~28% of one core, GPU 88% busy at 60 FPS, mostly at 949 MHz;
+  - match 2 with `/sys/kernel/ems/global_boost` 1: 40.3 FPS, the same (the CPU is not the limit);
+  - cause: `persist.sys.sf.color_saturation` 1.1, written by AOSP DisplayTransformManager for
+    `display_color_mode` 1 (COLOR_MODE_BOOSTED). The Exynos 9611 HWC cannot apply that matrix
+    (`colorTransformHint: 1`, DPP unsupported), so SurfaceFlinger composes every layer on the GPU, the
+    full-screen game layer and the HyperOS game dock included (`Comp Type CLIENT`, `usesClientComposition=true`);
+  - match 3 after `service call SurfaceFlinger 1022 f 1.0` (live, not kept): both layers DEVICE, 56.5 FPS on
+    average, 0% at 30, 79% of the samples at 57 FPS or more, with the phone hotter (big cluster 79 °C, cooling
+    state 3-4).
+  Then `settings put system display_color_mode 0` (owner's request to find the cause; kept across reboots):
+  color mode 0, the service writes saturation 1.0, identity matrix, no client composition. HyperOS color schemes
+  go through the DisplayFeature HAL, not this Android mode. Not in the port yet; the S20+ still to check (its
+  vendor build.prop sets 1.0, but the service rewrites the persist property from `display_color_mode`).
