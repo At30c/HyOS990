@@ -136,3 +136,10 @@ Tested live on the M21s (HAL and jar bound, zygote restarted): `service call dis
 1)`, `lux <- 40000`, the driver log `lux_store: 40000` and `lux` 1 (outdoor table); value 0 set it back. The first try
 failed with EACCES on `lux` until the chown. system_server booted with the rebuilt jar. Still to see in direct sun:
 the controller itself sending it.
+
+On the M21s the outdoor table made no visible difference indoors (owner, 01/01/2027: the table on, then five
+3 s off/on cycles over a dark photo in the Gallery, each switch confirmed by `lux` 0/1 and the driver log
+`LOCAL_CE`). The ea8076 `LOCAL_CE` differs from `AUTO_UI` only in the local contrast block (its enable bit, one byte
+of sequence 5 and 33 parameters of sequence 6): no color, gamma or white change. On the M21s 100 % manual brightness
+is already the panel maximum (365), so the visible part of sunlight mode there stays the automatic jump to full
+brightness. The module is kept (owner) to test the 990 outdoor table on the S20+.

@@ -898,3 +898,6 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   `miui-services.jar` (`03f8946e…`, with the servicetracker edit): `out/port/f41-lineage` holds an unmodified jar
   (`f1f38161…`, apps stage pending there). Direct sun test pending (it was night); the light sensor reads about 600 lux
   under a flashlight, the controller needs 12000.
+- 01/01/2027 — Outdoor table shown to the owner: no visible difference (table on, then five 3 s off/on cycles over a
+  dark photo; `lux` 0/1 and `LOCAL_CE` confirmed each switch). `LOCAL_CE` only changes the local contrast block of the
+  ea8076 tables. Left off (`lux` 0). The module stays (owner) for an S20+ test.
