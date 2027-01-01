@@ -9498,5 +9498,14 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
 - Same day, at the owner's request: `docs/beta-status.md` and `docs/changelog.md` updated to 0.4.6 (one changelog
   entry from 0.4.3, since 0.4.4 and 0.4.5 were test builds; the 0.4.6 ZIP SHA-256; S20 Ultra in development; aptX HD
   under "not checked yet"), and `docs/install.md` names the newest `HyOS990_S20Plus_<date>.zip` by pattern instead of
-  the 0.4.3 file. Pending: the HyOS990-OTA release is still 0.4.3 (the 0.4.6 incremental is from the unpublished 0.4.5,
-  `base_release=no`).
+  the 0.4.3 file.
+- Same day: **0.4.6 published** (owner's request) in At30c/HyOS990-OTA as the latest release, 15:31 UTC. Script
+  (session scratchpad `ota-publish-046.sh`, log `out/logs/local-y2slte/ota-publish-0.4.6.log`, 11:48 to 12:30):
+  `ota_base.sh y2slte --version 0.4.3` (the published full OTA, 3 parts, checked), `ota_payload.sh --base --delta-only`
+  (incremental 155579799 bytes), `ota_publish.sh prepare --device y2slte` with 13 Updater changelog lines (the
+  0.4.5 incremental left out, `base_release=no`) and `upload` (draft, then save-base: `out/ota/base/0.4.6`, 0.4.3
+  deleted). Checked before publishing: manifests of y2slte and y2s (0.4.6, full 5926692614 bytes in 3 parts with
+  payload, incremental from 0.4.3 with base timestamp 1798105280 = the published 0.4.3); after publishing, the
+  `releases/latest` manifests answer 0.4.6 with the 0.4.3 incremental. Old local files deleted first with the
+  owner's approval (0.4.5 OTA packages, the 29/12 recovery and kernel ZIPs, bases 0.4.4 and 0.4.5: 19 GB).
+  beta-status and changelog updated (156 MB from 0.4.3).

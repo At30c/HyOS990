@@ -8,8 +8,8 @@ a fresh install, from its full ZIP ([install guide](install.md)). What works tod
 ## 0.4.6 (31/12/2026)
 
 Follows 0.4.3: 0.4.4 and 0.4.5 were test builds and the Updater never offered them. For a fresh install, the full ZIP
-is `HyOS990_S20Plus_20261231.zip` (6.3 GB, from the recovery). The Updater still offers 0.4.3 until 0.4.6 is published
-there.
+is `HyOS990_S20Plus_20261231.zip` (6.3 GB, from the recovery). The Updater offers it since 01/01/2027: 156 MB from 0.4.3,
+the full 5.9 GB package from older versions.
 
 - Face unlock: enroll your face, with a live preview in the HyperOS ring, and unlock with it. It runs on our own face
   driver (HAL) with the Samsung face engine. Like any camera-based face unlock, it is less secure than the fingerprint.
