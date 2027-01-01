@@ -1305,3 +1305,19 @@ newest last.
   fine; payment service Google Pay. Two reboots (the first one also ended the `0036` test kernel and was the
   first start of the 0.4.5 loader). **Remove the KernelSU module after the next build** (`ksud module uninstall
   hyos990_netvalidation_test`, reboot); tsmclient may come back for user 0 at a reboot until the build removes it.
+- 31/12/2026 — 0.4.6 built locally (owner's request; `e6c40f5`, 18:55 to 20:47, log
+  `out/logs/local-y2slte/build-0.4.6.log`), timestamp `1798756178`. The incremental base is the local 0.4.5 full OTA
+  ZIP (never published; stamp `1798569343` matches the phone), so `ota_info_from_0.4.5.txt` says `base_release=no`:
+  the incremental (84.5 MB) serves this phone only. Recovery ZIP `HyOS990_S20Plus_20261231.zip` (`fab49e94…`), full
+  OTA 5.9 GB. Checked in the port: version stamp, no `MITSMClient`, `NetworkStackOverlay.apk` without the CN URLs,
+  the nine face/NPU `log.tag` props, `sys_nice` and the perfservice `dontaudit` in `vendor_sepolicy.cil`,
+  `ro.vendor.touchfeature.type=183` with `vendor_touchfeature_prop`, `hyos990-secure-element.xml`,
+  `hyos990-esim-switch.rc`; the kernel was not rebuilt (Image `186ed28f…`, the `0036` test kernel). Not installed yet.
+- 01/01/2027 — **0.4.6 installed** (owner's approval) from the local incremental: pushed to `/data/ota_package/`
+  (`e82ab41e…` checked on the phone), applied with `update_engine_client` (offset 768, the four payload headers of
+  `ota_info_from_0.4.5.txt`): `kSuccess` in 147 s; the postinstall wrote `boot_a.img` to prism. The KernelSU module
+  `hyos990_netvalidation_test` was marked for removal before the reboot and is gone. The owner rebooted: slot `_a`,
+  `ro.hyos.version` 0.4.6, timestamp 1798756178, merge done (`Update state: none`). Read-only checks: no
+  `com.miui.tsmclient`; Wi-Fi and mobile data validated through `connectivitycheck.gstatic.com`/`www.google.com` from
+  the image itself; `ro.vendor.touchfeature.type` 183. Still to test by the owner on this build: the edge setting, the
+  eSIM off/on switch in Settings and face unlock with the log tags.
