@@ -1,0 +1,11 @@
+# miui-wifi-service.jar is replaced by the apps stage: its fs-verity metadata and the prebuilt odex/vdex belong to the
+# original jar.
+framework/miui-wifi-service.jar.fsv_meta
+framework/oat/arm64/miui-wifi-service.odex
+framework/oat/arm64/miui-wifi-service.odex.fsv_meta
+framework/oat/arm64/miui-wifi-service.vdex
+framework/oat/arm64/miui-wifi-service.vdex.fsv_meta
+framework/oat/arm/miui-wifi-service.odex
+framework/oat/arm/miui-wifi-service.odex.fsv_meta
+framework/oat/arm/miui-wifi-service.vdex
+framework/oat/arm/miui-wifi-service.vdex.fsv_meta

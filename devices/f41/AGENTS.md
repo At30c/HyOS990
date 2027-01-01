@@ -884,3 +884,10 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   `dd` and read back equal; boot completed in about 90 s, `update_color_position: 5` at init. The owner saw the
   temperature work in Saturated and Original PRO. The ShitBootloader menu mode has no kernel test (its `test_boot.img`
   and `kernel_trial` belong to the loader mode of the S20+), so the boot was written directly.
+- 01/01/2027 — **Game Turbo Wi-Fi low latency works** (base module `system_ext/Game Turbo Wi-Fi low latency`, jar bound
+  live). The Game Turbo only asks for it with competition mode and its Wi-Fi option on (Chinese-only UI here): both were
+  set through SecurityCenter's own preference provider (`content call --uri content://com.miui.securitycenter.remoteprovider
+  --method callPreference --arg SET --extra type:i:1 --extra key:s:pref_gamebooster_competition[_wifi] --extra
+  value:b:true`). A Clash Royale match: level 4 at game start ("Android Wi-Fi low latency mode forced on"), level 1 at
+  exit ("released"); WifiLockManager mode 4 with power save off in between, 0 after. Competition mode also sends touch
+  modes 2/4/5/7 to the touch feature HAL, which only stores them.

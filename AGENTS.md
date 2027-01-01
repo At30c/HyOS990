@@ -9571,3 +9571,23 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   new kernel written and read back; the owner saw the temperature work in Vivid, Saturated and Original PRO. The S20+
   driver stores the offsets without a mode check; still to check there. Not in an image yet.
 - Docs: `docs/displayfeature-aidl.md`, `devices/f41/AGENTS.md`, CLAUDE.md.
+
+## 01/01/2027 — Base `system_ext/Game Turbo Wi-Fi low latency`: the Game Turbo Wi-Fi switch on the Android low latency mode
+
+- Why: the owner's review of the M21s features. SecurityCenter's Game Turbo, with competition mode and its Wi-Fi option
+  (`pref_gamebooster_competition`, `pref_gamebooster_competition_wifi`; shown with `support_wifi_low_latency_mode`),
+  calls `MiuiWifiManager.setLatencyLevel(4)` at game start and `(1)` at exit. `miui-wifi-service.jar`'s
+  `WifiFeatureControl` sends `SET_LATENCY_LEVEL`/`GET_LATENCY_LEVEL` to the Qualcomm supplicant extension on devices
+  that are neither MediaTek nor Xring; the AOSP supplicant of the LineageOS vendors refuses them, so nothing happened.
+- Change: new module (priority 42, SIGN): `compile.sh` rebuilds `system_ext/framework/miui-wifi-service.jar` with
+  `enableQcomWifiLowLatency(I)` calling `WifiInjector.getInstance().getWifiLockManager().forceLowLatencyMode(level > 1)`
+  (the same call as `cmd wifi force-low-latency-mode`: HAL latency mode LOW, power save off),
+  `getQcomWifiLatencyLevel()` returning -1 without the supplicant, and `MiuiWifiService.getLatencyLevel()` returning the
+  level `WifiFeatureControl` set (new `hyosGetLatencyLevel()`); `remove.txt` drops the jar's fs-verity metadata and the
+  prebuilt odex/vdex. Base module: the S20+ uses the same AOSP supplicant.
+- Checks: `compile.sh` on the f41 port (same class count, the three smali edits in place). M21s live (jar bound over
+  `/system_ext`, zygote restarted): `service call MiuiWifiService 4 i32 4` gave `Current operation mode: 4` and
+  `mPowerSaveDisableRequests 2`, `getLatencyLevel` 4; level 1 released it (mode 0, 0 requests). With competition mode
+  and its Wi-Fi option on, a Clash Royale match forced the mode on at game start and released it at exit, by itself.
+  Not built; S20+ to check.
+- Docs: `port/README.md`, `devices/f41/AGENTS.md`, CLAUDE.md.
