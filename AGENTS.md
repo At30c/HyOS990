@@ -9480,3 +9480,20 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   reboot, nothing in the log says what did): no crash; GameBooster logs a caught `NameNotFoundException` for it; the
   NFC settings work and Google Pay is the payment service. Not built.
 - Docs: `docs/field-check-20261230.md`, CLAUDE.md, device logs.
+
+## 01/01/2027 — XDA thread text for 0.4.6: folder-only downloads, S20 Ultra announced as in development
+
+- Reason: the owner asked for the XDA post (`docs/xda/s20plus-thread.bbcode`) updated to 0.4.6, with every download
+  pointing to the HyOS Drive folder instead of fixed file links, and for the rest of the S20 family announced. The
+  builder has only y2s/y2slte for the Exynos 990 and the installer refuses other models, so the owner chose to announce
+  the Galaxy S20 Ultra (SM-G988B, `z3s`) as **in development** (not installable); nothing was added to the builder.
+- Changes: downloads name the files to look for in the folder (`HyOS990_S20Plus_<date>.zip`, the newest; the OrangeFox
+  `.tar`/`.img`; the KernelSU-Next Manager; `SHA256SUMS`) and warn that the `f41` files are for the M21s. What works
+  since 0.4.3: face unlock (our HAL), HyperOS boot logo, HyperOS haptics, calls and data on the eSIM and its off/on
+  switch, GPS first fix (about 6 s), edge touch protection, 1440p 60 Hz / 1080p 60 or 120 Hz. The eSIM known issue was
+  removed (the owner runs the eSIM with data daily). Version 0.4.6; M21s marked alpha; changelog link; Samsung face
+  engine in the credits. The previous text is in git history.
+- Checks: the edge setting and the eSIM switch tested by the owner on 0.4.6 (device log); no `drive.google.com/file`
+  link left in the text.
+- Pending: `docs/beta-status.md` and `docs/changelog.md` are still at 0.4.3, and the HyOS990-OTA release is 0.4.3 (the
+  0.4.6 incremental is from the unpublished 0.4.5, `base_release=no`).

@@ -1319,5 +1319,5 @@ newest last.
   `hyos990_netvalidation_test` was marked for removal before the reboot and is gone. The owner rebooted: slot `_a`,
   `ro.hyos.version` 0.4.6, timestamp 1798756178, merge done (`Update state: none`). Read-only checks: no
   `com.miui.tsmclient`; Wi-Fi and mobile data validated through `connectivitycheck.gstatic.com`/`www.google.com` from
-  the image itself; `ro.vendor.touchfeature.type` 183. Still to test by the owner on this build: the edge setting, the
-  eSIM off/on switch in Settings and face unlock with the log tags.
+  the image itself; `ro.vendor.touchfeature.type` 183. Owner tests on this build: the edge setting and the eSIM off/on
+  switch in Settings work; face unlock with the log tags still to check.
