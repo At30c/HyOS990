@@ -5,6 +5,33 @@ version is installed through the system Updater (Settings → About phone → ch
 a fresh install, from its full ZIP ([install guide](install.md)). What works today:
 [beta status](beta-status.md). Bugs: [Issues](https://github.com/At30c/HyOS990/issues).
 
+## 0.4.6 (31/12/2026)
+
+Follows 0.4.3: 0.4.4 and 0.4.5 were test builds and the Updater never offered them. For a fresh install, the full ZIP
+is `HyOS990_S20Plus_20261231.zip` (6.3 GB, from the recovery). The Updater still offers 0.4.3 until 0.4.6 is published
+there.
+
+- Face unlock: enroll your face, with a live preview in the HyperOS ring, and unlock with it. It runs on our own face
+  driver (HAL) with the Samsung face engine. Like any camera-based face unlock, it is less secure than the fingerprint.
+- eSIM: calls and mobile data work, and the switch in Settings turns the eSIM off and on.
+- GPS: a quicker first fix, about 6 seconds on average over a day of use. The chip now gets the Broadcom orbit data
+  and the cell of the SIM in use.
+- Smoothness: memory settings tuned for the 8 GB of the S20+ (when apps are closed, swap, and the free memory the
+  kernel keeps). TikTok and other video apps, and going back to the home screen, stutter much less.
+- Display: 60 Hz can be chosen at 1080p (it stayed at 120 Hz). The "Adaptive refresh rate Pro" switch, which did
+  nothing on this panel, is hidden.
+- Touch: the HyperOS setting that ignores accidental touches on the screen edges is available and works.
+- Vibration: the HyperOS haptic effects play on the S20+ vibrator.
+- Boot: the HyperOS logo at power on, in place of the Samsung one (written by the recovery ZIP and by updates).
+- Network: Wi-Fi and mobile data are checked against Google's servers instead of the Chinese ones, so the connection
+  check is faster.
+- Battery: the Mi NFC cards app (China transit and bank cards) is removed, and the secure element service starts
+  again. Its jobs had kept the phone awake for almost two hours in a day.
+- Camera: fixed the phone restarting by itself a few seconds after the rear camera opened (0.4.2 and 0.4.3).
+- Keyboards: the Baidu and iFlytek keyboards (and Xiaomi Type) left after the update to 0.4.3 are removed.
+- Bluetooth: aptX HD is offered to headphones that support it (not tested with aptX headphones yet).
+- Logs: the face engine no longer floods the system log during a face scan.
+
 ## 0.4.3 (24/12/2026)
 
 First release of the 0.4 line (0.4.0 to 0.4.2 were test builds and were not published). From 0.3.3 the Updater offers

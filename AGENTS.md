@@ -9495,5 +9495,8 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   engine in the credits. The previous text is in git history.
 - Checks: the edge setting and the eSIM switch tested by the owner on 0.4.6 (device log); no `drive.google.com/file`
   link left in the text.
-- Pending: `docs/beta-status.md` and `docs/changelog.md` are still at 0.4.3, and the HyOS990-OTA release is 0.4.3 (the
-  0.4.6 incremental is from the unpublished 0.4.5, `base_release=no`).
+- Same day, at the owner's request: `docs/beta-status.md` and `docs/changelog.md` updated to 0.4.6 (one changelog
+  entry from 0.4.3, since 0.4.4 and 0.4.5 were test builds; the 0.4.6 ZIP SHA-256; S20 Ultra in development; aptX HD
+  under "not checked yet"), and `docs/install.md` names the newest `HyOS990_S20Plus_<date>.zip` by pattern instead of
+  the 0.4.3 file. Pending: the HyOS990-OTA release is still 0.4.3 (the 0.4.6 incremental is from the unpublished 0.4.5,
+  `base_release=no`).
