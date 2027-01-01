@@ -77,3 +77,22 @@ the reading mode level and monochrome; `cat /sys/class/mdnie/mdnie/{mode,night_m
   through the rhythmic eye care (`onRhythmicEyeCareChange`, mode 54); the effect stays on.
 - Live test method: the fixed binary was served from a tmpfs (the `/data` bind is `nosuid`, which
   blocks the domain transition) bind-mounted over `/vendor/bin/hw/...` and the service restarted.
+
+## Android color modes and GPU composition (01/01/2027)
+
+The HyperOS color schemes, color temperature and reading mode all reach this HAL and end in the mDNIe
+(checked on the S20+ on 01/01/2027: scheme `mode <- 4/2`, temperature mode 23, reading mode as
+`night_mode` 1..6; the SurfaceFlinger color matrix stayed identity and every layer stayed `DEVICE`).
+The Android color mode of ColorDisplayService is a separate path: in BOOSTED (1),
+DisplayTransformManager writes `persist.sys.sf.color_saturation=1.1` and SurfaceFlinger applies a
+saturation matrix to the whole screen. The Exynos HWCs cannot apply a color transform
+(`colorTransformHint: 1`), so every layer is then composed on the GPU. On the M21s (`display_color_mode`
+1) a game lost a third of its frames to it: 40.7 FPS on average, against 56.5 FPS with the matrix off
+(`devices/f41/AGENTS.md`). The base module `product/No boosted color mode` adds a static RRO
+(`HyosColorModesOverlay`, priority 999) with the color modes of the donor's common overlay minus 1, so
+ColorDisplayService falls back to NATURAL (saturation 1.0) even when the saved mode is 1; the S20+
+already had the same list from `Stock display calibration` (27/11/2026). Tested on the M21s with the
+RRO bind-mounted in `/product/overlay`: saved mode 1, resolved mode 0, saturation 1.0, identity matrix,
+`DEVICE` layers. What still uses the SurfaceFlinger matrix, and the GPU, while it is on: the Android
+night light, color correction and inversion, grayscale and extra dim; background blur (the HyperOS lock
+screen, for example) is always composed on the GPU.

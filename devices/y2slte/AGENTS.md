@@ -1321,3 +1321,7 @@ newest last.
   `com.miui.tsmclient`; Wi-Fi and mobile data validated through `connectivitycheck.gstatic.com`/`www.google.com` from
   the image itself; `ro.vendor.touchfeature.type` 183. Owner tests on this build: the edge setting and the eSIM off/on
   switch in Settings work; face unlock with the log tags still to check.
+- 01/01/2027 — Color changes checked live (owner changed scheme, temperature and reading mode; read-only monitor):
+  color mode 3, saturation 1.0, identity SurfaceFlinger matrix the whole time; the HAL set the mDNIe (`mode <- 4/2`,
+  temperature mode 23, reading mode `night_mode` 1..6). Composition went to the GPU only twice for under a second
+  (screen animations). The new base `product/No boosted color mode` changes nothing resolved here.

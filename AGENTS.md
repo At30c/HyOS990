@@ -9513,3 +9513,25 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   LineageOS nightly kept for Actions, 1.2 GB, no git tag) was deleted; the builds use the 19/12 nightly, still on the
   LineageOS mirror and kept locally in `out/downloads/lineage/y2s/`. `scripts/dependencies.sh`, `docs/ci.md` and
   `docs/lineage-base.md` updated. When the 19/12 nightly leaves the mirror, Actions builds need a new draft copy.
+
+## 01/01/2027 — Base `product/No boosted color mode`: no GPU composition from the Android boosted color mode
+
+- Reason: on the M21s, games fell to 30 FPS as if the performance dropped (owner; One UI holds 60). Cause
+  (`devices/f41/AGENTS.md`): `display_color_mode` 1 (COLOR_MODE_BOOSTED) makes DisplayTransformManager write
+  `persist.sys.sf.color_saturation=1.1`; the Exynos 9611 HWC cannot apply SurfaceFlinger's saturation matrix, so every
+  layer, the full-screen game included, was composed on the GPU (Clash Royale 40.7 FPS, a third of the time at 30;
+  56.5 FPS and never 30 with the matrix off). The S20+ had the same problem on 27/11/2026, fixed only in its device
+  module `Stock display calibration`, so the M21s never got the fix.
+- Change: new base module `port/product/No boosted color mode` (priority 36, SIGN): `compile.sh` decodes the donor's
+  `FrameworksResCommon_Sys` (target android), takes its `config_availableColorModes` minus 1, NATURAL first, and builds
+  the static RRO `HyosColorModesOverlay` (`org.hyos990.overlay.colormodes`, priority 999). With 1 unavailable,
+  ColorDisplayService falls back to the first available mode even when the saved mode is 1. On the S20+ the
+  `AospFrameworkResOverlay` of `Stock display calibration` (priority 1000) carries the same list and wins.
+- Checks: `compile.sh` run on both product partitions (`out/port/f41-lineage`, `out/port/y2slte-lineage`): list
+  `0 3 256..288 293` on both, decoded manifest and array checked; `port.sh plan` lists it for y2slte and f41;
+  `tests/test_port.sh` passes. M21s end to end (KernelSU test module `out/diagnostics/colormodes/ksu-module.zip`, the
+  release-signed RRO added to a tmpfs copy of `/product/overlay` from `post-fs-data.sh`, since the `mi_ext` overlayfs
+  hides a KernelSU mount there): saved `display_color_mode` 1, resolved color mode 0, saturation 1.0, identity matrix,
+  `DEVICE` layers (the lock screen stays GPU composed for its blur). S20+: HyperOS scheme, temperature and reading mode
+  changes go to the DisplayFeature HAL and the mDNIe, no matrix. Not built.
+- Docs: `docs/displayfeature-aidl.md` (new section), device logs, CLAUDE.md.

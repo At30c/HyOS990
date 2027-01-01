@@ -843,3 +843,8 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   color mode 0, the service writes saturation 1.0, identity matrix, no client composition. HyperOS color schemes
   go through the DisplayFeature HAL, not this Android mode. Not in the port yet; the S20+ still to check (its
   vendor build.prop sets 1.0, but the service rewrites the persist property from `display_color_mode`).
+- 01/01/2027 — Base `product/No boosted color mode` tested here (owner's approval, one reboot): `display_color_mode`
+  set back to 1 (saturation 1.1, matrix, GPU composition reproduced), KernelSU test module
+  `hyos990_colormodes_test` adding the RRO to a tmpfs copy of `/product/overlay`. After the reboot: overlay enabled,
+  saved mode 1 but resolved mode 0, saturation 1.0, identity matrix, every layer `DEVICE` outside the lock screen
+  (its blur is GPU composed). The test module is marked for removal and `display_color_mode` is 0 again (kept).
