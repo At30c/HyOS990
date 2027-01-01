@@ -30,3 +30,8 @@ to this kernel: the HyperOS perf hints the HyOS990 vendor HAL forwards become ti
 and the MIF (PM QoS), a minimum clock of the Mali-G72 (`gpex_clock_lock_clock()`, PMQOS_LOCK slot: the 9610 family
 has no GPU PM QoS class) and the EMS global boost (no emstune here); the GPU lock and the boost end through one delayed
 work. Defaults scaled to the 9611 tables; the thermal_message scene caps are kept (`docs/hyperos-perf/`).
+
+`0046` (01/01/2027) applies the mDNIe whiteRGB offsets outside the AUTO mode: HyperOS offers the color temperature in
+every color scheme and the DisplayFeature HAL turns it into whiteRGB, which this driver dropped unless the mode was AUTO
+(the One UI rule). The offsets go on top of the white point of DYNAMIC, STANDARD or NATURAL, saved when the tables are
+calibrated; MOVIE (shares the AUTO tables), EBOOK and AUTO keep the original behavior. Own code, GPL-2.0.

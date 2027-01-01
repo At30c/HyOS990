@@ -874,3 +874,13 @@ no eSIM; TEEGRIS. recovery 71106560, cache 209715200, prism 1073741824, boot 618
   boot. Tested live (tmpfs bind, service restart, old binary compared the same way): the entry is gone with the new
   HAL; after a live chown SecurityCenter wrote `batt_full_capacity <- 100`. Smart charging was selected and set back
   to "Carregar totalmente". `docs/micharge-aidl.md`. Not built.
+- 01/01/2027 — **Color temperature works in every scheme.** "Temperatura de cor" did nothing: the DisplayFeature HAL ignored
+  mode 23 (the picked color as ARGB, or 1/2/3 from the preset buttons). The HAL now turns it into `whiteRGB` offsets;
+  bound live (tmpfs), it worked in Vivid only: the 9611 mDNIe driver dropped `whiteRGB` outside AUTO (the log showed
+  `whiteRGB_store: -17, -12, 0` in NATURAL with no change). Kernel patch `0046` applies the offsets on the white of
+  DYNAMIC, STANDARD and NATURAL. Kernel built locally (`scripts/exynos9611_kernel.sh build f41`, Image `327e8258…`, log
+  `out/logs/local-f41/kernel-0046.log`); boot rebuilt from the installed one with only the kernel changed
+  (`boot_0046.img` `7714836a…`; backup `out/backup/f41-kernel-20270101/boot_before.img` `fa76c816…`), written with
+  `dd` and read back equal; boot completed in about 90 s, `update_color_position: 5` at init. The owner saw the
+  temperature work in Saturated and Original PRO. The ShitBootloader menu mode has no kernel test (its `test_boot.img`
+  and `kernel_trial` belong to the loader mode of the S20+), so the boot was written directly.

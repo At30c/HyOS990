@@ -96,3 +96,23 @@ RRO bind-mounted in `/product/overlay`: saved mode 1, resolved mode 0, saturatio
 `DEVICE` layers. What still uses the SurfaceFlinger matrix, and the GPU, while it is on: the Android
 night light, color correction and inversion, grayscale and extra dim; background blur (the HyperOS lock
 screen, for example) is always composed on the GPU.
+
+## Color temperature (01/01/2027)
+
+"Temperatura de cor" (Settings `ScreenColorBitMapView`, a color map) did nothing on either device: the HAL
+ignored `SCREEN_UNLIMITED_COLOR` (23). `DisplayFeatureManagerService.handleUnlimitedColorLevelChange` sends it
+with `mColorSchemeCTLevel`, which is `Settings.System screen_color_level`: 1 warm, 2 standard, 3 cool from the
+preset buttons, or the picked color as ARGB (`ScreenColorAlgorithm.encode`: the pixel through Lab with a log
+chroma, `0xFF000000 | R<<16 | G<<8 | B`). The same value comes with the scheme modes 0-2.
+
+The HAL now maps both to the Samsung `whiteRGB` offsets (`whiteOffsets`): the presets keep `0 -6 -18` /
+`-18 -6 0`; a color lowers every channel below the brightest one by a quarter of the difference, at most -30
+(Exynos 9611 driver limit; the 990 driver accepts -40). Warm 255/212/184 gives `0 -11 -18`.
+
+- M21s: the 9611 driver dropped `whiteRGB` outside the AUTO mode (`if (mdnie->mode != AUTO) return count;`),
+  so the map only worked in Vivid; tested live in Original PRO (NATURAL): the HAL wrote `-17 -12 0` and the
+  driver logged the store but kept the table. In Vivid the owner saw the change (01/01/2027). Kernel patch
+  `0046` of the 9611 series applies the offsets on the white of DYNAMIC, STANDARD and NATURAL too: with it
+  (local build, boot written with dd and read back, HAL bound live) the owner saw the temperature work in
+  Saturated and Original PRO as well (01/01/2027).
+- S20+: the 990 driver stores the offsets (`props.def_wrgb_ofs`) without a mode check; to be checked there.

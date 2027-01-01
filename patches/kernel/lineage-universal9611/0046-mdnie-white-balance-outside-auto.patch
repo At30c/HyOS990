@@ -1,0 +1,115 @@
+From: At30c
+Subject: [PATCH] HyOS990: mDNIe white balance outside the AUTO mode
+
+HyperOS offers the color temperature in every color scheme (Vivid, Saturated, Original PRO), and the
+HyOS990 DisplayFeature HAL turns it into whiteRGB offsets. This driver dropped whiteRGB unless the
+mode was AUTO (the One UI rule: white balance only in Vivid), so the temperature did nothing in the
+Saturated (DYNAMIC) and Original PRO (NATURAL) schemes of the Galaxy M21s (01/01/2027). Outside
+AUTO the offsets now go on top of the white point of that mode, saved when update_color_position
+or mdnie_ldu_store calibrate the tables, or read from the UI table before the first offset. MOVIE
+shares the AUTO tables and EBOOK keeps its own white, so only DYNAMIC, STANDARD and NATURAL take it;
+AUTO keeps the original path.
+
+diff --git a/drivers/video/fbdev/exynos/dpu20/panels/mdnie.c b/drivers/video/fbdev/exynos/dpu20/panels/mdnie.c
+--- a/drivers/video/fbdev/exynos/dpu20/panels/mdnie.c
++++ b/drivers/video/fbdev/exynos/dpu20/panels/mdnie.c
+@@ -159,6 +159,51 @@ void mdnie_update(struct mdnie_info *mdnie)
+ 	}
+ }
+ 
++/*
++ * HyOS990 (01/01/2027): HyperOS offers the color temperature in every color scheme, while this
++ * driver took whiteRGB only in AUTO. Outside AUTO the offsets go on top of the white point of the
++ * mode, saved when the tables are calibrated (update_color_position, mdnie_ldu_store) or read from
++ * the UI table before the first offset. MOVIE shares the AUTO tables and EBOOK keeps its own white,
++ * so only DYNAMIC, STANDARD and NATURAL take it. Called with mdnie->lock held.
++ */
++static void mdnie_set_mode_white(struct mdnie_info *mdnie, u8 mode, int r, int g, int b)
++{
++	struct mdnie_scr_info *scr_info = mdnie->tune->scr_info;
++	mdnie_t *wbuf;
++	u8 scenario;
++
++	if (!mdnie->wrgb_mode_valid[mode]) {
++		wbuf = mdnie->tune->main_table[UI_MODE][mode].seq[scr_info->index].cmd;
++		if (IS_ERR_OR_NULL(wbuf))
++			return;
++		mdnie->wrgb_mode[mode].r = wbuf[scr_info->wr];
++		mdnie->wrgb_mode[mode].g = wbuf[scr_info->wg];
++		mdnie->wrgb_mode[mode].b = wbuf[scr_info->wb];
++		mdnie->wrgb_mode_valid[mode] = true;
++	}
++
++	for (scenario = 0; scenario <= EMAIL_MODE; scenario++) {
++		if (scenario == EBOOK_MODE)
++			continue;
++		wbuf = mdnie->tune->main_table[scenario][mode].seq[scr_info->index].cmd;
++		if (IS_ERR_OR_NULL(wbuf))
++			continue;
++		wbuf[scr_info->wr] = (unsigned char)(mdnie->wrgb_mode[mode].r + r);
++		wbuf[scr_info->wg] = (unsigned char)(mdnie->wrgb_mode[mode].g + g);
++		wbuf[scr_info->wb] = (unsigned char)(mdnie->wrgb_mode[mode].b + b);
++	}
++}
++
++static void mdnie_save_mode_white(struct mdnie_info *mdnie, u8 mode, int r, int g, int b)
++{
++	if (mode > NATURAL)
++		return;
++	mdnie->wrgb_mode[mode].r = r;
++	mdnie->wrgb_mode[mode].g = g;
++	mdnie->wrgb_mode[mode].b = b;
++	mdnie->wrgb_mode_valid[mode] = true;
++}
++
+ static void update_color_position(struct mdnie_info *mdnie, unsigned int idx)
+ {
+ 	u8 mode, scenario;
+@@ -178,6 +223,8 @@ static void update_color_position(struct mdnie_info *mdnie, unsigned int idx)
+ 				wbuf[scr_info->wr] = mdnie->tune->coordinate_table[mode][idx * 3 + 0];
+ 				wbuf[scr_info->wg] = mdnie->tune->coordinate_table[mode][idx * 3 + 1];
+ 				wbuf[scr_info->wb] = mdnie->tune->coordinate_table[mode][idx * 3 + 2];
++				if (scenario == UI_MODE)
++					mdnie_save_mode_white(mdnie, mode, wbuf[scr_info->wr], wbuf[scr_info->wg], wbuf[scr_info->wb]);
+ #ifdef CONFIG_SEC_FACTORY
+ 				if (mode == AUTO) {
+ 					wbuf[scr_info->wr] = mdnie->tune->coordinate_table[mode][idx * 3 + 0] + mdnie->wrgb_balance.r;
+@@ -577,8 +624,15 @@ static ssize_t whiteRGB_store(struct device *dev,
+ 	if (!WRGB_IS_VALID(white_r) || !WRGB_IS_VALID(white_g) || !WRGB_IS_VALID(white_b))
+ 		return count;
+ 
+-	if (mdnie->mode != AUTO)
++	if (mdnie->mode != AUTO) {
++		if (mdnie->mode > NATURAL)
++			return count;
++		mutex_lock(&mdnie->lock);
++		mdnie_set_mode_white(mdnie, mdnie->mode, white_r, white_g, white_b);
++		mutex_unlock(&mdnie->lock);
++		mdnie_update(mdnie);
+ 		return count;
++	}
+ 
+ 	mutex_lock(&mdnie->lock);
+ 	if (!mdnie->ldu) {
+@@ -722,6 +776,8 @@ static ssize_t mdnie_ldu_store(struct device *dev,
+ 					wbuf[scr_info->wr] = mdnie->tune->adjust_ldu_table[mode][idx * 3 + 0];
+ 					wbuf[scr_info->wg] = mdnie->tune->adjust_ldu_table[mode][idx * 3 + 1];
+ 					wbuf[scr_info->wb] = mdnie->tune->adjust_ldu_table[mode][idx * 3 + 2];
++					if (scenario == UI_MODE)
++						mdnie_save_mode_white(mdnie, mode, wbuf[scr_info->wr], wbuf[scr_info->wg], wbuf[scr_info->wb]);
+ 				}
+ 			}
+ 		}
+diff --git a/drivers/video/fbdev/exynos/dpu20/panels/mdnie.h b/drivers/video/fbdev/exynos/dpu20/panels/mdnie.h
+--- a/drivers/video/fbdev/exynos/dpu20/panels/mdnie.h
++++ b/drivers/video/fbdev/exynos/dpu20/panels/mdnie.h
+@@ -219,6 +219,9 @@ struct mdnie_info {
+ 	struct rgb_info		wrgb_default;
+ 	struct rgb_info		wrgb_balance;
+ 	struct rgb_info		wrgb_ldu;
++	/* HyOS990: white point of each mode under the whiteRGB offsets outside AUTO */
++	struct rgb_info		wrgb_mode[MODE_MAX];
++	bool			wrgb_mode_valid[MODE_MAX];
+ 
+ 	unsigned int disable_trans_dimming;
+ 	unsigned int night_mode_level;

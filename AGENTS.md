@@ -9556,3 +9556,18 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   chown the HAL wrote `batt_full_capacity <- 100`. Not built; on the S20+, `charge_full_design` and the reverse
   charging tile still to check after a build.
 - Docs: `docs/micharge-aidl.md`, `docs/porting.md`, `devices/f41/AGENTS.md`, CLAUDE.md.
+
+## 01/01/2027 — Color temperature: DisplayFeature HAL mode 23 and Exynos 9611 kernel patch `0046`
+
+- Why: "Temperatura de cor" did nothing on either device; the HAL ignored `SCREEN_UNLIMITED_COLOR` (23), whose value
+  is `screen_color_level` (1/2/3 presets, or the picked color as ARGB from Settings `ScreenColorAlgorithm.encode`). On
+  the M21s the mDNIe driver also dropped `whiteRGB` outside the AUTO mode, so even a correct value only worked in Vivid.
+- Changes: `modules/exynos990/displayfeature/displayfeature_service.cpp`: `whiteOffsets()` maps the presets (as
+  before) and ARGB colors (each channel below the brightest by a quarter of the difference, at most -30) for modes
+  0-2 and 23. New patch `patches/kernel/lineage-universal9611/0046-mdnie-white-balance-outside-auto.patch` (SHA256SUMS,
+  README): outside AUTO the offsets go on top of the saved white of DYNAMIC, STANDARD or NATURAL.
+- Checks: the HAL builds with the module's `compile.sh` (symbol check); `0046` applies on the pinned commit and gives
+  the edited files back; the 9611 kernel builds without warnings in `mdnie.c`. M21s: HAL bound live, boot with the
+  new kernel written and read back; the owner saw the temperature work in Vivid, Saturated and Original PRO. The S20+
+  driver stores the offsets without a mode check; still to check there. Not in an image yet.
+- Docs: `docs/displayfeature-aidl.md`, `devices/f41/AGENTS.md`, CLAUDE.md.

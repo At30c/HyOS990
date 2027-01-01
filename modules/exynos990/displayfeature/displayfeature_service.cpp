@@ -1,5 +1,5 @@
-// HyOS990: vendor.xiaomi.hardware.displayfeature_aidl.IDisplayFeature/default (AIDL V2) for the
-// Galaxy S20+ (y2s/y2slte) on the Samsung mDNIe, by At30c, GPL-3.0-or-later.
+// HyOS990: vendor.xiaomi.hardware.displayfeature_aidl.IDisplayFeature/default (AIDL V2) on the Samsung
+// mDNIe (Galaxy S20+ y2s/y2slte, Galaxy M21s/F41), by At30c, GPL-3.0-or-later.
 //
 // The HyperOS DisplayFeatureManagerService (miui-services.jar) sends the screen effects of
 // Settings > Display (color scheme, reading mode, monochrome...) to this HAL. Codes, from the
@@ -52,7 +52,7 @@ static constexpr int kNightLevels = 11;  // NIGHT_LEVEL_6500K .. NIGHT_LEVEL_250
 
 // Xiaomi modes (miui.hardware.display.DisplayFeatureManager).
 enum { SCREEN_ADAPT = 0, SCREEN_ENHANCE = 1, SCREEN_STANDARD = 2, SCREEN_EYECARE = 3, SCREEN_MONOCHROME = 4,
-       SCREEN_TEXTURE_COLOR = 31 };
+       SCREEN_UNLIMITED_COLOR = 23, SCREEN_TEXTURE_COLOR = 31 };
 // Reading mode color (Settings.System screen_texture_color_type, sent as SCREEN_TEXTURE_COLOR by
 // DisplayFeatureManagerService.setPaperColors): 0 colors, 1 light colors, 2 black and white.
 enum { PAPER_COLOR_GRAY = 2 };
@@ -87,6 +87,28 @@ static int nightLevel(int value) {
 }
 static int gNightLevel = -1;  // last level written, so the ramp only touches the driver on a change
 
+// Color temperature (01/01/2027). Settings.System screen_color_level is 1 warm, 2 standard, 3 cool
+// for the plain schemes; with the color temperature map (Settings ScreenColorBitMapView, scheme
+// type 4 of DisplayFeatureManagerService) it is the picked color as ARGB
+// (ScreenColorAlgorithm.encode), which the service also sends alone as SCREEN_UNLIMITED_COLOR (23,
+// handleUnlimitedColorLevelChange). The Samsung white offsets lower each channel: every channel
+// below the brightest one by a quarter of the difference (warm 255/212/184 gives 0 -11 -18, the
+// preset below is 0 -6 -18), at most -30 (Exynos 9611 driver limit; the 990 one accepts -40).
+// The driver only applies them in the AUTO scenario, the one of the Vivid scheme.
+static std::string whiteOffsets(int value) {
+    if ((static_cast<uint32_t>(value) >> 24) != 0xff)
+        return value == 1 ? "0 -6 -18" : value == 3 ? "-18 -6 0" : "0 0 0";
+    int c[3] = {(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff};
+    int top = c[0] > c[1] ? (c[0] > c[2] ? c[0] : c[2]) : (c[1] > c[2] ? c[1] : c[2]);
+    std::string out;
+    for (int i = 0; i < 3; i++) {
+        int ofs = -((top - c[i]) + 2) / 4;
+        if (ofs < -30) ofs = -30;
+        out += (i ? " " : "") + std::to_string(ofs);
+    }
+    return out;
+}
+
 static void setFeature(int displayId, int mode, int value, int cookie) {
     LOG(ANDROID_LOG_INFO, "setFeature(display %d, mode %d, value %d, cookie %d)", displayId, mode, value, cookie);
     if (displayId != 0) return;
@@ -96,13 +118,15 @@ static void setFeature(int displayId, int mode, int value, int cookie) {
         case SCREEN_STANDARD: {
             static const int kScenario[] = {SCN_AUTO, SCN_DYNAMIC, SCN_NATURAL};
             writeNode("mode", std::to_string(kScenario[mode]));
-            // value = Settings.System screen_color_level: 1 warm, 2 standard, 3 cool. The Samsung
-            // white offsets (whiteRGB, -40..0 per channel) only take effect in the AUTO scenario,
-            // as on One UI, where white balance is only offered in Vivid.
-            const char* white = value == 1 ? "0 -6 -18" : value == 3 ? "-18 -6 0" : "0 0 0";
-            writeNode("whiteRGB", white);
+            // value = Settings.System screen_color_level (whiteOffsets). The Samsung white offsets
+            // only take effect in the AUTO scenario, as on One UI, where white balance is only
+            // offered in Vivid.
+            writeNode("whiteRGB", whiteOffsets(value));
             break;
         }
+        case SCREEN_UNLIMITED_COLOR:
+            writeNode("whiteRGB", whiteOffsets(value));
+            break;
         case SCREEN_EYECARE: {
             int level = nightLevel(value);
             std::lock_guard<std::mutex> lock(gLock);
