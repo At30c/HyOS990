@@ -80,6 +80,9 @@ output` and `### ...: end (exit N)` lines. The terminal keeps the `- [patches N/
 `- [apps]` line of each module; the jar patches printed whole smali methods and apktool lines
 there. A failed script prints its exit code and the last 40 lines of its log before the error.
 `scripts/logging.sh` exports `HYOS_TOP_LOG`, the log of the outermost run, for that copy.
+The ShitBootloader loader kernel that `scripts/kernel_slot.sh` builds in the `images` stage follows
+the same rule (`out/package/<device>-lineage/kernel-slot/loader-kernel.log`, one result line on the
+terminal); the `kernel` stage keeps its compiler output on the terminal.
 
 ## Checks performed
 

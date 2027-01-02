@@ -51,9 +51,25 @@ mkdir -p -- "$dest"
 work=$(mktemp -d "$dest/.work.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
-# 1. Loader kernel (incremental, own objects).
+# 1. Loader kernel (incremental, own objects). Its output goes to <output>/kernel-slot/loader-kernel.log and the
+# run logs, not to the terminal (02/01/2027, owner's request: the first z3s build printed ~3600 make lines there);
+# the terminal gets its result line, or the end of the log when it fails.
 if ! $slot_only; then
-    bash "$root/scripts/lineage_kernel.sh" "$device" --loader
+    loader_log="$dest/loader-kernel.log" status=0
+    bash "$root/scripts/lineage_kernel.sh" "$device" --loader > "$loader_log" 2>&1 < /dev/null || status=$?
+    declare -A seen=()
+    for f in "${HYOS_RUN_LOG:-}" "${HYOS_TOP_LOG:-}"; do
+        [[ -n $f && -f $f && -z ${seen[$f]+x} ]] || continue
+        seen[$f]=1
+        { printf '### loader kernel: output (%s)\n' "$loader_log"; cat -- "$loader_log"; printf '### loader kernel: end (exit %s)\n' "$status"; } >> "$f"
+    done
+    if (( status != 0 )); then
+        printf '  Loader kernel build failed (exit %s). Last lines of %s:\n' "$status" "$loader_log" >&2
+        tail -n 40 -- "$loader_log" | sed 's/^/    /' >&2
+        fail 'loader kernel build failed.'
+    fi
+    result=$(grep -E '^(Kernel unchanged|Loader kernel built)' "$loader_log" | tail -n 1 || true)
+    printf -- '- Loader kernel: %s (log: %s)\n' "${result:-built}" "$loader_log" >&2
     loader_image="$HYOS_OUT_DIR/kernel/out-lineage/$device-loader/Image"
     [[ -f $loader_image ]] || fail "loader kernel missing: $loader_image"
 fi

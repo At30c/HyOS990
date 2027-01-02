@@ -457,7 +457,9 @@ downloads. `out/` is ignored by Git.
    first: it builds the loader kernel, the real kernel boot.img wrapped by the ShitBootloader
    (`HYOS_SBL_DIR`, default `../ShitBootloader`) and the loader boot.img in
    `out/package/<device>/kernel-slot/`, and puts the slot image and the loader in
-   `system/etc/hyos990/boot_slot.img` and `loader.img`. Since 0.2.5 the system writes that loader to
+   `system/etc/hyos990/boot_slot.img` and `loader.img`. The loader kernel build prints only its result line
+   (its make output goes to `out/package/<device>/kernel-slot/loader-kernel.log` and the build log;
+   a failure shows the end of that log). Since 0.2.5 the system writes that loader to
    `boot` by itself after a confirmed boot (`hyos_rescue.sh loader`, backup and kernel trial; see
    [docs/ota-updater.md](docs/ota-updater.md)), so OTA-updated devices get it too.
    The recovery zip then flashes the loader to `boot` and the slot image to CACHE and prism, and

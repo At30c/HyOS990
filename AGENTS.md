@@ -9660,3 +9660,9 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   Drive, analysis trees, the z3s and M21s ports and images, the nezha and amethyst downloads, both extracted) and the
   VHDX compacted with diskpart (208 → 117 GB; D: 15 → 106 GB free).
 - Docs: `README.md`, `docs/execution-logs.md`, `port/README.md`, CLAUDE.md.
+- The same day, owner's request: the loader kernel too. `scripts/kernel_slot.sh` sends the output of
+  `lineage_kernel.sh --loader` to `<output>/kernel-slot/loader-kernel.log` (copied into the run logs like the module
+  scripts) and prints `- Loader kernel: <Kernel unchanged|Loader kernel built ...> (log: ...)`; a failure prints its
+  exit code and the last 40 lines. Checked with a stub `lineage_kernel.sh` in a sandbox (exit 7: 40 lines and the
+  error on the terminal, 61 in the log, the run log marked) and with the real y2slte loader into a temporary output
+  (one line, unchanged kernel, slot and loader images made). The `kernel` stage output stays on the terminal.
