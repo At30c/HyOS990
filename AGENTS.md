@@ -9696,6 +9696,17 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
     camera provider, face, gatekeeper, graphics and seccam builds).
   - Docs: `docs/ci.md` (rows), `docs/aidl-graphics.md`, `docs/audio-lineage.md`. Checks: the three suites pass,
     and so do `test_port` and `test_build`.
+- The same day, owner's request: the extractor reuses a complete HyperOS extraction whose package is gone. I
+  had deleted the nezha OS4.0.7.0 and amethyst OS4.0.1.0 downloads in the `out/` cleanup (both still extracted), and
+  `./build.sh x1s extract` then stopped at "No hyperos package of nezha CNXM latest downloaded": the extractor took
+  the device and version from the package name before looking for an extraction. `scripts/extractor.sh`: with no
+  package and no `--force`, `reusable_extractions` looks in `<output>/hyperos/<codename>/<version>/` for complete
+  extractions (`extraction_present`, moved above the package search) that match the configuration's device,
+  region and version; one is reused (its path printed as before), several ask for `--version`. Each extraction now
+  records its package name in `.stamps/source`, so the reuse keeps the configuration's METHOD (an older extraction
+  has no record and is matched without it). A level 2 extraction does not serve a level 3 request, `--force` and a
+  missing output still need the package. `tests/test_extractor.sh` covers the reuse, the level, `--force` and two
+  matches; it passes. Docs: README (extraction), `docs/execution-logs.md`.
 
 ## 02/01/2027 — Galaxy S20 (x1s) added to the builder
 

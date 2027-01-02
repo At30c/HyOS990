@@ -39,7 +39,10 @@ Besides the existing per-step markers, a completed extraction has:
 With the outputs present, a new run reuses the extraction. If an output disappears or the
 inventory is damaged, the version is redone from the original package. The generated files
 of that version are replaced; the downloaded firmware is preserved. If the original package
-is also missing, it has to be downloaded first. Hashes of all extracted content are not
+is also missing, it has to be downloaded first. The package itself is not needed to reuse a complete
+extraction (02/01/2027): with no package downloaded, the extractor reuses the one complete extraction
+that matches the donor configuration (device, region, version; the method too for extractions that
+recorded their package in `.stamps/source`), and asks for `--version` when several match. Hashes of all extracted content are not
 calculated: the automatic check verifies presence and the integrity of the inventory.
 
 Old extractions that were already cleaned up are adopted without redoing the firmware: first

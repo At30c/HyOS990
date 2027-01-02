@@ -19,7 +19,8 @@ Usage: scripts/extractor.sh hyperos [extract] [options]
 
 Unpacks the downloaded firmware and splits its dynamic partitions, with a progress
 bar on each step. Both HyperOS formats are read: Fastboot (.tgz with super.img) and full Recovery
-(.zip with payload.bin). Completed steps are skipped on a new run.
+(.zip with payload.bin). Completed steps are skipped on a new run. A complete extraction is reused even after
+its package was deleted (not with --force).
 
 Options:
   --input FILE         Downloaded package. Default: the only package in <downloads>/<source>/
@@ -110,6 +111,43 @@ if [[ -n $config ]]; then
     want_version=${want_version:-$(conf_value VERSION)}
 fi
 
+extraction_present() {
+    local path count=0 mode expected digest
+    [[ -s $destination/.stamps/extract.done && -s $destination/.stamps/extract.files ]] || return 1
+    { read -r mode; read -r expected; } < "$destination/.stamps/extract.done" || return 1
+    digest=$(sha256sum < "$destination/.stamps/extract.files")
+    [[ ${digest%% *} == "$expected" ]] || return 1
+    [[ $skip_fs == true || $mode == fs ]] || return 1
+    while IFS= read -r -d '' path; do
+        [[ -e $destination/$path || -L $destination/$path ]] || return 1
+        count=$((count + 1))
+    done < "$destination/.stamps/extract.files"
+    (( count > 0 ))
+}
+# The complete extractions of the wanted donor, for when its package was deleted after the extraction
+# (to free space, 02/01/2027): the same ones a run with the package would reuse. The package name of an
+# extraction (.stamps/source, recorded since that day) keeps the METHOD of the configuration; an older
+# extraction has none and is matched by device, region and version only. Sets reuse=().
+reusable_extractions() {
+    local dir code ver
+    reuse=()
+    shopt -s nullglob
+    for dir in "$output/$provider"/*/*/; do
+        dir=${dir%/}; ver=${dir##*/}; code=${dir%/*}; code=${code##*/}
+        [[ -z $c_device || $code == "$c_device" || $code == "$c_device"_* ]] || continue
+        case ${want_version:-latest} in
+            latest) [[ -z $c_region || $ver == *"$c_region" ]] || continue ;;
+            *) [[ $ver == "$want_version" ]] || continue ;;
+        esac
+        if [[ -n $c_method && -s $dir/.stamps/source ]]; then
+            parse_name "$(< "$dir/.stamps/source")" && [[ $p_method == "$c_method" ]] || continue
+        fi
+        destination=$dir
+        extraction_present && reuse+=("$dir")
+    done
+    shopt -u nullglob
+}
+
 # Finds the default package: exactly one candidate in out/downloads/<source>/.
 if [[ -z $input ]]; then
     shopt -s nullglob globstar
@@ -118,6 +156,15 @@ if [[ -z $input ]]; then
         [[ -f $file.json ]] && wanted "$file" && candidates+=("$file")
     done
     shopt -u nullglob globstar
+    if (( ${#candidates[@]} == 0 )) && [[ $force == false ]]; then
+        reusable_extractions
+        if (( ${#reuse[@]} == 1 )); then
+            info "$provider package no longer downloaded; reusing the complete extraction ${reuse[0]}."
+            printf '%s\n' "$(readlink -f -- "${reuse[0]}")"
+            exit 0
+        fi
+        (( ${#reuse[@]} == 0 )) || fail "No $provider package downloaded and more than one complete extraction matches; choose with --version: ${reuse[*]##*/}"
+    fi
     [[ ${#candidates[@]} -gt 0 ]] || fail "No $provider package ${config:+of $c_device ${c_region:-any region} ${want_version:-latest} }downloaded in $downloads/$provider/. Run the download first."
     [[ ${#candidates[@]} -eq 1 ]] || fail "More than one $provider package found; choose with --input: ${candidates[*]}"
     input=${candidates[0]}
@@ -140,19 +187,6 @@ mkdir -p -- "$output/.locks"
 exec {lock_fd}> "$output/.locks/$provider-$device-$version.lock"
 flock -n "$lock_fd" || fail "An extraction is already in progress in $destination."
 
-extraction_present() {
-    local path count=0 mode expected digest
-    [[ -s $destination/.stamps/extract.done && -s $destination/.stamps/extract.files ]] || return 1
-    { read -r mode; read -r expected; } < "$destination/.stamps/extract.done" || return 1
-    digest=$(sha256sum < "$destination/.stamps/extract.files")
-    [[ ${digest%% *} == "$expected" ]] || return 1
-    [[ $skip_fs == true || $mode == fs ]] || return 1
-    while IFS= read -r -d '' path; do
-        [[ -e $destination/$path || -L $destination/$path ]] || return 1
-        count=$((count + 1))
-    done < "$destination/.stamps/extract.files"
-    (( count > 0 ))
-}
 record_extraction() {
     local temp scope mode=fs digest
     temp=$(mktemp "$destination/.stamps/.files.XXXXXX")
@@ -163,6 +197,7 @@ record_extraction() {
     [[ $skip_fs != true ]] || mode=partitions
     digest=$(sha256sum < "$destination/.stamps/extract.files")
     printf '%s\n%s\n' "$mode" "${digest%% *}" > "$destination/.stamps/extract.done"
+    printf '%s\n' "$name" > "$destination/.stamps/source"
 }
 legacy_extraction_present() {
     local file type bytes partition line path relative

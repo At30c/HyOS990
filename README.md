@@ -709,7 +709,11 @@ in the build) deletes the extraction of that version and redoes it. A lock preve
 simultaneous extractions into the same destination. A finished extraction has an inventory in
 `.stamps/extract.files` and a record in `.stamps/extract.done`. With the files present, it is
 reused; missing outputs invalidate the record and cause a new extraction of the original
-package. Old complete extractions receive the record without being redone.
+package. Old complete extractions receive the record without being redone. The downloaded
+package may be deleted after a complete extraction (to free space): without it, `extract` reuses
+the one complete extraction that matches the donor configuration (device, region, version and, for
+extractions made since 02/01/2027, the method, recorded in `.stamps/source`); with more than one,
+choose with `--version`. `--force` and a missing output still need the package.
 
 ## Dependencies
 

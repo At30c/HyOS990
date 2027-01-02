@@ -73,6 +73,27 @@ echo 'OK: missing extracted file invalidates the stamp and redoes the extraction
 [[ -f $hdest/package/images/super.img ]]
 cmp "$hdest/partitions/system.img" "$work/src/system.img"
 echo 'OK: --force and --keep-intermediate'
+# Without the downloaded package, the complete extraction of the configured donor is reused (02/01/2027):
+# not for a level 3 request when only level 2 was done, not with --force, and two matches need --version.
+printf 'DEVICE=nezha\nREGION=CNXM\nMETHOD=Fastboot\nVERSION=latest\n' > "$work/nezha.conf"
+[[ $(cat "$hdest/.stamps/source") == "${tgz##*/}" ]]
+mkdir "$work/aside"; mv -- "$tgz" "$tgz.json" "$work/aside/"
+"$SCRIPT" hyperos --config "$work/nezha.conf" --skip-filesystems > "$work/nopkg.out" 2> "$work/nopkg.err"
+[[ $(cat "$work/nopkg.out") == "$hdest" ]]
+grep -q 'no longer downloaded; reusing the complete extraction' "$work/nopkg.err"
+expect_fail "$SCRIPT" hyperos --config "$work/nezha.conf"
+grep -q 'No hyperos package of nezha' "$work/failure.log"
+expect_fail "$SCRIPT" hyperos --config "$work/nezha.conf" --skip-filesystems --force
+grep -q 'No hyperos package of nezha' "$work/failure.log"
+[[ -s $hdest/.stamps/extract.done ]]
+cp -a -- "$hdest" "${hdest/OS9/OS8}"
+expect_fail "$SCRIPT" hyperos --config "$work/nezha.conf" --skip-filesystems
+grep -q 'more than one complete extraction matches; choose with --version: OS8.0.1.0.TESTCNXM OS9.0.1.0.TESTCNXM' "$work/failure.log"
+"$SCRIPT" hyperos --config "$work/nezha.conf" --version OS9.0.1.0.TESTCNXM --skip-filesystems > "$work/nopkg.out" 2> /dev/null
+[[ $(cat "$work/nopkg.out") == "$hdest" ]]
+rm -rf -- "${hdest/OS9/OS8}"
+mv -- "$work/aside/"* "$hdir/"
+echo 'OK: without the package the complete extraction is reused (level, --force and --version kept)'
 
 # Regional codename with underscore (global ROM).
 gdir="$HYOS_OUT_DIR/downloads/hyperos/nezha_global"
