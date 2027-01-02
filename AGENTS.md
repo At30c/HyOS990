@@ -9631,6 +9631,6 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   to "in testing": test builds in the `Testes` folder of the download folder (ROM ZIP and OrangeFox z3s by file
   pattern, no file links), testers wanted, recovery first, known gaps (S20+ camera lens mapping, estimated fingerprint
   position, no face unlock); Requirements, Downloads, known issues and the platform line follow.
-- 01/01/2027, XDA text: a "Screenshots" line before "What works", pointing to the new `Screenshots` folder of the
+- 01/01/2027, XDA text: the "Screenshots" section (was `[TBD]`) points to the new `Screenshots` folder of the
   download folder (13 owner screenshots of 0.4.6 on the S20+ LTE; the city, the bank icons, the profile photo and the
   Wi-Fi name were pixelated in three of them before the post pointed there, originals kept off the public folder).
