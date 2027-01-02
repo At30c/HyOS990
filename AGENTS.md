@@ -9605,3 +9605,19 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   builds. M21s live: the service call path reached the HAL, `lux_store: 40000`, outdoor table on, off again with 0;
   system_server booted with the rebuilt jar. Not built; direct sun test (the controller itself) and the S20+ pending.
 - Docs: `docs/displayfeature-aidl.md`, `port/README.md`, `devices/f41/AGENTS.md`, CLAUDE.md.
+
+## 01/01/2027 — Galaxy S20 Ultra (`z3s`) added to the builder
+
+- Why: owner's request, after the XDA announcement of the S20 Ultra as in development and a user report that the y2s
+  OrangeFox has no touch on it. Owner's choices: the LineageOS z3s nightly of 20/12/2026 (the week of the y2s vendor)
+  and no Samsung firmware download.
+- Base changes: `HYOS_LINEAGE_VENDOR_Z3S_*` in `scripts/dependencies.sh`; `configs/kernel/lineage/z3s.cfg` (LineageOS
+  universal9830-common `f8db0251`, README credit); `configs/avb/vbmeta-SM-G988B.img` (the LineageOS z3s `vbmeta.img`,
+  flags 3, README); `docs/porting.md` (current state). Device: `devices/z3s/device.conf` (`INHERITS=y2s`: the
+  SM-G988B factory overlay decoded from the Android-Dumps dump has the S20+ brightness curve, dimensions, cutout,
+  bools and strings) and `devices/z3s/AGENTS.md`. The fingerprint position is estimated from the Samsung device trees
+  (32.41 mm on the y2s, 32.18 mm on the z3s, scaled to the 6.9" panel).
+- Checks: `--list-devices` lists it, `hyos_load_device z3s` gives the inherited and own keys, `port.sh plan --device
+  z3s` has the S20+ calibration modules and no face unlock; the z3s kernel builds (own Image, 7 DTBO overlays).
+  OrangeFox_y2s got the `z3s` variant (commit `89e55ef`). Not built as a ROM yet; no tester yet.
+- Docs: `devices/z3s/AGENTS.md`, `docs/porting.md`, CLAUDE.md.

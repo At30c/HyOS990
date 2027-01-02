@@ -11,3 +11,9 @@ Kept here on 29/11/2026, when the build stopped downloading and extracting the S
   byte-identical results with these templates and with the factory images (checked).
 - `odm.toml`: AVB template of the factory odm, used for the LineageOS `vendor/odm` extracted as
   its own partition (`scripts/lineage_vendor.sh`; LineageOS has no odm.img).
+- `vbmeta-SM-G988B.img` (Galaxy S20 Ultra, devices/z3s, 01/01/2027): the `vbmeta.img` the official LineageOS 24.0
+  z3s nightly of 20/12/2026 publishes next to its ZIP (SHA-256 `bb5395b3…`), not a factory one: the owner chose not
+  to download the SM-G988B firmware. It is signed with the LineageOS key, carries only property descriptors and
+  already has flags 3 (what LineageOS flashes on the S20 family); `scripts/package.sh` patches byte 123 to 3 as for
+  the factory vbmeta. The boot and dtbo templates are shared: the S20 family has the same boot and dtbo partitions
+  (LineageOS universal9830-common).

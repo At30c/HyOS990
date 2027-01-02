@@ -368,6 +368,11 @@ declare -A HYOS_SOURCE=([lpunpack]=android-tools [lpmake]=android-tools [mkfs.er
 HYOS_LINEAGE_VENDOR_VERSION=lineage-24.0-20261219-nightly-y2s-signed
 HYOS_LINEAGE_VENDOR_URL=https://mirrorbits.lineageos.org/full/y2s/20261219/lineage-24.0-20261219-nightly-y2s-signed.zip
 HYOS_LINEAGE_VENDOR_SHA256=6bc1a2a2720b3b754fbdb00695aa9478e205bc6b7550000e2d950ccdfdc728e5
+# Official LineageOS 24.0 z3s nightly (Galaxy S20 Ultra, SM-G988B), the same week as the y2s one above: vendor base of
+# devices/z3s (01/01/2027). Same mirror caveat as the y2s nightly.
+HYOS_LINEAGE_VENDOR_Z3S_VERSION=lineage-24.0-20261220-nightly-z3s-signed
+HYOS_LINEAGE_VENDOR_Z3S_URL=https://mirrorbits.lineageos.org/full/z3s/20261220/lineage-24.0-20261220-nightly-z3s-signed.zip
+HYOS_LINEAGE_VENDOR_Z3S_SHA256=1c13fa5ab1ad1e5fdcf5112be50bbb70e12abcb9c15eb7a4ba574dc78653da24
 # LineageOS 24.0 of the Galaxy F41/M21s by Parbindar7 (unofficial build of 24/10/2026, release of Parbindar7/OTA): vendor and
 # odm of the exynos9611 platform. SHA-256 computed on the first download (the release publishes none).
 HYOS_LINEAGE_VENDOR_F41_VERSION=lineage-24.0-20261024-UNOFFICIAL-f41

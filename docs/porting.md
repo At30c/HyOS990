@@ -288,3 +288,7 @@ platform; if any HyperOS port would, it is base.
     fingerprint, eSIM on slot 2, virtual A/B) off on a platform phone without that hardware (the
     Note20 family has NXP NFC);
   - every device has its `AGENTS.md`, and base changes are reserved to the owner ("Who changes what").
+- 01/01/2027: the Galaxy S20 Ultra (`z3s`) added as the first device that was not in the builder from the
+  start: `INHERITS=y2s` for the display calibration (the SM-G988B factory overlay has the S20+ values), its own
+  LineageOS vendor and kernel fragment, the LineageOS `vbmeta.img` as AVB input (no Samsung firmware download), and
+  an OrangeFox_y2s variant. See `devices/z3s/AGENTS.md`.
