@@ -14,9 +14,9 @@ HyOS990 is an unofficial port of Xiaomi HyperOS 4 (Android 17) to the Exynos Gal
 
 Updates come through the HyperOS Updater, as background virtual A/B updates with one reboot. Most of them are incremental.
 
-[B]Galaxy S20 Ultra:[/B] initial, basic support for the Exynos S20 Ultra (SM-G988B, z3s) is in development. It cannot be installed yet (the installer refuses it); it will be announced here when it is ready for testers.
+[B]Galaxy S20 Ultra:[/B] test builds for the Exynos S20 Ultra (SM-G988B, z3s) are out, with initial, basic support: its own ROM ZIP and OrangeFox, in the [ICODE]Testes[/ICODE] folder of the download folder. Nobody has run them on a phone yet, so [B]testers wanted[/B]: please talk to us before installing. Start with the recovery (touch, screen, adb), then the ROM. Known gaps: the camera lens mapping comes from the S20+, the fingerprint position is estimated, and face unlock is off.
 
-[B]Other phones:[/B] only the Exynos Galaxy S20+ is supported today, with the S20 Ultra on the way. Any other model depends on someone who owns it and maintains it (see "How the project works" below). Please do not ask for device support.
+[B]Other phones:[/B] only the Exynos Galaxy S20+ is supported today, with the S20 Ultra in testing. Any other model depends on someone who owns it and maintains it (see "How the project works" below). Please do not ask for device support.
 
 [SIZE=5][B]What works[/B][/SIZE]
 [LIST]
@@ -59,12 +59,13 @@ Updates come through the HyperOS Updater, as background virtual A/B updates with
 [*]Formats lost with the LineageOS vendor: APE, QCELP, WMA, WMV, Dolby AC-4/E-AC-3; AV1 decodes in software
 [*]The always-on display may light up by itself in some cases
 [*][B]S20+ 5G (SM-G986B)[/B]: the same ROM installs on it, but nobody has run it yet. [B]Testers wanted[/B]: please talk to us before installing.
+[*][B]S20 Ultra (SM-G988B)[/B]: test builds only, not run on a phone yet (see above).
 [/LIST]
 Full list, updated per version: [URL='https://github.com/At30c/HyOS990/blob/main/docs/beta-status.md']beta-status.md[/URL]. Changes per version: [URL='https://github.com/At30c/HyOS990/blob/main/docs/changelog.md']changelog.md[/URL]
 
 [SIZE=5][B]Requirements[/B][/SIZE]
 [LIST]
-[*]Galaxy S20+ Exynos: SM-G985F (LTE) or SM-G986B (5G). Snapdragon models are refused by the installer, and so is the S20 Ultra until its support is released.
+[*]Galaxy S20+ Exynos: SM-G985F (LTE) or SM-G986B (5G). Snapdragon models are refused by the installer. The S20 Ultra (SM-G988B) has its own test ZIP (see Downloads); the S20+ ZIP refuses it.
 [*]Unlocked bootloader (this erases the phone and trips Knox for good)
 [*]A computer with Odin 3.14+ (Windows) or Heimdall (Linux/macOS), Samsung USB drivers and adb
 [*]A full backup, and the Samsung firmware of your model in case you want to go back
@@ -105,6 +106,7 @@ Everything for a fresh install is in the [URL='https://drive.google.com/drive/fo
 [*][B]OrangeFox for the S20+ 5G[/B] (SM-G986B): [ICODE]OrangeFox_y2s_recovery.tar[/ICODE] for Odin, or [ICODE]OrangeFox_y2s_recovery.img[/ICODE] for Heimdall
 [*][B]KernelSU-Next Manager[/B] (optional, for root): the [ICODE]KernelSU_Next_...-release.apk[/ICODE], the Manager build that matches the ROM's kernel. Source: [URL='https://github.com/KernelSU-Next/KernelSU-Next/tree/aa235b99574b5b349cdb4980bcb98fd58e6abb28']KernelSU-Next at aa235b99[/URL] (GPL-3.0)
 [*][B]SHA-256[/B]: [ICODE]SHA256SUMS[/ICODE] in the same folder lists every file. Check the files before flashing.
+[*][B]S20 Ultra test builds[/B] (SM-G988B): in the [ICODE]Testes[/ICODE] folder, [ICODE]HyOS990_z3s_<date>.zip[/ICODE] and [ICODE]OrangeFox_z3s_recovery.tar[/ICODE] (Odin) or [ICODE].img[/ICODE] (Heimdall), with their own [ICODE]SHA256SUMS[/ICODE]. Untested: talk to us first.
 [*][B]Not for the S20+:[/B] the files with [ICODE]f41[/ICODE] in the name are for the Galaxy M21s/F41.
 [*]OTA packages, used by the Updater (no need to download them by hand): [URL='https://github.com/At30c/HyOS990-OTA/releases']HyOS990-OTA releases[/URL]
 [/LIST]
@@ -137,7 +139,7 @@ HyOS990 is an open-source builder (Bash, GPL-3.0), not a set of files patched by
 The work is organized in layers, so each fix is written once:
 [LIST]
 [*][B]Base[/B]: HyperOS itself, shared by every phone (Updater, eSIM LPA, keyboard, debloat...).
-[*][B]Platform[/B] (the SoC): kernel source and patches, HALs, TEE, audio, display, camera. Today: Exynos 990 (Galaxy S20+, with the S20 Ultra in development) and Exynos 9611 (Galaxy M21s/F41, alpha).
+[*][B]Platform[/B] (the SoC): kernel source and patches, HALs, TEE, audio, display, camera. Today: Exynos 990 (Galaxy S20+, with the S20 Ultra in testing) and Exynos 9611 (Galaxy M21s/F41, alpha).
 [*][B]Device[/B]: one configuration file per phone (model, panel size and density, fingerprint position, partition layout, NFC chip, haptics, eSIM...). Its values turn the matching platform modules on or off, plus a few modules of the phone's own.
 [/LIST]
 One build can serve several models: the S20+ LTE and 5G share one ROM, and the installer picks the right device tree overlay.

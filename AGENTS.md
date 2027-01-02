@@ -9627,3 +9627,7 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   before writing; `scripts/micam_stack.sh` takes any device of `devices/` instead of `y2s|y2slte`. Both tested (the
   module on copies of both libraries, applied once and refused twice; the z3s build then passed apps, images and
   package). The ROM ZIP and the OrangeFox z3s are in the owner's Drive test folder; no tester yet.
+- 01/01/2027, XDA text (`docs/xda/s20plus-thread.bbcode`, owner's request): the S20 Ultra moved from "in development"
+  to "in testing": test builds in the `Testes` folder of the download folder (ROM ZIP and OrangeFox z3s by file
+  pattern, no file links), testers wanted, recovery first, known gaps (S20+ camera lens mapping, estimated fingerprint
+  position, no face unlock); Requirements, Downloads, known issues and the platform line follow.

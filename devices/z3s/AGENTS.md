@@ -74,3 +74,5 @@ delivery. The rules apply to everyone, the repository owner and their agents inc
   owner's Drive test folder `HyOS/Testes` with their `SHA256SUMS`, not in the public root. Nothing tested on an S20
   Ultra: first the recovery hardware basics (touch, display, adb, MTP, vibration, battery, mounts, fastbootd), then
   the ROM.
+- 01/01/2027 — XDA text updated: the S20 Ultra is "in testing", test builds in the `Testes` folder, testers asked to
+  talk to the owner first.
