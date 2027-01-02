@@ -41,8 +41,6 @@ delivery. The rules apply to everyone, the repository owner and their agents inc
 - Whether the MIVI camera adapter (`vendor/Xiaomi MIVI camera`) fits: the S20 has the S20+ cameras without the ToF
   (12 MP wide, 12 MP ultra-wide, 64 MP telephoto; LineageOS x1s gives the telephoto the S20+ camera ID 52), but the
   adapter was only run on the S20+.
-- Whether `vendor/HWC config groups per resolution` accepts the x1s `libexynosdisplay.so`: the module patches only
-  the y2s and z3s libraries it knows by SHA-256; the x1s one is seen after the vendor extraction.
 - The fingerprint icon and sensor position: estimated from millimeters (`device.conf`).
 - Everything else: no tester has run a build yet.
 
@@ -70,3 +68,14 @@ delivery. The rules apply to everyone, the repository owner and their agents inc
     `port.sh plan --device x1s` lists 105 modules (the S20+ calibration, HWC and MIVI modules, no face unlock).
   - Pending: the kernel build, the vendor extraction (and the HWC library check), the first ROM build, the OrangeFox
     `x1s` variant, a tester.
+- 02/01/2027 — **Kernel built** (`scripts/lineage_kernel.sh x1s`, local, 12:22 to 12:52, log
+  `out/logs/local-x1s/kernel-x1s-first.log`, no errors): `out/kernel/out-lineage/x1s` Image `ec35c5b4…` (43,575,312
+  bytes), dtb.img `95968752…` (the Exynos 990 dtb, the same as the z3s one), dtbo.img `7009d1de…` (the 5 overlays of
+  `x1s.cfg`). LineageOS commit `1a781d0`, platform series `1db37acc…` (the one of the S20+ and z3s kernels).
+- 02/01/2027 — **Vendor extracted** (`scripts/lineage_vendor.sh x1s`, log `out/logs/local-x1s/extract-x1s.log`):
+  `out/extract/lineage/x1s/lineage-24.0-20261218-nightly-x1s-signed` (vendor 446 MB). Its `libexynosdisplay.so` is the
+  y2s one (`ae60ade3…`, 879,912 bytes), so `vendor/HWC config groups per resolution` patches it as on the S20+, with
+  no change. `./build.sh x1s extract` first stopped at the HyperOS step, because the nezha package had been deleted in
+  the `out/` cleanup; the extractor now reuses a complete extraction without its package (base, root `AGENTS.md`),
+  and the stage then reuses both extractions.
+  - Pending: the first ROM build, the OrangeFox `x1s` variant, a tester.

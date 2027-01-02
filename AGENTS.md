@@ -9725,5 +9725,8 @@ the LineageOS `vbmeta.img`, no Samsung firmware download. Device record: `device
   HWC module only knows the y2s and z3s `libexynosdisplay.so`; the x1s one is checked after the vendor extraction.
 - Checks: `./build.sh --list-devices`, `hyos_load_device x1s`, `port.sh plan --device x1s` (105 modules).
 - Pending: kernel, vendor extraction, first ROM build, OrangeFox `x1s` variant, a tester.
+- Later the same day: the x1s kernel built and its vendor was extracted (`devices/x1s/AGENTS.md`); its
+  `libexynosdisplay.so` is the y2s one, so the HWC module needed no change. Still pending: first ROM build, OrangeFox
+  `x1s` variant, a tester.
 - The same day (builder section above): `test_dependencies` joined the CI suites (`4fc6ff1`); runs 53315676314
   (bases-0.4.0) and 53315679701 (main) passed the 22 suites.
