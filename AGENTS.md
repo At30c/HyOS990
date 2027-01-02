@@ -9671,5 +9671,8 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   `run_logs`, shared with `module_output`) and print `Application order: N modules, device D (list in the log; ...)`.
   `tests/test_port.sh` checks the summary line, no list lines on a build terminal and the list in the port log;
   `test_port` and `test_build` pass (one `test_build` run failed with no failing check in its output and passed the
-  next three times; not reproduced). Found on the way, not changed: a `--base` file that does not exist makes
-  `port.sh` exit 2 with no message (the `sed` of the vendor base under `pipefail`), before this change too.
+  next three times; not reproduced). Found on the way: a `--base` file that does not exist made
+  `port.sh` exit 2 with no message (the `sed` of the vendor base under `pipefail` ran before the check).
+- Fixed the same day: `port.sh` checks the `--base` file right after choosing it, so a missing file stops with
+  "Error: Base not found: <file>" (exit 1) before anything reads it; `tests/test_port.sh` covers it. Checks:
+  `test_port` and `test_build` pass, the real `port.sh plan --device y2slte` still prints the plan with the default base.

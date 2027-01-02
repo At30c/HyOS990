@@ -305,6 +305,9 @@ mk 'system/Wrong key' 'PRIO=1'
 expect_fail "$SCRIPT" plan --base "$work/port.conf" --modules "$m"
 grep -q 'unknown key: PRIO' "$work/failure.log"
 rm -rf "$m/system/Wrong key"
+# A missing --base file is refused with a message, before anything reads it.
+expect_fail "$SCRIPT" plan --base "$work/missing.conf" --modules "$m"
+grep -q "Error: Base not found: $work/missing.conf" "$work/failure.log"
 # A failed module script shows the end of its log on the terminal.
 mk 'system/Fails' 'PRIORITY=1'
 printf 'echo fail-detail-line\nexit 3\n' > "$m/system/Fails/apply.sh"

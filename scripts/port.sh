@@ -139,6 +139,7 @@ hyos_load_device "$device" || fail "Invalid device: $device"
 [[ -d $modules ]] || fail "Modules root not found: $modules"
 modules=$(readlink -f -- "$modules")
 base_conf=${base_conf:-"$ROOT/$HYOS_PLAT_PORT_CONFIG"}
+[[ -f $base_conf ]] || fail "Base not found: $base_conf"
 output=${output:-"$HYOS_OUT_DIR/port/$device"}
 # apply.sh runs from each module's directory. Normalize the destination
 # before exporting HYOS_PORT_DIR/HYOS_PARTITION_DIR so that a relative --output
@@ -349,7 +350,6 @@ while IFS= read -r f; do printf '%s\n' "${plan_lines[@]}" >> "$f"; done < <(run_
 info "Application order: ${#ORDER[@]} modules, device $device (list in the log; scripts/port.sh plan prints it)"
 
 # --- Base: each partition comes from an extraction (scripts/port.conf) ------------
-[[ -f $base_conf ]] || fail "Base not found: $base_conf"
 declare -A BASE=()
 while IFS= read -r line || [[ -n $line ]]; do
     line=$(trim "$line")
