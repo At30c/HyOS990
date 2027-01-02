@@ -9621,3 +9621,9 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   z3s` has the S20+ calibration modules and no face unlock; the z3s kernel builds (own Image, 7 DTBO overlays).
   OrangeFox_y2s got the `z3s` variant (commit `89e55ef`). Not built as a ROM yet; no tester yet.
 - Docs: `devices/z3s/AGENTS.md`, `docs/porting.md`, CLAUDE.md.
+- 01/01/2027, first z3s ROM build: `platforms/exynos990/port/vendor/HWC config groups per resolution/apply.sh` now has
+  a table of known `libexynosdisplay.so` (y2s 20261219, z3s 20261220: the same `getDisplayAttribute` at 0x65658, the
+  z3s file differs only in string and PLT addresses, checked with llvm-objdump) and checks the 16 original bytes
+  before writing; `scripts/micam_stack.sh` takes any device of `devices/` instead of `y2s|y2slte`. Both tested (the
+  module on copies of both libraries, applied once and refused twice; the z3s build then passed apps, images and
+  package). The ROM ZIP and the OrangeFox z3s are in the owner's Drive test folder; no tester yet.

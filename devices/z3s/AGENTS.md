@@ -63,3 +63,14 @@ delivery. The rules apply to everyone, the repository owner and their agents inc
   `1597b63e…` (the 7 overlays of `z3s.cfg`). LineageOS commit `1a781d0`, platform series `1db37acc…`, the same
   sources as the S20+ kernel plus the z3s fragment. Imported into OrangeFox_y2s (`prebuilt/z3s`, commit `89e55ef`);
   its Actions build (run 53221280737) and the vendor extraction (`./build.sh z3s extract`) followed.
+- 01/01/2027 — **First ROM build** (local, `./build.sh z3s --from kernel --to package --format zip`, log
+  `out/logs/local-z3s/build-0.4.6.log`, done at 22:31; recovery ZIP only, no OTA yet). Two stops, both fixed in the
+  base: `vendor/HWC config groups per resolution` only knew the y2s `libexynosdisplay.so` (the z3s one, `bc10f6e1…`,
+  has the same `getDisplayAttribute` at the same offset, checked with llvm-objdump; the module now has both), and
+  `scripts/micam_stack.sh` only took `y2s|y2slte`. Outputs (`out/package/z3s-lineage`): `HyOS990_z3s_20270101.zip`
+  `791a3e34…` (6,277,400,088 bytes; installer for `G988B` only, 0.4.6, the ShitBootloader loader in boot, the z3s
+  kernel slot `boot_slot.img` `12765965…`, the z3s DTBO, the LineageOS z3s vbmeta) and `HyOS990_kernel_z3s_20270101.zip`
+  `e8dfa045…` (kernel only, PC). The ROM ZIP and the OrangeFox z3s (`OrangeFox_z3s_recovery.img`/`.tar`) are in the
+  owner's Drive test folder `HyOS/Testes` with their `SHA256SUMS`, not in the public root. Nothing tested on an S20
+  Ultra: first the recovery hardware basics (touch, display, adb, MTP, vibration, battery, mounts, fastbootd), then
+  the ROM.

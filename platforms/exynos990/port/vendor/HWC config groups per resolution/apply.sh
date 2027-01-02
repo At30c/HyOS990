@@ -8,16 +8,24 @@
 # (vaddr 0x65658) returns the width >> 8 instead of the groupId field: 4 for 1080x2400, 5 for 1440x3200 (the Xiaomi
 # filter reads the group as one byte, so it has to stay below 256). The HWC keeps its own groupId for mode changes.
 # Tested on the S20+ with a bind mount: 60/120 Hz at FHD+ and FHD+/QHD+ switch modes, no refused policy.
+# The LineageOS z3s build (S20 Ultra, 01/01/2027) has the same getDisplayAttribute at the same offset: its library
+# only differs in string and PLT addresses elsewhere (checked with llvm-objdump), so the same 16 bytes apply.
 # By At30c.
 set -Eeuo pipefail
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 lib="$HYOS_PARTITION_DIR/lib64/libexynosdisplay.so"
 [[ -f $lib && ! -L $lib ]] || fail "libexynosdisplay.so missing: $lib"
-original=ae60ade388b9d9ae66fcb24f41e224704e6c300c6dc77330f4e95e8d623ce6d8
-patched=f0aafe00b0a1a7477c3898c1bfff53b5da6f96a88a3d1cc9930c3679e1a56f15
 sum=$(sha256sum < "$lib" | cut -c1-64)
-[[ $sum != "$patched" ]] || fail 'libexynosdisplay.so is already patched (applied twice?)'
-[[ $sum == "$original" ]] || fail "unknown libexynosdisplay.so ($sum): find the CONFIG_GROUP load of getDisplayAttribute again"
+case $sum in
+    ae60ade388b9d9ae66fcb24f41e224704e6c300c6dc77330f4e95e8d623ce6d8) patched=f0aafe00b0a1a7477c3898c1bfff53b5da6f96a88a3d1cc9930c3679e1a56f15 ;;  # y2s 20261219
+    bc10f6e125b0a0691ae997e18e4a1b2e8bc53e8f82bc56300660cd30108ec377) patched=6d268f66c35fe2aa31f2a9fc9e34855bdbcea1d8fad0302457decac6e96b88b1 ;;  # z3s 20261220
+    f0aafe00b0a1a7477c3898c1bfff53b5da6f96a88a3d1cc9930c3679e1a56f15|6d268f66c35fe2aa31f2a9fc9e34855bdbcea1d8fad0302457decac6e96b88b1)
+        fail 'libexynosdisplay.so is already patched (applied twice?)' ;;
+    *) fail "unknown libexynosdisplay.so ($sum): find the CONFIG_GROUP load of getDisplayAttribute again" ;;
+esac
+# ldr w8, [x8, #52] (groupId); mov w0, wzr; str w8, [x3]; b: the original CONFIG_GROUP case.
+[[ $(od -A n -t x1 -v -j $((0x65658)) -N 16 "$lib" | tr -d ' \n') == 083540b9e0031f2a680000b9eeffff17 ]] ||
+    fail 'libexynosdisplay.so: the CONFIG_GROUP case is not at 0x65658'
 tmp="$lib.hyos.$$"
 cp -- "$lib" "$tmp"
 # ldr w8, [x8, #36] (width); lsr w8, w8, #8; str w8, [x3]; b 0x65720 (w0 = 0, return): file offset 0x65658.

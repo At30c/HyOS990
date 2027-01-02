@@ -22,7 +22,8 @@ source "$root/scripts/dependencies.sh"
 device=y2slte port='' adapter='' output='' manifest=''
 while (( $# )); do
     case $1 in
-        y2s|y2slte) device=$1; shift ;;
+        [a-z0-9]*) [[ -f $root/devices/$1/device.conf ]] || { echo "Error: unknown device: $1 (devices/$1/device.conf)" >&2; exit 2; }
+            device=$1; shift ;;
         --port-dir|--adapter|--output|--manifest)
             (( $# >= 2 )) || { echo "Error: missing value for $1." >&2; exit 2; }
             case $1 in
