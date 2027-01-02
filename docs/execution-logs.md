@@ -73,6 +73,14 @@ shows the summary of the stages and the errors needed to act. The native kernel 
 still visible and also saved. Since the channels go through the logger, tools that detect a
 TTY may choose their progress format for logs.
 
+Since 02/01/2027 the module scripts of the port (`apply.sh` in `patches`, `compile.sh` in `apps`)
+write only to logs: their own, `out/port/<device>-lineage/state/mod/<id>/apply.log` or
+`compile.log`, copied into the port log and the build log between `### <script> of <module>:
+output` and `### ...: end (exit N)` lines. The terminal keeps the `- [patches N/M]` and
+`- [apps]` line of each module; the jar patches printed whole smali methods and apktool lines
+there. A failed script prints its exit code and the last 40 lines of its log before the error.
+`scripts/logging.sh` exports `HYOS_TOP_LOG`, the log of the outermost run, for that copy.
+
 ## Checks performed
 
 Tests of logs/cache, build, dependencies, extraction, kernel, downloader and port. They

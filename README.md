@@ -85,8 +85,10 @@ Each builder run saves a log in `out/logs/build/`; kernel calls also save stdout
 `out/logs/kernel/`. There are per-script logs, including failures and dry runs. The main path is
 shown in the terminal. Dependencies are checked before the build and the result is reused while
 the SHA-256 of `scripts/dependencies.sh` does not change. A manual check with
-`bash scripts/dependencies.sh check` ignores that cache. Details in
-[execution, logs and resuming](docs/execution-logs.md).
+`bash scripts/dependencies.sh check` ignores that cache. The output of the module scripts
+(`apply.sh`, `compile.sh`) goes only to the logs, `out/port/<device>-lineage/state/mod/<id>/apply.log`
+or `compile.log` and the build log; the terminal shows one line per module, and a failed module
+shows the end of its log. Details in [execution, logs and resuming](docs/execution-logs.md).
 
 ### AIDL graphics chain
 
@@ -442,6 +444,10 @@ downloads. `out/` is ignored by Git.
    the key: delete that file to force a build.
 5. `base`: copies each partition base (`scripts/port.conf`) to the work_dir
    `out/port/<device>-lineage/`; it only copies again the partition whose extraction changed.
+   Only the device being built keeps its work_dir: the base stage deletes
+   `out/port/<other device>-lineage/` (7 to 14 GB each); images, packages, kernel objects and OTA
+   bases stay. The OTA of a device reads its work_dir, so make it before building another device,
+   or keep every work_dir with `HYOS_KEEP_PORTS=1`.
 6. `patches`: applies the modules from `port/<partition>/<module>/` by priority and
    dependencies; only changed modules (fast SHA-256) are redone.
 7. `apps`: runs the `compile.sh` of the changed modules (APK/JAR) and installs the result.

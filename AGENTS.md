@@ -9634,3 +9634,29 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
 - 01/01/2027, XDA text: the "Screenshots" section (was `[TBD]`) points to the new `Screenshots` folder (its own Drive folder link since the same day; the S20 Ultra lines link the `Testes` folder the same way) of the
   download folder (13 owner screenshots of 0.4.6 on the S20+ LTE; the city, the bank icons, the profile photo and the
   Wi-Fi name were pixelated in three of them before the post pointed there, originals kept off the public folder).
+
+## 02/01/2027 — Builder: one port work_dir at a time; module script output off the terminal
+
+- Why: the owner needed disk space (the WSL disk had filled the D: drive again: `out/` was at 180 GB with the S20+,
+  M21s and z3s ports) and had expected the builder to delete the ready base of the other devices; also, the output
+  of the module scripts (whole smali methods of the jar patches, apktool lines, the camera test builds) buried the
+  rest of the build on the terminal.
+- `build.sh`: `prune_other_ports` runs at the start of the `base` stage and deletes every `out/port/<device>-lineage`
+  with a `state/` directory other than the one being built (the dry run only prints the `rm`). Images, packages,
+  kernel objects, extractions and OTA bases are kept (owner: "não precisa apagar as imagens"). The OTA of a device
+  reads its work_dir (`scripts/ota_payload.sh`: build.prop, `hyos_build_info.txt`, kernel slot), so it must be made
+  before building another device; `HYOS_KEEP_PORTS=1` keeps every work_dir.
+- `scripts/port.sh`: `apply.sh` and `compile.sh` write to `state/mod/<id>/apply.log` / `compile.log` (stdin from
+  /dev/null), and `module_output` copies the log into the port log (`HYOS_RUN_LOG`) and the outermost log
+  (`HYOS_TOP_LOG`, the build log), between `### <script> of <module>: output` and `### ...: end (exit N)` lines; a
+  failed script prints its exit code and its last 40 lines before the usual error. The terminal keeps the
+  `- [patches N/M]` / `- [apps]` lines, the signing lines and the port's own warnings.
+- `scripts/logging.sh`: exports `HYOS_TOP_LOG` (the outermost run's log, inherited by nested runs).
+- Tests: `tests/test_port.sh` checks that an `apply.sh` line is in the module log and the port log and not on the
+  terminal, and that a failed `apply.sh` shows its exit code and its last line; `tests/test_build.sh` checks the
+  prune (other port deleted, the built device and a directory without `state/` kept, dry run, `HYOS_KEEP_PORTS=1`).
+  `test_port`, `test_build`, `test_logging_daemon` and `test_logging_cache` pass. Not yet used in a real build.
+- The same day, by hand (owner's request): 86 GB deleted inside the WSL (published OTA parts, ZIPs already on the
+  Drive, analysis trees, the z3s and M21s ports and images, the nezha and amethyst downloads, both extracted) and the
+  VHDX compacted with diskpart (208 → 117 GB; D: 15 → 106 GB free).
+- Docs: `README.md`, `docs/execution-logs.md`, `port/README.md`, CLAUDE.md.

@@ -54,6 +54,8 @@ mk 'product/LTE only' 'DEVICES=y2slte'
 mk 'product/Disabled' 'ENABLED=false'
 mk 'product/Uses disabled' 'AFTER=Disabled' 'PRIORITY=5'
 cat > "$m/product/Uses disabled/apply.sh" <<'SH'
+echo module-noise-out
+echo module-noise-err >&2
 touch "$HYOS_PARTITION_DIR/etc/apply-marker"
 echo x >> "$HYOS_BUILD_DIR/runs"
 cp "$HYOS_BUILD_DIR/runs" "$HYOS_PARTITION_DIR/etc/runs"
@@ -101,6 +103,11 @@ grep -Fqx '/product/etc/apply-marker u:object_r:system_config_file:s0' "$p/confi
 grep -q '^## system/Remove old apps' "$p/manifest.txt"
 # The source base was not changed.
 [[ -f $h/fs/system/system/app/Old/Old.apk ]] && grep -qx 'ro.system.x=1' "$h/fs/system/system/build.prop"
+# Module script output (02/01/2027): in the module log and the run log, not on the terminal.
+! grep -q 'module-noise' "$work/build.out" "$work/build.err"
+grep -qx 'module-noise-out' "$p"/state/mod/*/apply.log
+grep -qx 'module-noise-err' "$p"/state/mod/*/apply.log
+grep -qx 'module-noise-out' "$(ls -t "$HYOS_OUT_DIR"/logs/port/*.log | head -1)"
 echo 'OK: remove, files, props (with @ and -), fs_config/file_context, apply.sh and manifest'
 
 # --- Incremental ---------------------------------------------------------------
@@ -294,6 +301,14 @@ mk 'system/Wrong key' 'PRIO=1'
 expect_fail "$SCRIPT" plan --base "$work/port.conf" --modules "$m"
 grep -q 'unknown key: PRIO' "$work/failure.log"
 rm -rf "$m/system/Wrong key"
+# A failed module script shows the end of its log on the terminal.
+mk 'system/Fails' 'PRIORITY=1'
+printf 'echo fail-detail-line\nexit 3\n' > "$m/system/Fails/apply.sh"
+expect_fail "$SCRIPT" build --base "$work/port.conf" --modules "$m"
+grep -q 'apply.sh of system/Fails failed (exit 3)' "$work/failure.log"
+grep -qx '    fail-detail-line' "$work/failure.log"
+grep -q 'Error: apply.sh of "system/Fails" failed.' "$work/failure.log"
+rm -rf "$m/system/Fails"
 mkdir -p "$m/system/File with space/files/system"
 printf 'x\n' > "$m/system/File with space/files/system/a b.txt"
 expect_fail "$SCRIPT" build --base "$work/port.conf" --modules "$m" --force

@@ -301,7 +301,20 @@ port_stage() { # port_stage SUBSTAGE
     info "--> Port: $1"
     run "${commands[@]}"
 }
-stage_base() { port_stage base; }
+# Only the device being built keeps its port work_dir (02/01/2027, owner's decision): the base stage
+# of one device removes out/port/<other>-lineage (7 to 14 GB each). Images, packages, kernel objects
+# and OTA bases stay. The OTA of a device reads its port (scripts/ota_payload.sh): make it before
+# building another device, or keep every port with HYOS_KEEP_PORTS=1.
+prune_other_ports() {
+    local dir
+    [[ ${HYOS_KEEP_PORTS:-0} != 1 ]] || return 0
+    for dir in "$vb_out"/port/*-lineage; do
+        [[ -d $dir/state && $dir != "$vb_out/port/$vb_dev-lineage" ]] || continue
+        info "- Removing the port of ${dir##*/} ($(du -sh -- "$dir" 2>/dev/null | cut -f1)): only $vb_dev keeps its port (HYOS_KEEP_PORTS=1 keeps them all)"
+        run rm -rf -- "$dir"
+    done
+}
+stage_base() { prune_other_ports; port_stage base; }
 stage_patches() { port_stage patches; }
 stage_apps() { port_stage apps; }
 stage_images() {

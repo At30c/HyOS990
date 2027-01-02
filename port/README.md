@@ -108,7 +108,13 @@ The `work_dir` (`out/port/<device>/fs/`) is reused between runs:
 - `fs_config` and `file_context` are regenerated on every run: base + the operations recorded by
   each module (`state/mod/<id>/ops`);
 - interrupted run: the next one copies the base again and reapplies everything;
-- `--force` (`./build.sh port --repack`) deletes the `work_dir` and starts over.
+- `--force` (`./build.sh port --repack`) deletes the `work_dir` and starts over;
+- only the device being built keeps its `work_dir`: the `base` stage of `build.sh` deletes the
+  ones of the other devices (`HYOS_KEEP_PORTS=1` keeps them, for example to make the OTA of a
+  device after building another one).
+
+What `apply.sh` and `compile.sh` print goes to `state/mod/<id>/apply.log` and `compile.log` and to
+the port and build logs, not to the terminal; a failed script shows the end of its log.
 
 `apply.sh` must not edit `fs_config`/`file_context` directly: files it creates or deletes in
 any partition are detected by comparing the tree before and after, and recorded automatically;

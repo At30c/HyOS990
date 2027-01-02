@@ -10,6 +10,23 @@ ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 trap 'echo "Port assembly interrupted. Rerun with --force to start over from the base." >&2; exit 130' INT
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*" >&2; }
+# module_output LOG LABEL STATUS (02/01/2027): apply.sh and compile.sh write to their own LOG, never to
+# the terminal (the smali dumps and apktool lines of the jar patches buried the rest of the build). The
+# log is copied into the run logs (this script's and the outermost one, scripts/logging.sh); a failed
+# script (STATUS != 0) also shows the end of its log and returns 1.
+module_output() {
+    local log=$1 label=$2 status=$3 f
+    local -A seen=()
+    for f in "${HYOS_RUN_LOG:-}" "${HYOS_TOP_LOG:-}"; do
+        [[ -n $f && -f $f && -z ${seen[$f]+x} ]] || continue
+        seen[$f]=1
+        { printf '### %s: output (%s)\n' "$label" "$log"; cat -- "$log"; printf '### %s: end (exit %s)\n' "$label" "$status"; } >> "$f"
+    done
+    (( status != 0 )) || return 0
+    info "  $label failed (exit $status). Last lines of $log:"
+    tail -n 40 -- "$log" | sed 's/^/    /' >&2
+    return 1
+}
 source "$ROOT/scripts/dependencies.sh"
 source "$ROOT/scripts/device.sh"
 source "$ROOT/scripts/progress.sh"
@@ -82,6 +99,9 @@ with HYOS_ROOT_DIR (any layer depth).
                 when it changes), HYOS_DEVICE and the device.conf/platform.conf keys as
                 HYOS_DEV_<KEY> and HYOS_PLAT_<KEY>. Whatever it changes in the partitions is
                 detected automatically; it must not edit the fs_config/file_context.
+  The output of apply.sh and compile.sh goes to <output>/state/mod/<id>/apply.log and
+  compile.log and to the run logs (out/logs/), not to the terminal; a failure prints the
+  end of the module's log.
 EOF
 }
 
@@ -713,7 +733,7 @@ fetch_blobs() {
 
 apply_module() { # apply_module INDEX POSITION: applies the patch parts of a module
     local i=$1 k=$2 part=${M_PART[$1]} name=${M_NAME[$1]} dir=${M_DIR[$1]} pdir="$output/fs/${M_PART[$1]}"
-    local mdir="$state/mod/${NEWID[$2]}" bdir="$output/build/${NEWID[$2]}" rel src line target newdir d f dest before after path tpart trel context extra
+    local mdir="$state/mod/${NEWID[$2]}" bdir="$output/build/${NEWID[$2]}" rel src line target newdir d f dest before after path tpart trel context extra status
     local -a missing=()
     info "- [patches $((k + 1))/${#ORDER[@]}] $part/$name"
     rm -rf -- "$mdir" "$bdir"
@@ -788,10 +808,12 @@ apply_module() { # apply_module INDEX POSITION: applies the patch parts of a mod
         fetch_blobs "$i"
         before=$(mktemp) after=$(mktemp)
         snapshot "$before"
+        status=0
         ( cd -- "$dir" && HYOS_PARTITION_DIR=$pdir HYOS_MODULE_DIR=$dir HYOS_PORT_DIR="$output/fs" \
             HYOS_BUILD_DIR=$bdir HYOS_DEVICE=$device HYOS_EXTRACT_LINEAGE=${SRC_DIR[lineage]:-} HYOS_VENDOR_BASE=${BASE[vendor]:-} \
-            HYOS_EXTRACT_HYPEROS=${SRC_DIR[hyperos]:-} HYOS_SIGN_APK="$SIGN_TOOL" bash "$dir/apply.sh" ) || \
-            fail "apply.sh of \"$part/$name\" failed."
+            HYOS_EXTRACT_HYPEROS=${SRC_DIR[hyperos]:-} HYOS_SIGN_APK="$SIGN_TOOL" bash "$dir/apply.sh" ) \
+            > "$mdir/apply.log" 2>&1 < /dev/null || status=$?
+        module_output "$mdir/apply.log" "apply.sh of $part/$name" "$status" || fail "apply.sh of \"$part/$name\" failed."
         snapshot "$after"
         record_tree_changes "$before" "$after"
         rm -f -- "$before" "$after"
@@ -853,7 +875,7 @@ record_tree_changes() { # record_tree_changes BEFORE AFTER
 # HYOS_PARTITION_DIR (input: partitions with the patches already applied), HYOS_MODULE_DIR and
 # HYOS_DEVICE. Runs only when the module changed since the last install.
 stage_apps() {
-    local n=0 k i part name dir mdir bdir out before after
+    local n=0 k i part name dir mdir bdir out before after status
     require_base
     local -a cur=()
     [[ -f $state/applied ]] && mapfile -t cur < "$state/applied"
@@ -882,10 +904,12 @@ stage_apps() {
         info "- [apps] $part/$name"
         fetch_blobs "$i"   # BLOBS= (in place, or downloaded here and stored with their SHA-256)
         rm -rf -- "$bdir"; mkdir -p -- "$bdir/out"
+        status=0
         ( cd -- "$dir" && HYOS_BUILD_DIR=$bdir HYOS_OUTPUT_DIR="$bdir/out" HYOS_PORT_DIR="$output/fs" \
             HYOS_PARTITION_DIR="$output/fs/$part" HYOS_MODULE_DIR=$dir HYOS_DEVICE=$device HYOS_EXTRACT_LINEAGE=${SRC_DIR[lineage]:-} HYOS_VENDOR_BASE=${BASE[vendor]:-} \
-            HYOS_EXTRACT_HYPEROS=${SRC_DIR[hyperos]:-} HYOS_SIGN_APK="$SIGN_TOOL" bash "$dir/compile.sh" ) || \
-            fail "compile.sh of \"$part/$name\" failed."
+            HYOS_EXTRACT_HYPEROS=${SRC_DIR[hyperos]:-} HYOS_SIGN_APK="$SIGN_TOOL" bash "$dir/compile.sh" ) \
+            > "$mdir/compile.log" 2>&1 < /dev/null || status=$?
+        module_output "$mdir/compile.log" "compile.sh of $part/$name" "$status" || fail "compile.sh of \"$part/$name\" failed."
         if [[ ${M_SIGN[i]} == true ]]; then
             (cd -- "$bdir/out" && find . -mindepth 2 -type f \( -name '*.apk' -o -name '*.jar' \) -printf '%P\n') | sed 's|/|\t|' > "$bdir/apks.txt"
             sign_apks "$bdir/apks.txt" "$mdir/manifest" "$bdir/out"

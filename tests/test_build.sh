@@ -97,6 +97,18 @@ diff <(cat "$TEST_BUILD_LOG") <(printf '%s\n' "lineage_kernel: y2slte" \
     "port: base --device y2slte $(vb_port y2slte) --force" \
     "port: patches --device y2slte $(vb_port y2slte) --redo system/Module with space" \
     "port: apps --device y2slte $(vb_port y2slte) --redo system/Module with space")
+# Only the device being built keeps its port work_dir (02/01/2027); HYOS_KEEP_PORTS=1 keeps them all.
+mkdir -p "$A/port/f41-lineage/state" "$A/port/y2slte-lineage/state" "$A/port/loose"
+reset
+"$BUILD" base --device y2slte > "$work/prune.log" 2>&1
+[[ ! -e $A/port/f41-lineage && -d $A/port/y2slte-lineage/state && -d $A/port/loose ]]
+grep -q 'Removing the port of f41-lineage' "$work/prune.log"
+mkdir -p "$A/port/f41-lineage/state"
+"$BUILD" base --device y2slte --dry-run > "$work/prune.log" 2>&1
+[[ -d $A/port/f41-lineage/state ]] && grep -q "\[dry-run\] rm -rf -- $A/port/f41-lineage" "$work/prune.log"
+HYOS_KEEP_PORTS=1 "$BUILD" base --device y2slte > /dev/null 2>&1
+[[ -d $A/port/f41-lineage/state ]]
+rm -rf "$A/port/f41-lineage" "$A/port/loose"
 reset
 "$BUILD" --from patches --to images --fast > "$work/range.log" 2>&1
 diff <(cat "$TEST_BUILD_LOG") <(printf '%s\n' "port: patches $(vb_port y2s)" "port: apps $(vb_port y2s)" \

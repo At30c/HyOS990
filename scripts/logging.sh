@@ -20,7 +20,9 @@ hyos_log_run() {
     out_pid=$!
     exec {err_fd}> >(tee -a "$file" >&2)
     err_pid=$!
-    if HYOS_LOG_WRAPPED="$entry" HYOS_RUN_LOG="$file" bash "$entry" "$@" >&$out_fd 2>&$err_fd {out_fd}>&- {err_fd}>&-; then
+    # HYOS_TOP_LOG: the log of the outermost run (build.sh), for output that skips the terminal (the
+    # module scripts of scripts/port.sh, 02/01/2027).
+    if HYOS_LOG_WRAPPED="$entry" HYOS_RUN_LOG="$file" HYOS_TOP_LOG="${HYOS_TOP_LOG:-$file}" bash "$entry" "$@" >&$out_fd 2>&$err_fd {out_fd}>&- {err_fd}>&-; then
         status=0
     else
         status=$?
