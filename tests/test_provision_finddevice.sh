@@ -4,8 +4,12 @@ set -Eeuo pipefail
 ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 export HYOS_ROOT_DIR=$ROOT  # module scripts find the repository with it (docs/porting.md)
 source "$ROOT/scripts/dependencies.sh"
+source "$ROOT/scripts/device.sh"
 module="$ROOT/port/system_ext/Skip Find Device"
-source_apk="$ROOT/out/extract/hyperos/nezha/OS4.0.5.0.XPACNXM/fs/system_ext/priv-app/Provision/Provision.apk"
+# The HyperOS donor extraction the port uses (scripts/port.sh: hyos_donor_dir of the device).
+hyos_load_device y2slte || { printf 'Error: device y2slte not found.\n' >&2; exit 1; }
+donor=$(hyos_donor_dir) || exit 1
+source_apk="$donor/fs/system_ext/priv-app/Provision/Provision.apk"
 [[ -f $source_apk ]] || { printf 'Error: real Provision.apk missing: %s\n' "$source_apk" >&2; exit 1; }
 hyos_check_dependencies apk check-deps >/dev/null 2>&1 || { printf 'Error: apk dependencies missing.\n' >&2; exit 1; }
 

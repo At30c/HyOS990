@@ -9676,3 +9676,23 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
 - Fixed the same day: `port.sh` checks the `--base` file right after choosing it, so a missing file stops with
   "Error: Base not found: <file>" (exit 1) before anything reads it; `tests/test_port.sh` covers it. Checks:
   `test_port` and `test_build` pass, the real `port.sh plan --device y2slte` still prints the plan with the default base.
+- The same day, owner's request: the four suites that failed for old paths or removed artifacts.
+  - `test_dependencies`: the `extract` group gained `perl`, `xz`, `bzip2` and `nproc` (20/12/2026, HyperOS Recovery
+    packages) but the test's mocked `PATH` did not, and `xz`/`bzip2` had no apt package in the catalog, so the mocked install
+    stopped at "Install manually ... xz (package ?) bzip2 (package ?)" before apt. Catalog: `[xz]=xz-utils`
+    `[bzip2]=bzip2` in `HYOS_APT` (a machine without them now gets them from apt); test: the four tools in
+    the mocked `PATH` and a stand-in `lpunpack` when the host has none (it lives in `out/tools`).
+  - `test_provision_finddevice`: the Provision APK came from a fixed OS4.0.5.0 path; it now takes the donor
+    extraction the port uses (`hyos_donor_dir` of y2slte, OS4.0.7.0 today).
+  - `test_graphics_install`: rewritten for the LineageOS install (`graphics_build.sh` `install_lineage`); it
+    tested the Samsung vendor install (camera HIDL mapper, Composer/trace disabled), which no longer runs. It
+    copies the real port's SELinux files and the vendor's own gralloc into a temporary port, installs, checks
+    the files against the result, the HIDL gralloc and sepolicy kept, no Composer3 part, exactly the module's
+    context lines added once, the symbols, a reapplication (same service contexts, same set of file context
+    lines: the allocator and mapper lines move to the end), a vendor with the other gralloc refused and a
+    corrupted result refused.
+  - `test_audio_binder`: removed. It checked the ARM32 HIDL audio service of the Samsung vendor, which no
+    module installs; `scripts/audio_build.sh` stays for its `--stage host` hidl-gen (used by the bootctl,
+    camera provider, face, gatekeeper, graphics and seccam builds).
+  - Docs: `docs/ci.md` (rows), `docs/aidl-graphics.md`, `docs/audio-lineage.md`. Checks: the three suites pass,
+    and so do `test_port` and `test_build`.

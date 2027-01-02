@@ -326,6 +326,7 @@ declare -A HYOS_APT=(
     [fsck.f2fs]=f2fs-tools [dump.f2fs]=f2fs-tools
     [sudo]=sudo [fuse2fs]=fuse2fs [erofsfuse]=erofsfuse [fusermount3]=fuse3
     [mountpoint]=util-linux [getfattr]=attr [secilc]=secilc [heimdall]=heimdall-flash
+    [xz]=xz-utils [bzip2]=bzip2
     [find]=findutils [df]=coreutils [du]=coreutils [awk]=mawk [sort]=coreutils [sed]=sed [comm]=coreutils
     [cut]=coreutils [id]=coreutils [tr]=coreutils [dirname]=coreutils [touch]=coreutils [uuidgen]=uuid-runtime
     [bc]=bc [flex]=flex [bison]=bison [make]=make [g++]=g++ [nproc]=coreutils

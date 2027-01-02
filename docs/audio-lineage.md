@@ -62,7 +62,9 @@ the start. The builder now applies local patch 0001 to a copy in out, configurin
 starting through both APIs. It keeps the vndbinder driver and hwbinder; origin/license
 preserved. The module checks BUILD-INPUTS.sha256 to recompile when the recipe/patch changes.
 Real test of the ARM32 object in tests/test_audio_binder.sh. Details and limits in
-docs/selinux-hyperos.md; operation on the device is still pending.
+docs/selinux-hyperos.md; operation on the device is still pending. (02/01/2027: the test was
+removed; no module installs this ARM32 service since the LineageOS vendor base, and
+`scripts/audio_build.sh` is still used only for its `--stage host` hidl-gen.)
 
 ## Integration into the build module — 16/11/2026
 

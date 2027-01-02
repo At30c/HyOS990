@@ -89,9 +89,12 @@ module failed with `comm: file 1 is not in sorted order` (localized message) dur
 stabilized tool was rebuilt in `out/graphics/y2slte/resultado.VThw9w` and the chain completed
 up to `images` in the routine `./build.sh y2slte --from base --to images --fast`.
 
-`tests/test_graphics_install.sh` uses real artifacts in an isolated tree and checks
-installation, context, Stable-C symbols/Binder stability, preservation of the camera and the
-HIDL allocator, Composer/trace disabled, reapplication and rejection of corruption. Validation
+`tests/test_graphics_install.sh` uses real artifacts in an isolated tree. Since 02/01/2027 it tests the
+LineageOS vendor install (`install_lineage`) in a copy of the real port: allocator V2 and mapper
+Stable-C over the vendor gralloc (gralloc 4 on the S20+), the HIDL gralloc and `vendor_sepolicy.cil`
+kept, no Composer3 part, contexts added once, Stable-C symbols/Binder stability, reapplication, and
+a vendor with the other gralloc or a corrupted result refused. Before, it tested the Samsung vendor
+install (camera HIDL mapper, Composer/trace disabled), which no longer runs. Validation
 of display groups remains in `tests/test_display_config_groups.sh`.
 
 After integrating into the port, generate images and package with:

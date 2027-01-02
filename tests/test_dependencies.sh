@@ -14,6 +14,8 @@ grep -q 'Group 3' "$work/groups"
 grep -q 'Group 4' "$work/groups"
 grep -q 'Group 5' "$work/groups"
 grep -q 'lz4 (apt:lz4)' "$work/groups"
+grep -q 'xz (apt:xz-utils)' "$work/groups"
+grep -q 'bzip2 (apt:bzip2)' "$work/groups"
 grep -q 'lpunpack (source:android-tools)' "$work/groups"
 echo 'OK: catalog by groups'
 
@@ -62,9 +64,15 @@ echo 'OK: tools in out/tools by default'
 # With apt: missing tools become apt packages installed through sudo (mocked).
 mkdir -p "$work/apt-bin"
 for tool in bash env grep tar gzip head tail stat pgrep readlink sleep od simg2img lpunpack dump.erofs printf sha256sum mktemp \
-    fuse2fs erofsfuse fusermount3 mountpoint getfattr find df du awk sort sed cut id tr; do
+    fuse2fs erofsfuse fusermount3 mountpoint getfattr find df du awk sort sed cut id tr perl xz bzip2 nproc; do
     real=$(command -v "$tool" 2>/dev/null) && ln -s "$real" "$work/apt-bin/$tool"
 done
+# lpunpack comes from out/tools (android-tools), outside PATH: a stand-in keeps the extract group
+# short of lz4 and erofs-utils only, as the checks below expect.
+if [[ ! -e $work/apt-bin/lpunpack ]]; then
+    printf '#!/bin/bash\nexit 0\n' > "$work/apt-bin/lpunpack"
+    chmod +x "$work/apt-bin/lpunpack"
+fi
 export TEST_APT_LOG="$work/apt.log"
 cat > "$work/apt-bin/apt-get" <<'MOCK'
 #!/bin/bash

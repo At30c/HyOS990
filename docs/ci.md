@@ -19,11 +19,10 @@ Left out, with the reason (13/12/2026):
 
 | Suite | Why |
 |---|---|
-| `audio_binder` | needs the HIDL audio built (`scripts/audio_build.sh`) |
-| `graphics_install` | needs the port and the graphics built |
+| `graphics_install` | needs the LineageOS port and the graphics chain built (`out/port/y2slte-lineage`, `out/graphics/y2slte-lineage`) |
 | `ota_publish` | needs the payload tools in `out/tools` (passes with the local `out/`) |
 | `provision_finddevice` | needs apktool (`apk` group) and the real Provision APK |
-| `dependencies` | fails on the owner's machine too: the `extract` group now builds android-tools, which stops under the test's mocked `PATH` before the final check the test expects |
+| `dependencies` | passes on the owner's machine since 02/01/2027 (its mocked `PATH` lacked the `extract` group's `perl`, `xz`, `bzip2` and `nproc`, and `lpunpack`, which lives in `out/tools`); not yet tried in CI |
 
 First runs: 49194403652 failed in the dependency step (`install` takes one group); 49194492232 ran
 the suites with `HYOS_OUT_DIR` in the runner's temporary directory: 11 passed, `blobs`,
