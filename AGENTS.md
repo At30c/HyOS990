@@ -9728,5 +9728,7 @@ the LineageOS `vbmeta.img`, no Samsung firmware download. Device record: `device
 - Later the same day: the x1s kernel built and its vendor was extracted (`devices/x1s/AGENTS.md`); its
   `libexynosdisplay.so` is the y2s one, so the HWC module needed no change. Still pending: first ROM build, OrangeFox
   `x1s` variant, a tester.
+- Later the same day: the OrangeFox_y2s `x1s` variant built (run 53323790879); its recovery image and Odin tar are in the
+  owner's Drive test folder (`devices/x1s/AGENTS.md`). Still pending: first ROM build, a tester.
 - The same day (builder section above): `test_dependencies` joined the CI suites (`4fc6ff1`); runs 53315676314
   (bases-0.4.0) and 53315679701 (main) passed the 22 suites.

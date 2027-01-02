@@ -34,7 +34,7 @@ delivery. The rules apply to everyone, the repository owner and their agents inc
 | Fingerprint | Qualcomm ultrasonic QBT2000, position estimated (`device.conf`) | `FOD_*` |
 | NFC, haptics, GNSS, wireless charging, eSIM | as the S20+ (S.LSI, CS40L25, BCM4775, Qi/PowerShare, slot 2), not checked on an x1s | inherited |
 | Face unlock | off (the S20+ face engine was not tested here) | `FACE_UNLOCK=` |
-| Recovery | none yet: the y2s OrangeFox carries the S20+ DTBO, so its touch likely fails on the S20 as it did on the Ultra; an `x1s` variant of OrangeFox_y2s is pending | At30c/OrangeFox_y2s |
+| Recovery | OrangeFox_y2s variant `x1s` (the y2s recovery carries the S20+ DTBO, whose touch failed on the Ultra), untested | At30c/OrangeFox_y2s |
 
 ## Not known yet
 
@@ -79,3 +79,10 @@ delivery. The rules apply to everyone, the repository owner and their agents inc
   the `out/` cleanup; the extractor now reuses a complete extraction without its package (base, root `AGENTS.md`),
   and the stage then reuses both extractions.
   - Pending: the first ROM build, the OrangeFox `x1s` variant, a tester.
+- 02/01/2027 — **OrangeFox x1s** (owner's request): OrangeFox_y2s got the `x1s` variant (commit `c4af595`: the x1s
+  kernel of this device imported as `prebuilt/x1s`, the workflow, `import_kernel.sh` and `repack_ramdisk.sh` accept
+  `x1s`). Actions run 53323790879 built `OrangeFox_x1s_recovery.img` `b67cda46…` (AVB verifies; its header has the x1s
+  Image and DTBO) and the Odin tar `OrangeFox_x1s_recovery.tar` `ed248ac5…` (recovery, the LineageOS x1s vbmeta, the
+  usual cache.img with the recovery command). Both in the owner's Drive test folder `HyOS/Testes` with their
+  `SHA256SUMS`. Untested: first the recovery hardware basics (touch, display, adb, MTP, vibration, battery, mounts,
+  fastbootd) on a Galaxy S20 5G, then the ROM.
