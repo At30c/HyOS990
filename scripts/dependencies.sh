@@ -374,6 +374,11 @@ HYOS_LINEAGE_VENDOR_SHA256=6bc1a2a2720b3b754fbdb00695aa9478e205bc6b7550000e2d950
 HYOS_LINEAGE_VENDOR_Z3S_VERSION=lineage-24.0-20261220-nightly-z3s-signed
 HYOS_LINEAGE_VENDOR_Z3S_URL=https://mirrorbits.lineageos.org/full/z3s/20261220/lineage-24.0-20261220-nightly-z3s-signed.zip
 HYOS_LINEAGE_VENDOR_Z3S_SHA256=1c13fa5ab1ad1e5fdcf5112be50bbb70e12abcb9c15eb7a4ba574dc78653da24
+# Official LineageOS 24.0 x1s nightly (Galaxy S20 5G, SM-G981B), the week of the y2s and z3s ones: vendor base of
+# devices/x1s (02/01/2027). SHA-256 as download.lineageos.org publishes it. Same mirror caveat as the y2s nightly.
+HYOS_LINEAGE_VENDOR_X1S_VERSION=lineage-24.0-20261218-nightly-x1s-signed
+HYOS_LINEAGE_VENDOR_X1S_URL=https://mirrorbits.lineageos.org/full/x1s/20261218/lineage-24.0-20261218-nightly-x1s-signed.zip
+HYOS_LINEAGE_VENDOR_X1S_SHA256=97a9b1316dac79542fd31ad80759698636b1ea7db5ec4769e7125715f8b93035
 # LineageOS 24.0 of the Galaxy F41/M21s by Parbindar7 (unofficial build of 24/10/2026, release of Parbindar7/OTA): vendor and
 # odm of the exynos9611 platform. SHA-256 computed on the first download (the release publishes none).
 HYOS_LINEAGE_VENDOR_F41_VERSION=lineage-24.0-20261024-UNOFFICIAL-f41

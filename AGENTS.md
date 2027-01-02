@@ -9696,3 +9696,23 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
     camera provider, face, gatekeeper, graphics and seccam builds).
   - Docs: `docs/ci.md` (rows), `docs/aidl-graphics.md`, `docs/audio-lineage.md`. Checks: the three suites pass,
     and so do `test_port` and `test_build`.
+
+## 02/01/2027 — Galaxy S20 (x1s) added to the builder
+
+Owner's request: initial support for the Galaxy S20 5G (SM-G981B, `x1s`), informed by the Android-Dumps dump.
+Same path as the z3s (01/01/2027): `devices/x1s` with `INHERITS=y2s`, its own LineageOS vendor and kernel fragment,
+the LineageOS `vbmeta.img`, no Samsung firmware download. Device record: `devices/x1s/AGENTS.md`.
+
+- Base pieces: `HYOS_LINEAGE_VENDOR_X1S_*` in `scripts/dependencies.sh` (official LineageOS 24.0 x1s nightly of
+  18/12/2026, the week of the y2s and z3s vendors; SHA-256 as download.lineageos.org publishes it),
+  `configs/kernel/lineage/x1s.cfg` (LineageOS universal9830-common `f8db0251`, README credit) and
+  `configs/avb/vbmeta-SM-G981B.img` (the LineageOS x1s `vbmeta.img`, `c9873fdb…`, flags 3; `configs/avb/README.md`).
+- The Android-Dumps Galaxy S20 dump is of the LTE SM-G980F (G980FXXSDEVB1): its factory overlay has the S20+ display
+  values (only `config_AFPC_model` differs), so the S20+ calibration modules apply; its DTBO gives the fingerprint
+  sensor distance (32.34 mm) for the estimated `FOD_*` values.
+- No base module needed a change for the plan: `scripts/micam_stack.sh` takes any device with a `device.conf`. The
+  HWC module only knows the y2s and z3s `libexynosdisplay.so`; the x1s one is checked after the vendor extraction.
+- Checks: `./build.sh --list-devices`, `hyos_load_device x1s`, `port.sh plan --device x1s` (105 modules).
+- Pending: kernel, vendor extraction, first ROM build, OrangeFox `x1s` variant, a tester.
+- The same day (builder section above): `test_dependencies` joined the CI suites (`4fc6ff1`); runs 53315676314
+  (bases-0.4.0) and 53315679701 (main) passed the 22 suites.

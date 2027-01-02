@@ -292,3 +292,6 @@ platform; if any HyperOS port would, it is base.
   start: `INHERITS=y2s` for the display calibration (the SM-G988B factory overlay has the S20+ values), its own
   LineageOS vendor and kernel fragment, the LineageOS `vbmeta.img` as AVB input (no Samsung firmware download), and
   an OrangeFox_y2s variant. See `devices/z3s/AGENTS.md`.
+- 02/01/2027: the Galaxy S20 5G (`x1s`) added the same way (`INHERITS=y2s`, own LineageOS vendor and kernel
+  fragment, the LineageOS `vbmeta.img`); the display values and fingerprint distance came from the Android-Dumps dump
+  of the LTE SM-G980F. See `devices/x1s/AGENTS.md`.

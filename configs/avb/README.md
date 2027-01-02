@@ -17,3 +17,6 @@ Kept here on 29/11/2026, when the build stopped downloading and extracting the S
   already has flags 3 (what LineageOS flashes on the S20 family); `scripts/package.sh` patches byte 123 to 3 as for
   the factory vbmeta. The boot and dtbo templates are shared: the S20 family has the same boot and dtbo partitions
   (LineageOS universal9830-common).
+- `vbmeta-SM-G981B.img` (Galaxy S20 5G, devices/x1s, 02/01/2027): the `vbmeta.img` the official LineageOS 24.0 x1s
+  nightly of 18/12/2026 publishes next to its ZIP (SHA-256 `c9873fdb…`), as for the z3s: LineageOS key, property
+  descriptors only, flags 3 already.
