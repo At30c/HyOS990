@@ -14,14 +14,20 @@ info() { printf '%s\n' "$*" >&2; }
 # the terminal (the smali dumps and apktool lines of the jar patches buried the rest of the build). The
 # log is copied into the run logs (this script's and the outermost one, scripts/logging.sh); a failed
 # script (STATUS != 0) also shows the end of its log and returns 1.
-module_output() {
-    local log=$1 label=$2 status=$3 f
+run_logs() { # the run logs (this script's and the outermost one), once each
+    local f
     local -A seen=()
     for f in "${HYOS_RUN_LOG:-}" "${HYOS_TOP_LOG:-}"; do
         [[ -n $f && -f $f && -z ${seen[$f]+x} ]] || continue
         seen[$f]=1
-        { printf '### %s: output (%s)\n' "$label" "$log"; cat -- "$log"; printf '### %s: end (exit %s)\n' "$label" "$status"; } >> "$f"
+        printf '%s\n' "$f"
     done
+}
+module_output() {
+    local log=$1 label=$2 status=$3 f
+    while IFS= read -r f; do
+        { printf '### %s: output (%s)\n' "$label" "$log"; cat -- "$log"; printf '### %s: end (exit %s)\n' "$label" "$status"; } >> "$f"
+    done < <(run_logs)
     (( status != 0 )) || return 0
     info "  $label failed (exit $status). Last lines of $log:"
     tail -n 40 -- "$log" | sed 's/^/    /' >&2
@@ -326,14 +332,21 @@ for (( n = 0; n < count; n++ )); do
     if (( ${#only[@]} == 0 )) || [[ -n ${KEEP[$best]+x} ]]; then ORDER+=("$best"); fi
 done
 
-info "Application order (${#ORDER[@]} modules, device $device):"
+# The application order goes to the terminal for `plan` (also ./build.sh --dry-run); the other actions write it
+# only to the run logs and print one line (02/01/2027, owner's request: every port stage printed the ~105 modules).
+plan_lines=("Application order (${#ORDER[@]} modules, device $device):")
 n=0
 for i in "${ORDER[@]}"; do
     n=$((n + 1))
     label=$(prio_label "${M_PRIO[i]}"); (( EFF[i] == M_PRIO[i] )) || label+=", inherited ${EFF[i]}"
-    info "  $n. [$label] ${M_PART[i]}/${M_NAME[i]}${M_DESC[i]:+ — ${M_DESC[i]}}"
+    plan_lines+=("  $n. [$label] ${M_PART[i]}/${M_NAME[i]}${M_DESC[i]:+ — ${M_DESC[i]}}")
 done
-[[ $action != plan ]] || exit 0
+if [[ $action == plan ]]; then
+    printf '%s\n' "${plan_lines[@]}" >&2
+    exit 0
+fi
+while IFS= read -r f; do printf '%s\n' "${plan_lines[@]}" >> "$f"; done < <(run_logs)
+info "Application order: ${#ORDER[@]} modules, device $device (list in the log; scripts/port.sh plan prints it)"
 
 # --- Base: each partition comes from an extraction (scripts/port.conf) ------------
 [[ -f $base_conf ]] || fail "Base not found: $base_conf"

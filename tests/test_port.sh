@@ -108,6 +108,10 @@ grep -q '^## system/Remove old apps' "$p/manifest.txt"
 grep -qx 'module-noise-out' "$p"/state/mod/*/apply.log
 grep -qx 'module-noise-err' "$p"/state/mod/*/apply.log
 grep -qx 'module-noise-out' "$(ls -t "$HYOS_OUT_DIR"/logs/port/*.log | head -1)"
+# The module list: one line on the terminal of a build, the whole list in its log.
+grep -q '^Application order: 7 modules, device y2s (list in the log' "$work/build.err"
+! grep -qE '^  [0-9]+\. \[' "$work/build.err"
+grep -qx '  1\. \[5\] product/Uses disabled' "$(ls -t "$HYOS_OUT_DIR"/logs/port/*.log | head -1)"
 echo 'OK: remove, files, props (with @ and -), fs_config/file_context, apply.sh and manifest'
 
 # --- Incremental ---------------------------------------------------------------

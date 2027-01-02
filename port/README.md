@@ -114,7 +114,9 @@ The `work_dir` (`out/port/<device>/fs/`) is reused between runs:
   device after building another one).
 
 What `apply.sh` and `compile.sh` print goes to `state/mod/<id>/apply.log` and `compile.log` and to
-the port and build logs, not to the terminal; a failed script shows the end of its log.
+the port and build logs, not to the terminal; a failed script shows the end of its log. The module
+order is listed in full by `scripts/port.sh plan` (and `./build.sh --dry-run`); a build prints one line and
+keeps the list in its log.
 
 `apply.sh` must not edit `fs_config`/`file_context` directly: files it creates or deletes in
 any partition are detected by comparing the tree before and after, and recorded automatically;

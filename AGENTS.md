@@ -9666,3 +9666,10 @@ both. Evidence and the remaining per-donor check in `devices/y2slte/AGENTS.md`.
   exit code and the last 40 lines. Checked with a stub `lineage_kernel.sh` in a sandbox (exit 7: 40 lines and the
   error on the terminal, 61 in the log, the run log marked) and with the real y2slte loader into a temporary output
   (one line, unchanged kernel, slot and loader images made). The `kernel` stage output stays on the terminal.
+- The same day, owner's request: the module plan too. `scripts/port.sh` prints the whole application order only
+  for `plan` (`./build.sh --dry-run` calls it); `base`, `patches` and `apps` write the list to the run logs (helper
+  `run_logs`, shared with `module_output`) and print `Application order: N modules, device D (list in the log; ...)`.
+  `tests/test_port.sh` checks the summary line, no list lines on a build terminal and the list in the port log;
+  `test_port` and `test_build` pass (one `test_build` run failed with no failing check in its output and passed the
+  next three times; not reproduced). Found on the way, not changed: a `--base` file that does not exist makes
+  `port.sh` exit 2 with no message (the `sed` of the vendor base under `pipefail`), before this change too.
