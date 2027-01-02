@@ -295,3 +295,5 @@ platform; if any HyperOS port would, it is base.
 - 02/01/2027: the Galaxy S20 5G (`x1s`) added the same way (`INHERITS=y2s`, own LineageOS vendor and kernel
   fragment, the LineageOS `vbmeta.img`); the display values and fingerprint distance came from the Android-Dumps dump
   of the LTE SM-G980F. See `devices/x1s/AGENTS.md`.
+- 02/01/2027: the Galaxy S20 LTE (`x1slte`) added; its build also serves the `x1s` (`SHARED_DEVICES`). Both inherit `y2s`, so their
+  common keys are written in both files. See `devices/x1slte/AGENTS.md`.

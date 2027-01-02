@@ -9732,3 +9732,9 @@ the LineageOS `vbmeta.img`, no Samsung firmware download. Device record: `device
   owner's Drive test folder (`devices/x1s/AGENTS.md`). Still pending: first ROM build, a tester.
 - The same day (builder section above): `test_dependencies` joined the CI suites (`4fc6ff1`); runs 53315676314
   (bases-0.4.0) and 53315679701 (main) passed the 22 suites.
+
+## 02/01/2027 — Galaxy S20 LTE (`x1slte`), one ROM with the x1s; proposed by bbeguinstl
+
+- Base files, for the owner to review: `configs/kernel/lineage/x1slte.cfg` (LineageOS universal9830-common, unchanged) and its
+  README, `docs/porting.md` and the S20 cases of `tests/test_shared_devices.sh`. No script, module or x1s file changed.
+- Device files, state and checks: `devices/x1slte/AGENTS.md`.
