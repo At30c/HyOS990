@@ -11,7 +11,7 @@ group first and then runs `check` for each, which must pass (run 49196640532 sto
 suites read `out/tools` and create their temporary directories in `out/`. `out/tools` is cached by
 the hash of `scripts/dependencies.sh` and `scripts/android_tools.sh`.
 
-Suites run (21): `audio_dependencies`, `blobs`, `build`, `cache_logs`, `device_check`,
+Suites run (22): `audio_dependencies`, `blobs`, `build`, `cache_logs`, `dependencies` (since 02/01/2027), `device_check`,
 `display_brightness`, `display_config_groups`, `downloader`, `extractor`, `logging_cache`,
 `lpa_global`, `package`, `patch_vbmeta`, `port`, `recovery_failures`, `recovery_images`, `stamp_rom`, `up_param`, `vibrator_he` (both since 25/12/2026), `exec_modes` (26/12/2026: module files under bin/ keep the executable mode in Git), `windows_share` (26/12/2026: the Windows folder, with stand-ins for the Windows tools).
 
@@ -22,7 +22,6 @@ Left out, with the reason (13/12/2026):
 | `graphics_install` | needs the LineageOS port and the graphics chain built (`out/port/y2slte-lineage`, `out/graphics/y2slte-lineage`) |
 | `ota_publish` | needs the payload tools in `out/tools` (passes with the local `out/`) |
 | `provision_finddevice` | needs apktool (`apk` group) and the real Provision APK |
-| `dependencies` | passes on the owner's machine since 02/01/2027 (its mocked `PATH` lacked the `extract` group's `perl`, `xz`, `bzip2` and `nproc`, and `lpunpack`, which lives in `out/tools`); not yet tried in CI |
 
 First runs: 49194403652 failed in the dependency step (`install` takes one group); 49194492232 ran
 the suites with `HYOS_OUT_DIR` in the runner's temporary directory: 11 passed, `blobs`,
